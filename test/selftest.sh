@@ -36,7 +36,7 @@ import sys
 sys.path.insert(0, "test")
 from run import boot, wait_for, wclick
 steps = [wait_for("selftest: input: waiting"), b"k", *wclick("selftest", 200, 150)]
-sys.exit(boot(150, steps=steps, until="selftest: done", sd=sys.argv[1], settle=0.5, notes=False))
+sys.exit(boot(150, steps=steps, until="selftest: done", sd=sys.argv[1], settle=0.5))
 PY
 )
 status=$?

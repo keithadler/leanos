@@ -1,8 +1,9 @@
 #!/bin/bash
 # A USB keyboard and mouse on the DWC2, behind QEMU's hub. The USB driver finds them, the
 # kernel refuses the requests that could aim the controller's DMA anywhere but the driver's
-# own memory (tried for real at start), typing on the keyboard lands in Notes, and the
-# mouse moves the pointer and clicks Terminal open in the dock. Then, in mines (a window
+# own memory (tried for real at start), the
+# mouse moves the pointer and clicks Terminal open in the dock, and typing on the keyboard
+# lands in Terminal. Then, in mines (a window
 # that hears the right button), a right click flags a cell and another takes the flag back,
 # and a left click still opens one.
 set -u
@@ -17,11 +18,11 @@ x, y = DOCK["Terminal"]
 # mines' Beginner board: 28-pixel cells from (123, 42) in its window (test/mines.sh)
 cell = lambda cx, cy: usb_wmove("mines", 123 + 28 * cx + 14, TITLE_H + 42 + 28 * cy + 14)
 right = [usb_mouse(button=True, which="right"), usb_mouse(button=False, which="right")]
-steps = [wait_for("usb: ready"), *usb_key("h", shift=True), *usb_key("i"), *usb_key("1", shift=True),
-         wait_for("display: key '!'"),
+steps = [wait_for("usb: ready"),
          usb_mouse(x - 512, 0), usb_mouse(0, y - 300), wait_for("usb: ready"),
          usb_mouse(button=True), usb_mouse(button=False), wait_for("terminal: opened"),
-         b"run mines\r", wait_for("mines: opened a window"),
+         *usb_key("h", shift=True), *usb_key("i"), *usb_key("1", shift=True), wait_for("display: key '!'"),
+         b"\x7f\x7f\x7frun mines\r", wait_for("mines: opened a window"),
          cell(0, 0), *right, wait_for("mines: flagged 0,0"), *right, wait_for("mines: unflagged 0,0"),
          cell(8, 8), usb_mouse(button=True), usb_mouse(button=False), wait_for("mines: opened", 2),
          *usb_key("3")]         # Expert: a line to wait for that nothing before could print
@@ -37,7 +38,7 @@ echo "$out" | grep -qx "usb: refused, as proved: DMA into the display's memory, 
 echo "$out" | grep -qx "usb: device 1: hub, 8 ports" || fail "the hub was not found"
 echo "$out" | grep -qx "usb: ready, 1 keyboard, 1 mouse" || fail "the keyboard and mouse were not found"
 for k in H i '!'; do
-  echo "$out" | grep -qxF "display: key '$k' to alice" || fail "the USB keyboard's $k did not reach Notes"
+  echo "$out" | grep -qxF "display: key '$k' to Terminal" || fail "the USB keyboard's $k did not reach Terminal"
 done
 echo "$out" | grep -qx "display: start Terminal -> ok" || fail "the USB mouse did not click Terminal in the dock"
 echo "$out" | grep -qx "mines: flagged 0,0 (9 left)" || fail "a right click with the USB mouse did not flag a cell in mines"

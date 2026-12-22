@@ -590,9 +590,9 @@ static int terminated(const char *p) {
     return 0;
 }
 
-enum { BADGE_NOTES = 1, BADGE_TERMINAL = 5, BADGE_FILES = 9, BADGE_APPS = 16 };
+enum { BADGE_TERMINAL = 5, BADGE_FILES = 9, BADGE_APPS = 16 };
 static int trusted(u64 badge) {
-    return badge == BADGE_NOTES || badge == BADGE_TERMINAL || badge == BADGE_FILES || badge == BADGE_APPS;
+    return badge == BADGE_TERMINAL || badge == BADGE_FILES || badge == BADGE_APPS;
 }
 static int sharer(u64 badge) { return badge == BADGE_TERMINAL || badge == BADGE_FILES || badge == BADGE_APPS; }
 static int open_slot(u64 badge) { return badge >= 10 && badge <= 15; }
@@ -1144,7 +1144,7 @@ __attribute__((section(".text.start"))) void _start(void) {
     if (fresh) {
         static const char welcome[] =
             "Welcome to leanos. Files are kept on the SD card, so they are still here after "
-            "a restart. Notes saves here, Terminal can ls, cat, write and rm, and Files shows "
+            "a restart. Terminal can ls, cat, write and rm, and Files shows "
             "them all.";
         char *buf = (char *)PAGE(20);           /* a data page: the cluster pages are busy */
         zero(buf, FS_DATA_OFF);

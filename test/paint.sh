@@ -72,7 +72,11 @@ def color(i, button="du"):               # a swatch of the palette, under the ca
     return [wmouse(k, "paint", 50 + 18 * (i % 8) + 8, TITLE_H + 244 + 6 + 18 * (i // 8) + 8) for k in button]
 RED, BLUE, BLACK, ORANGE, GREEN, YELLOW, PURPLE = 4, 12, 0, 6, 8, 7, 13
 NOISE_LINES = [16 * r + 8 for r in range(13)] + [16 * r + 4 for r in range(3)]   # each in one row of tiles
-start = [*click(*DOCK["Terminal"]), wait_for("terminal: opened")]
+start = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+         # Terminal to the right: the program's window then opens at the top left, all of it in
+         # reach of a mouse report (which cannot say an x past 1014)
+         *[wmouse(k, "Terminal", 164 + dx, 12) for k, dx in (("d", 0), ("v", 220), ("v", 440), ("u", 440))],
+         wait_for("display: moved Terminal's window")]
 steps = start + [*keys("run paint\r"), wait_for("paint: opened a window"),
          *keys("l"), *color(RED), *drag(20, 20, 200, 20), wait_for("paint: line,"),
          *keys("R"), *color(BLUE), *drag(40, 50, 120, 100), wait_for("paint: filled rectangle,"),
@@ -83,8 +87,8 @@ steps = start + [*keys("run paint\r"), wait_for("paint: opened a window"),
          *keys("b"), *color(PURPLE), *drag(330, 150, 400, 190), wait_for("paint: brush,"),
          b"\x1a", wait_for("paint: undid the brush"), b"\x19", wait_for("paint: redid the brush"),
          b"\x1a", wait_for("paint: undid the brush", 2),
-         *keys("l"), *color(BLACK), at("d", 60, 200), wmouse("v", "paint", -40, CY + 200),
-         wmouse("u", "paint", -40, CY + 200), wait_for("paint: line,", 2),
+         *keys("l"), *color(BLACK), at("d", 60, 200), wmouse("v", "paint", -6, CY + 200),
+         wmouse("u", "paint", -6, CY + 200), wait_for("paint: line,", 2),
          *color(GREEN, "DU"), wait_for("paint: second color"),
          at("D", 150, 175), at("v", 225, 175), at("v", 300, 175), at("U", 300, 175), wait_for("paint: line,", 3),
          *keys("i"), at("D", 110, 20), at("U", 110, 20), wait_for("paint: second color", 2),

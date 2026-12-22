@@ -175,6 +175,10 @@ def back():
     moves[game[0]] -= 1
 
 steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+         # Terminal to the right: the program's window then opens at the top left, all of it in
+         # reach of a mouse report (which cannot say an x past 1014)
+         *[wmouse(k, "Terminal", 164 + dx, 12) for k, dx in (("d", 0), ("v", 220), ("v", 440), ("u", 440))],
+         wait_for("display: moved Terminal's window"),
          *line("mkdir apps"), wait_for("terminal: mkdir apps"),
          *line("mkdir apps/solitaire"), wait_for("terminal: mkdir apps/solitaire"),
          *line(f"write apps/solitaire/seed.txt {SEED}"), wait_for("terminal: write apps/solitaire/seed.txt"),

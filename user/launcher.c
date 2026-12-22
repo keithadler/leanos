@@ -124,8 +124,8 @@ enum { F_UI = 1, F_TITLE = 2, F_SMALL = 3, F_LABEL = 4 };
 enum { PREV = 5, NEXT = 6, TOGGLE = 7, QUIT = 8, CARD = 10, ROW = 100, NONE = -1 };
 enum { GRID, RUNNING };
 
-#define NBUILTIN 5
-static const char *const builtin_names[NBUILTIN] = {"Notes", "Files", "Terminal", "Settings", "Security"};
+#define NBUILTIN 4
+static const char *const builtin_names[NBUILTIN] = {"Files", "Terminal", "Settings", "Security"};
 
 struct prog {
     char name[FS_NAME_MAX + 1];

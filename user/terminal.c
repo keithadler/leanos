@@ -251,7 +251,7 @@ COLD static void cmd_caps(struct term *t, struct line *l) {
 
 COLD static void cmd_boot(struct term *t, struct line *l) {
     int verified = 0;
-    for (u64 k = 0; k < NSLOTS; k++) {
+    for (u64 k = 1; k < NSLOTS; k++) {
         struct res r = sys1(SYS_BOOTINFO, k);
         if (r.status != OK) break;
         put_s(l, slot_name(k));
@@ -1628,7 +1628,7 @@ COLD static void cmd_kill(struct term *t, struct line *l, const char *args) {
 /* Every program slot and what the kernel says about it. */
 COLD static void cmd_ps(struct term *t, struct line *l) {
     int running = 0;
-    for (u64 k = 0; k < NSLOTS; k++) {
+    for (u64 k = 1; k < NSLOTS; k++) {
         struct res r = sys1(SYS_BOOTINFO, k);
         if (r.status != OK) break;
         put_dec(l, k);

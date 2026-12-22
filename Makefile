@@ -45,13 +45,13 @@ INIT_C := $(patsubst %,build/c/Init_%.c,$(INIT_MODULES))
 INIT_O := $(INIT_C:.c=.o)
 
 KERNEL_LEAN_C := .lake/build/ir/LeanOS/Kernel.c
-USER_PROGS := alice display mallory carol input terminal settings security fs files launcher usb
+USER_PROGS := display mallory carol input terminal settings security fs files launcher usb
 USER_BINS := $(patsubst %,build/user/%.bin,$(USER_PROGS))
 
 ARCH_O := build/boot.o build/kmain.o build/bootcon.o build/sd.o build/sha256.o build/pcie.o build/xhci.o build/genet.o build/rng.o build/runtime.o build/libc.o build/Kernel.o build/Manifest.o
 
 .PHONY: all run test mutants proofs clean pi-image pi-bringup pi-selftest stackcheck
-ASSET_BLOBS := $(patsubst %,build/assets/%.bin,alice display terminal settings security files launcher open)
+ASSET_BLOBS := $(patsubst %,build/assets/%.bin,display terminal settings security files launcher open)
 
 all: $(ASSET_BLOBS) build/kernel8.img build/sd-template.img build/sd-desktop.img build/codesize.txt proofs
 
@@ -61,8 +61,9 @@ all: $(ASSET_BLOBS) build/kernel8.img build/sd-template.img build/sd-desktop.img
 proofs: LeanOS/Manifest.lean
 	lake build
 
-# The boot manifest: what each task must be loaded with (code, then assets), hashed.
-MANIFEST_INPUTS := build/user/alice.bin+build/assets/alice.bin build/user/display.bin+build/assets/display.bin \
+# The boot manifest: what each task must be loaded with (code, then assets), hashed ("": no
+# program: slot 0, which is empty, and the open slots).
+MANIFEST_INPUTS := "" build/user/display.bin+build/assets/display.bin \
   build/user/mallory.bin build/user/carol.bin build/user/input.bin \
   build/user/terminal.bin+build/assets/terminal.bin build/user/settings.bin+build/assets/settings.bin \
   build/user/security.bin+build/assets/security.bin build/user/fs.bin \
@@ -112,12 +113,10 @@ build/%.o: rt/%.c arch/arch.h
 FONTS := assets/fonts
 DISPLAY_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-SemiBold.ttf:15 \
   font:3:$(FONTS)/Inter-Regular.ttf:12 font:4:$(FONTS)/Inter-Bold.ttf:48 font:5:$(FONTS)/Inter-Medium.ttf:17 \
-  icon:10:assets/icons/memo_3d.png:52 icon:11:assets/icons/file_folder_3d.png:52 \
-  icon:12:assets/icons/laptop_3d.png:52 icon:13:assets/icons/gear_3d.png:52 \
-  icon:14:assets/icons/locked_3d.png:52 icon:15:assets/icons/rocket_3d.png:52 \
-  icon:16:assets/icons/alarm_clock_3d.png:52 icon:17:assets/icons/abacus_3d.png:52 icon:18:assets/icons/globe_with_meridians_3d.png:52 icon:19:assets/icons/pencil_3d.png:52
-ALICE_ASSETS := font:5:$(FONTS)/Inter-SemiBold.ttf:20 font:6:$(FONTS)/Inter-Regular.ttf:15 \
-  font:3:$(FONTS)/Inter-Regular.ttf:12 font:7:$(FONTS)/Inter-SemiBold.ttf:15
+  icon:10:assets/icons/file_folder_3d.png:52 icon:11:assets/icons/laptop_3d.png:52 \
+  icon:12:assets/icons/gear_3d.png:52 icon:13:assets/icons/locked_3d.png:52 \
+  icon:14:assets/icons/rocket_3d.png:52 icon:15:assets/icons/pencil_3d.png:52 \
+  icon:16:assets/icons/alarm_clock_3d.png:52 icon:17:assets/icons/abacus_3d.png:52 icon:18:assets/icons/globe_with_meridians_3d.png:52
 
 # The display maps only the first 168 pages of its spare run as assets (BAND_OFF in
 # user/display.c): its band and window table follow them.
@@ -133,9 +132,8 @@ SECURITY_ASSETS := $(SETTINGS_ASSETS)
 FILES_ASSETS := $(SETTINGS_ASSETS) font:4:$(FONTS)/JetBrainsMono-Regular.ttf:12
 LAUNCHER_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:13 font:2:$(FONTS)/Inter-SemiBold.ttf:20 \
   font:3:$(FONTS)/Inter-Regular.ttf:12 font:4:$(FONTS)/Inter-SemiBold.ttf:12 \
-  icon:10:assets/icons/memo_3d.png:48 icon:11:assets/icons/file_folder_3d.png:48 \
-  icon:12:assets/icons/laptop_3d.png:48 icon:13:assets/icons/gear_3d.png:48 \
-  icon:14:assets/icons/locked_3d.png:48
+  icon:10:assets/icons/file_folder_3d.png:48 icon:11:assets/icons/laptop_3d.png:48 \
+  icon:12:assets/icons/gear_3d.png:48 icon:13:assets/icons/locked_3d.png:48
 # The fonts every program from the SD card gets (user/ui.h names them): at most 40 pages, since
 # a C program's heap goes on after them (FONT_PAGES in user/posix/leanos.c).
 OPEN_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-SemiBold.ttf:15 \
@@ -143,10 +141,6 @@ OPEN_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-SemiBo
   font:5:$(FONTS)/Inter-Medium.ttf:17 font:6:$(FONTS)/JetBrainsMono-Regular.ttf:15 \
   font:7:$(FONTS)/Inter-Bold.ttf:40 font:8:$(FONTS)/Inter-SemiBold.ttf:12 \
   font:9:$(FONTS)/JetBrainsMono-Regular.ttf:12
-
-build/assets/alice.bin: tools/mkassets.py Makefile $(wildcard assets/fonts/*)
-	@mkdir -p build/assets
-	python3 tools/mkassets.py $@ $(ALICE_ASSETS)
 
 build/assets/terminal.bin: tools/mkassets.py Makefile $(wildcard assets/fonts/*)
 	@mkdir -p build/assets

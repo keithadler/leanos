@@ -286,7 +286,7 @@ static inline u64 app_program(u64 slot, char name[16], u64 *windows, u64 *age) {
 
 /* A slot's name, as the manifest orders them. */
 static inline const char *slot_name(u64 k) {
-    static const char *const names[NSLOTS] = {"Notes", "Display server", "Test: mallory", "Test: carol",
+    static const char *const names[NSLOTS] = {"Empty", "Display server", "Test: mallory", "Test: carol",
                                               "Input driver", "Terminal", "Settings", "Security",
                                               "File server", "Files", "Open slot 10", "Open slot 11",
                                               "Open slot 12", "Open slot 13", "Open slot 14", "Open slot 15",

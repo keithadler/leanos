@@ -30,11 +30,11 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 |---|---|
 | `frame_flow` | A task holds a frame only if a chain of grant edges leads to it from the frame's owner at boot, and never with more rights than the owner had. |
 | `endpoints_fixed` | Endpoint capabilities never gain rights and keep their badge, so no task can forge who it is. |
-| `edge_iff`, `reach_iff` | In the manifest the only grant edges are from the apps (Notes, Terminal, Settings, Security, Files, Apps and the open slots) to the display server, from Notes, Terminal, Files, Apps and the open slots to the file server, and from Terminal, Apps and the open slots to the USB driver, which serves the network. Memory moves at most one step: no server can pass on what it was given. |
-| `confined` | Every task but the three servers (the display server, the file server and the USB driver) only ever holds its own 1,024 frames. (`mallory_confined`, `carol_confined`, `alice_confined` are the same for those three.) |
+| `edge_iff`, `reach_iff` | In the manifest the only grant edges are from the apps (Terminal, Settings, Security, Files, Apps and the open slots) to the display server, from Terminal, Files, Apps and the open slots to the file server, and from Terminal, Apps and the open slots to the USB driver, which serves the network. Memory moves at most one step: no server can pass on what it was given. |
+| `confined` | Every task but the three servers (the display server, the file server and the USB driver) only ever holds its own 1,024 frames. (`mallory_confined`, `carol_confined`, `files_confined` are the same for those three.) |
 | `server_frames`, `file_server_frames`, `net_server_frames` | The display server holds only its own frames, the framebuffer, and frames the apps granted it; the file server, only its own frames and frames its clients granted it; the USB driver, only its own frames and frames its network clients lent it. |
 | `mapping_flow` | A page a task can see belongs, at boot, to a task that can reach it along grant edges. |
-| `file_server_knows_the_sender` | Every capability to the file server's endpoint that a task holds with the send right carries that task's own badge, and the kernel delivers the badge with every message: a program in open slot k arrives as k, and cannot pass for Terminal, Files, Apps or Notes. |
+| `file_server_knows_the_sender` | Every capability to the file server's endpoint that a task holds with the send right carries that task's own badge, and the kernel delivers the badge with every message: a program in open slot k arrives as k, and cannot pass for Terminal, Files or Apps. |
 | `blocks_fixed`, `disk_only_file_server` | Block capabilities never move and never gain rights: only the file server ever holds one, for the manifest's 1,048,576 blocks (512 MiB; the machine layer keeps every access inside the card's data partition). |
 | `block_io_confined`, `block_run_confined` | When a call asks the machine layer for block I/O, it asks for a run of 1 to 32 blocks (`maxRun`), and every block of the run is inside one block capability the caller holds with the right it needs; every byte the run moves, 512 a block, is in the user window, in a page the caller has mapped writable (a read fills it) or readable (a write sends it). `block_io_confined` says the same of the run's first block, as it did when a call moved one block. |
 | `drop_only_shrinks` | After `drop`, every task holds a subset of the capabilities and mappings it held before. |
@@ -130,7 +130,7 @@ MMU model in `LeanOS/Arm.lean`:
 | `el0_only_pool_fb_uart` | User mode reaches only the frame pool, the framebuffer and the UART's page. |
 | `el0_uart_only_input` | Only the input driver's user mode can touch the UART's registers. |
 
-`make mutants` breaks the kernel in 167 specific ways (a `derive` that amplifies, forges a
+`make mutants` breaks the kernel in 179 specific ways (a `derive` that amplifies, forges a
 badge or cuts past the end of a run, a send without the grant right, an endpoint granted like a frame, a manifest that
 gives mallory one more right, the framebuffer or a launch capability, a framebuffer address that overlaps the
 pool, a kernel page-table entry missing its execute-never bit, a level-3 table that keeps the
@@ -856,13 +856,6 @@ the kernel.
   (`apps/NAME`) and the paths Terminal, Files or Apps shared with its slot, read and/or
   write. The kernel proves who is asking (`file_server_knows_the_sender`); the rule itself
   is the file server's C (`allowed` in `user/fs.c`), trusted, not proved.
-- Notes keeps to its folder by its own code. Notes (task 0) is one of the four programs the
-  file server lets reach the whole card (with Terminal, Files and Apps). That it changes only
-  `notes/` (and, once, moves the `notes.txt` of an older card to `notes/1.txt`) is its C
-  (`user/alice.c`), trusted, not proved. It saves a note whole into `notes/N.txt.tmp` and
-  puts it in place with one rename, so after a power cut the note is its last save or the
-  one before (each request is whole, by the file server's journal); a `.tmp` that is there
-  already is left alone, and `.tmp2` to `.tmp9` used instead. Tested by `test/notes.sh`.
 - The file server is trusted with what its clients store: it can read and change any
   file, and it sees each client's buffer while it answers that client. The proofs bound
   what it can *hold* (its own frames, a client's buffer only as that client granted it,
@@ -904,7 +897,7 @@ the kernel.
   beside them and requests for what is not theirs mixed in. Every answer must be the one
   allowed and come within 2 seconds, none may hold a secret kept outside their folders, and
   after a restart the card must check clean, with every file as the fuzzer left it and
-  Notes' and Terminal's files unchanged. The seed is printed, so a run can be repeated. What
+  Terminal's files unchanged. The seed is printed, so a run can be repeated. What
   it does not show: that its requests reach every path through the code (nothing measures
   that), or anything about power cuts, which `test/crash.sh` covers. It found four bugs, now
   fixed and kept in its fixed requests:

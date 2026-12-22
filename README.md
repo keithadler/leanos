@@ -46,12 +46,12 @@ This is the start. The next steps, in order:
 ## What it does
 
 - **A desktop** at 1024×600: windows you can drag, minimize, zoom and go through with
-  Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Notes, Files, Terminal, Settings,
+  Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Files, Terminal, Settings,
   Security and Apps (every program on the card, ten to a page; type to find one; Running,
   or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock (tty-clock), Calculator (bc), Web and Editor (kilo) from the SD card. It
   starts with a clear desktop; what opens at startup is a list on the SD card (`startup.txt`).
 - **Copy, cut and paste, by hand only**: Ctrl+C, Ctrl+X and Ctrl+V (or the Edit menu in
-  the menu bar) between Notes, Terminal and `edit`. The display server keeps the clipboard.
+  the menu bar) from Terminal, and into Terminal and the C programs. The display server keeps the clipboard.
   It asks the window in front for its text only when you press Ctrl+C or Ctrl+X, takes the
   answer only from that window, and hands the text only to the window in front when you
   press Ctrl+V. On a cut the window deletes its own selection; the display never deletes
@@ -138,7 +138,7 @@ declarations, 0 rejected). Start with
 or [`crash_atomic`](https://keithadler.github.io/leanviz/?p=leanos#/d/LeanOS.Journal.crash_atomic).
 
 Every theorem rests only on Lean's standard axioms (checked by `make test`), and
-`make mutants` breaks the kernel in 167 specific ways and checks that the proofs reject every
+`make mutants` breaks the kernel in 179 specific ways and checks that the proofs reject every
 one. [TRUST.md](TRUST.md) says exactly what is proved and what is trusted: the Lean
 compiler, a small runtime shim, the machine layer, the MMU model, and the hardware.
 
@@ -172,11 +172,11 @@ make run      # or: the same Pi 4, headless, on this terminal's serial console
 ```
 
 ```bash
-make test     # 59 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Notes and its notes, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
+make test     # 58 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
 ```
 
 ```bash
-make mutants  # break the kernel 167 ways; the proofs must reject each (a few minutes)
+make mutants  # break the kernel 179 ways; the proofs must reject each (a few minutes)
 ```
 
 Things to try once it is up:
@@ -198,15 +198,11 @@ Things to try once it is up:
 - Pick a time zone in **Settings**: the menu bar, Clock and Terminal's `date` show the time there.
   The zone and the background you pick there are kept on the card (`settings.txt`).
 - Click the **globe** in the dock and go to `info.cern.ch`.
-- In **Notes**, Ctrl+N (or +) makes a new note and the list on the left shows each one's
-  first line. The arrows, Home, End, Page Up and Page Down move the cursor (with Shift,
-  they select; Delete deletes after it), long notes wrap and scroll, Tab goes to the list (Up and Down, then Return),
-  and Ctrl+D twice deletes a note. Each note is a file: `cat notes/1.txt` in Terminal.
-- `run kilo notes/1.txt` in Terminal edits that one file, and can reach nothing else but its
+- Click the **pencil** in the dock, or `run kilo hi.txt` in Terminal: kilo edits that one file, and can reach nothing else but its
   own folder: Ctrl+S saves, Ctrl+F finds, Ctrl+Q quits. kilo is an ordinary Unix program,
   its source unchanged.
-- Type in Notes, press Ctrl+C, click Terminal and press Ctrl+V: the text is on its command
-  line, and nothing runs until you press Return.
+- Run `ls` in Terminal, press Ctrl+C, click the Editor and press Ctrl+V: what `ls` printed is
+  in your file.
 - `run web` (without `-net`) and watch the network refuse it.
 - In **Apps**, click **Running** (or press Ctrl+Q): every program from the card that runs,
   its slot, how long it has run and its windows, once a second, those Terminal started

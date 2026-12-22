@@ -135,7 +135,7 @@ pasted "-5 10 100 2 2 33 9"
 pasted "-5 2 2 9 10 33 100"
 pasted "100 33 10 9 2 2 -5"
 has "terminal: sort -> 5 lines"                                        # ls | sort -r | head -n 3
-pasted "welcome.txt                   169 bytes nums.txt                      19 bytes lines.txt                     136 bytes"
+pasted "welcome.txt                   151 bytes nums.txt                      19 bytes lines.txt                     136 bytes"
 has "terminal: sort -> 10 lines"
 has "terminal: uniq -> 10 lines"
 pasted "10 9 8 7 6 5 4 3 2 1"

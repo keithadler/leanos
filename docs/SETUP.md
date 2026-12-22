@@ -105,10 +105,10 @@ to build and boot again: that is all it takes to see a change to the source.
 
 - **Click the screen** first, then type: keys go to the window in front.
 - **Drag** a window by its title bar; the red dot closes it.
-- The **dock** at the bottom starts apps: Notes, Files, Terminal, Settings, Security,
-  Apps, Clock (tty-clock), Calculator (bc), the globe, which is **Web**, and the pencil, **Editor** (kilo).
+- The **dock** at the bottom starts apps: Files, Terminal, Settings, Security,
+  Apps, the pencil, which is **Editor** (kilo), Clock (tty-clock), Calculator (bc), and the globe, **Web**.
 - In **Terminal**, type `help`. Try `ps`, `caps`, `date`, `ls`, `ping 10.0.2.2`,
-  or `run kilo notes/1.txt` (a note from Notes).
+  or `run kilo hi.txt`.
 - In **Web**, type `en.wikipedia.org` and press Enter. It shows pages as text. An address
   typed without `http://` is opened over https, so for a site without it type `http://` too;
   Backspace goes back.
@@ -149,7 +149,7 @@ each test's output stays in `build/test/NAME/output.txt`:
 make test
 ```
 
-The mutation check: breaks the kernel in 167 ways and checks the proofs reject every one
+The mutation check: breaks the kernel in 179 ways and checks the proofs reject every one
 (about 3 minutes on a 10-core Mac):
 
 ```bash
@@ -364,7 +364,7 @@ the firmware prints its own log first, on the same pins: it names the files it r
 | 6 | SD card: EMMC2, then EMMC; the partition table | `SD: EMMC2: SDHCI 3.0, base clock <100000> kHz (the firmware's)`, `SD: EMMC2: I/O lines at 3.3 V`, `SD: EMMC2: identification clock <400> kHz`, `SD: EMMC2: an SDHC or SDXC card, powered up after <N> ms`, `SD: EMMC2: ready, transfer clock 25000 kHz`, `SD card ready, data partition of 63 MiB` | The `SD:` lines say which command got no answer; see below. |
 | 7 | Lean kernel: the first state, from the boot manifest | `Lean kernel initialized, 18 tasks` | Lean code and its heap. |
 | 8 | memory: clearing the task frames; SHA-256 self-test | | RAM from 0x4000000. |
-| 9 | programs: loading each, checking it against the manifest | `alice verified, sha256 <0x...>...`, and so on for 7 programs; before `usb verified`, `xHCI: its memory stored at 0x51c0000, the controller reset, bus mastering on` | The last `verified` line names the program before the one it stopped in. |
+| 9 | programs: loading each, checking it against the manifest | `display verified, sha256 <0x...>...`, and so on for 6 programs; before `usb verified`, `xHCI: its memory stored at 0x51c0000, the controller reset, bus mastering on` | The last `verified` line names the program before the one it stopped in. |
 | 10 | page tables: every task's address space | | |
 | 11 | interrupts: the GIC-400 and the 10 ms timer | | `enable_gic=1` must be in `config.txt`. |
 | 12 | cores 1-3: releasing them from the spin table | | Core 0 itself: a core that never starts does not stop it. |

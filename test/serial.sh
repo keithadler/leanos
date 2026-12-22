@@ -3,7 +3,7 @@
 # and the keyboard), then QEMU's Pi 4 with its serial port on a pseudo-terminal, watched by
 # serial.py as it would watch a USB-serial cable: every boot step is announced in order,
 # before the display server takes over, and the summary finds the finished boot. Then keys
-# typed into serial.py reach Notes through the UART and the input driver.
+# typed into serial.py reach Terminal through the UART and the input driver.
 set -u
 cd "$(dirname "$0")/.."
 T=${LEANOS_TEST_DIR:-build}
@@ -34,7 +34,7 @@ try:
     fcntl.ioctl(kb_s, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     log = os.path.join(T, "serial.log")
     tool = subprocess.Popen([sys.executable, "tools/serial.py", "--device", m.group(1), "--keys", "--mouse", "--summary",
-                             "--until", "display: key 'i' to alice", "--timeout", "60", "--log", log],
+                             "--until", "display: key 'i' to Terminal", "--timeout", "60", "--log", log],
                             stdin=kb_s, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     assert "listening on" in tool.stderr.readline(), "serial.py did not start"
     time.sleep(1.5)                      # QEMU looks for a reader on the terminal once a second
@@ -48,9 +48,9 @@ try:
         line = re.sub(r"\x1b\[\?\d+[hl]", "", line)     # --mouse switches mouse reports on and off
         out.append(line.rstrip("\n"))
         if not opened and "  leanos: idle" in line:
-            os.write(kb_m, b"\x1b[<0;22;28M\x1b[<0;22;28m")   # a click on Notes in the dock
+            os.write(kb_m, b"\x1b[<0;31;28M\x1b[<0;31;28m")   # a click on Terminal in the dock
             opened = True
-        if not typed and "  alice: opened" in line:
+        if not typed and "  terminal: opened" in line:
             os.write(kb_m, b"Hi")        # typed at the terminal, sent down the serial line
             typed = True
     tool.wait(timeout=10)
@@ -66,13 +66,13 @@ try:
     assert not any(l.startswith(("display:", "leanos: core")) for l in text[:first_task]), \
         "something ran before the last boot step"
     assert text[0].startswith("leanos \u00a9 2026"), f"the first line: {text[0]!r}"
-    assert "display: key 'H' to alice" in text and "display: key 'i' to alice" in text, "the keys did not reach Notes"
+    assert "display: key 'H' to Terminal" in text and "display: key 'i' to Terminal" in text, "the keys did not reach Terminal"
     assert "  the kernel finished booting: [13/13] first task: the display server takes the screen" in out, "summary"
     assert "  the display server is running and the system settled (idle)" in out, "summary: idle"
     logged = open(log).read()
     assert "leanos: [6/13] SD card" in logged and "summary:" in logged, "the log file"
     print("ok: serial.py watched QEMU's Pi 4 through a pseudo-terminal: 13 boot steps in order, each before "
-          "the tasks ran, the summary found the finished boot, and keys typed into it reached Notes")
+          "the tasks ran, the summary found the finished boot, and keys typed into it reached Terminal")
 finally:
     if qmp:
         qmp.cmd("quit")

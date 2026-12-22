@@ -137,7 +137,7 @@ count 2 "terminal: ls -> 4 files"                                     # ls, and 
 has "terminal: > list.txt -> 161 bytes"
 has "terminal: wc list.txt -> 4 lines, 12 words, 161 bytes"
 count 2 "terminal: copied the last command's output, 160 bytes -> ok"
-count 2 "terminal: pasted 155 bytes: welcome.txt                   169 bytes lines.txt                     136 bytes big.txt                       41142 bytes a.txt                         19 "
+count 2 "terminal: pasted 155 bytes: welcome.txt                   151 bytes lines.txt                     136 bytes big.txt                       41142 bytes a.txt                         19 "
 
 # pipes of three; the same bytes through > and through cat |
 count 4 "terminal: cat big.txt -> $big_bytes bytes"

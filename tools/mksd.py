@@ -19,7 +19,7 @@ SECTOR = 512
 CARD_BYTES = 8 * 1024 * 1024
 DATA_START = 2048                 # the data partition's first block (1 MiB in)
 WELCOME = (b"Welcome to leanos. Files are kept on the SD card, so they are still here after "
-           b"a restart. Notes saves here, Terminal can ls, cat, write and rm, and Files shows "
+           b"a restart. Terminal can ls, cat, write and rm, and Files shows "
            b"them all.")
 
 # The file system of user/fs.c (keep the two in step): 512-byte blocks, 4 KiB clusters.

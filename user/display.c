@@ -53,7 +53,7 @@
    an OPEN_DRAG window (another window, a title bar, the dock, the menu bar, the desktop)
    does nothing at all.
 
-   It holds a launch capability for each app (capabilities 6 to 10: Notes, Terminal,
+   It holds a launch capability for each app (capabilities 6 to 9: Terminal,
    Settings, Security, Files). Clicking an app in the dock starts it if it is not running; the
    kernel first takes back everything the app's last run shared, including its window, so
    the server drops that window before it asks. SET (w0 = 3) changes the desktop, and only
@@ -173,19 +173,19 @@ enum { KEY_COPY = 3, KEY_PASTE = 22, KEY_CUT = 24, KEY_NEXT = 15 };   /* Ctrl+C,
 _Static_assert(WIN_PAGE + WIN_MAX_PAGES * MAX_WIN <= ASSET_PAGE, "the windows' pixels end before the assets");
 _Static_assert(WIN_TABLE_PAGE + 28 <= ICON_PAGE, "the icons come after the window table");
 _Static_assert(ICON_PAGE + 4 * MAX_WIN <= OPEN_PAGE && OPEN_PAGE < 8192, "OPEN_WITH's page: after the icons, in the user window");
-enum { BADGE_USB = 17, BADGE_ALICE = 1, BADGE_MALLORY = 2, BADGE_INPUT = 3, BADGE_TERMINAL = 5, BADGE_SETTINGS = 6,
+enum { BADGE_USB = 17, BADGE_MALLORY = 2, BADGE_INPUT = 3, BADGE_TERMINAL = 5, BADGE_SETTINGS = 6,
        BADGE_SECURITY = 7, BADGE_FILES = 9 };
 enum { SET_BACKGROUND = 1, SET_ZONE = 2 };
-#define LAUNCH_FIRST 6  /* launch capabilities: Notes, Terminal, Settings, Security */
-#define POWER 11        /* the power capability: switch off, restart */
-#define APPS_LAUNCH 12  /* the launch capability for Apps (slot 16) */
+#define LAUNCH_FIRST 6  /* launch capabilities: Terminal, Settings, Security, Files */
+#define POWER 10        /* the power capability: switch off, restart */
+#define APPS_LAUNCH 11  /* the launch capability for Apps (slot 16) */
 enum { POWER_OFF = 0, POWER_RESTART = 1 };
 enum { SCENE_DESKTOP = 0, SCENE_BOOT = 1, SCENE_OFF = 2 };
 #define NPROG 6         /* the programs the boot screen shows checked */
 enum { F_UI = 1, F_UI_BOLD = 2, F_SMALL = 3, F_HUGE = 4, F_MEDIUM = 5 };
 
 /* The dock. */
-#define DOCK_N 6        /* the built-in apps */
+#define DOCK_N 5        /* the built-in apps */
 #define NPIN 4          /* programs from the card kept in the dock */
 #define DOCK_ALL (DOCK_N + NPIN)
 #define ICON 52
@@ -195,15 +195,15 @@ enum { F_UI = 1, F_UI_BOLD = 2, F_SMALL = 3, F_HUGE = 4, F_MEDIUM = 5 };
 #define DOCK_H (ICON + 2 * DOCK_PAD - 4)
 #define DOCK_X ((W - DOCK_W) / 2)
 #define DOCK_Y (H - DOCK_H - 10)
-static const char *const dock_names[DOCK_ALL] = {"Notes", "Files", "Terminal", "Settings", "Security", "Apps",
-                                                  "Clock", "Calculator", "Web", "Editor"};
+static const char *const dock_names[DOCK_ALL] = {"Files", "Terminal", "Settings", "Security", "Apps",
+                                                  "Editor", "Clock", "Calculator", "Web"};
 /* The pinned programs' files on the card. The display cannot read the card or start a
    program from it: a click asks Apps, which can, to start it (OP_PENDING, EV_LAUNCH). */
-static const char *const pin_files[NPIN] = {"clock", "bc", "web", "kilo"};
-#define APPS_DOCK 5
-static const int dock_slot[DOCK_N] = {0, 9, 5, 6, 7, 16};
-static const int dock_launch[DOCK_N] = {LAUNCH_FIRST, LAUNCH_FIRST + 4, LAUNCH_FIRST + 1, LAUNCH_FIRST + 2,
-                                        LAUNCH_FIRST + 3, APPS_LAUNCH};
+static const char *const pin_files[NPIN] = {"kilo", "clock", "bc", "web"};
+#define APPS_DOCK 4
+static const int dock_slot[DOCK_N] = {9, 5, 6, 7, 16};
+static const int dock_launch[DOCK_N] = {LAUNCH_FIRST + 3, LAUNCH_FIRST, LAUNCH_FIRST + 1, LAUNCH_FIRST + 2,
+                                        APPS_LAUNCH};
 
 /* The backgrounds Settings offers: top and bottom of the gradient, and the glow's color. */
 #define NTHEME 3
@@ -323,7 +323,7 @@ _Static_assert(sizeof(struct state) <= 8 * 4096, "the server's state must fit in
 COLD static void say(struct line *l) { put_s(l, "\n"); flush(l); }
 
 COLD static const char *name_of(u64 badge) {
-    return badge == BADGE_ALICE ? "alice" : badge == BADGE_MALLORY ? "mallory"
+    return badge == BADGE_MALLORY ? "mallory"
          : badge == BADGE_TERMINAL ? "Terminal" : badge == BADGE_SETTINGS ? "Settings"
          : badge == BADGE_SECURITY ? "Security" : badge == BADGE_FILES ? "Files"
          : badge >= 10 && badge <= 15 ? "a program from the SD card" : badge == 16 ? "Apps" : "unknown";
@@ -334,10 +334,9 @@ COLD static const char *name_of(u64 badge) {
 COLD static const char *win_name(const struct win *w) { return w->prog[0] ? w->prog : name_of(w->badge); }
 
 /* The program slot a badge belongs to: the manifest gives each app its slot's number as its
-   badge, except Notes (slot 0, badge 1). */
+   badge. */
 static int slot_of(u64 badge) {
-    return badge == BADGE_ALICE ? 0
-         : (badge >= BADGE_TERMINAL && badge <= BADGE_SECURITY) || badge == BADGE_FILES ||
+    return (badge >= BADGE_TERMINAL && badge <= BADGE_SECURITY) || badge == BADGE_FILES ||
            (badge >= 10 && badge <= 16) ? (int)badge : -1;
 }
 
@@ -718,7 +717,7 @@ static int extra_step(int n) {
 static int extra_x_of(int i, int n) { return EXTRA_X0 + i * extra_step(n); }
 
 /* The badge of the programs in slot p (slot_of's inverse). */
-static u64 badge_in(int p) { return p == 0 ? BADGE_ALICE : (u64)p; }
+static u64 badge_in(int p) { return (u64)p; }
 
 /* The dot under a running program's icon in the dock, centered at x: white, or amber (the
    yellow button's color) while any of its windows is minimized. */
@@ -1833,8 +1832,8 @@ COLD static void on_input(struct state *st, struct line *l, u64 kind, u64 a, u64
    work area's edges and corners, a 64-pixel grid, and beside or aligned with each window's
    edges. Of the places that cover least, one in a corner of the work area is taken first,
    then one on an edge, then the topmost, then the leftmost: the same windows always go to
-   the same places, which the tests rely on. At first boot Notes takes the top left, Apps
-   the top right, and the tour the bottom left.
+   the same places, which the tests rely on. The first window takes the top
+   left, the next the top right, if they fit.
 
    When every place would cover much (more than half again the window's own area), the
    screen is full: the window cascades from the top left, 32 pixels a step, to the first
@@ -2088,7 +2087,7 @@ COLD static void on_wait(struct state *st, struct line *l, struct res *r, int po
         return;
     }
     /* Events that came before a close button still go first: keys typed just before a
-       click on close are the program's to handle (Notes saves them). */
+       click on close are the program's to handle. */
     int p = slot_of(badge);
     u64 e[3];
     if (next_event(st, badge, e)) {

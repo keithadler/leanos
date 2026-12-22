@@ -27,5 +27,5 @@ echo "$out" | grep -qx "terminal: kill 10 -> stopped" || fail "kill did not stop
 echo "$out" | grep -qx "display: a program from the SD card stopped; its window is gone" || fail "the window stayed"
 echo "$out" | grep -qx "terminal: kill 10 -> nothing running" || fail "a stopped slot was stopped again"
 echo "$out" | grep -qx "terminal: kill 3 -> not an open slot" || fail "kill reached past the open slots"
-echo "$out" | grep -qx "terminal: ps -> 5 running" || fail "ps still counts the stopped program"
+echo "$out" | grep -qx "terminal: ps -> 4 running" || fail "ps still counts the stopped program"
 echo "ok: kill stops a program from the card, and its window goes with it"

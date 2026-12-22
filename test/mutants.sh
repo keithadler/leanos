@@ -62,7 +62,7 @@ mutant "accept a framebuffer that overlaps the frame pool" \
   "b % pageSize == 0 && frameBase + poolFrames * pageSize ≤ b" "b % pageSize == 0 && frameBase ≤ b"
 mutant "manifest gives mallory the framebuffer" \
   "| 2 => snoc (frameCaps 2) (epCap 0 false true false 2)" "| 2 => snoc (snoc (frameCaps 2) (epCap 0 false true false 2)) (runCap poolFrames fbPages Rights.rw)"
-mutant "framebuffer frames count as alice's" \
+mutant "framebuffer frames count as slot 0's" \
   "if f < poolFrames then f / framesPerTask else if f < devBase then displayTask else inputTask" "if f < poolFrames then f / framesPerTask else if f < devBase then 0 else inputTask"
 mutant "an interrupt wakes whoever waits on any line" \
   "    | .waitingIrq k => if k == n then some j else findIrqWaiter n ts (j + 1)" "    | .waitingIrq _ => some j"
@@ -105,7 +105,7 @@ mutant "a task may restart itself" \
 mutant "manifest lets mallory start programs" \
   "| 2 => snoc (frameCaps 2) (epCap 0 false true false 2)" "| 2 => snoc (snoc (frameCaps 2) (epCap 0 false true false 2)) (launchCap 0)"
 mutant "manifest lets the display restart the input driver" \
-  "(launchCap 0)) (launchCap 5)" "(launchCap 4)) (launchCap 5)"
+  "Rights.rw)) (launchCap 5)) (launchCap 6)" "Rights.rw)) (launchCap 4)) (launchCap 6)"
 mutant "manifest lets Terminal receive on the display's endpoint" \
   "(snoc (frameCaps 5) (epCap 0 false true true 5))" "(snoc (frameCaps 5) (epCap 0 true true true 5))"
 mutant "drop keeps the pages it can no longer back" \
@@ -163,10 +163,12 @@ mutant "a slot's large run reaches into the next slot" \
   "runCap (1024 * i + 512) 512 Rights.rw" "runCap (1024 * i + 512) 513 Rights.rw"
 mutant "exec loads a program into a manifest slot" \
   "  else len == 0" "  else true"
-mutant "Notes' slot counts as open" \
+mutant "the empty slot counts as open" \
   "def openSlot (i : Nat) : Bool := Nat.ble 10 i && Nat.ble i 15" "def openSlot (i : Nat) : Bool := (Nat.ble 10 i && Nat.ble i 15) || i == 0"
-mutant "manifest lets Notes start programs from the SD card" \
-  "  | 0 => snoc (snoc (frameCaps 0) (epCap 0 false true true 1)) (epCap 1 false true true 1)" "  | 0 => snoc (snoc (snoc (frameCaps 0) (epCap 0 false true true 1)) (epCap 1 false true true 1)) (launchCap 10)"
+mutant "manifest lets Files start programs from the SD card" \
+  "  | 9 => snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)" "  | 9 => snoc (snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)) (launchCap 10)"
+mutant "the display may start the empty slot" \
+  "(runCap poolFrames fbPages Rights.rw)) (launchCap 5))" "(runCap poolFrames fbPages Rights.rw)) (launchCap 0))"
 mutant "an open slot may receive the file server's mail" \
   "  | 10 => snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))" "  | 10 => snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 true true true 10))"
 mutant "an open slot sends to the file server as Terminal" \

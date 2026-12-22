@@ -8,11 +8,11 @@ fail() { echo "FAIL: $*"; exit 1; }
 out=$(python3 - <<'PY'
 import sys
 sys.path.insert(0, "test")
-from run import boot, mouse, wait_for, wclick, DOCK
+from run import boot, mouse, wait_for, DOCK
 click = lambda x, y: [mouse("d", x, y), mouse("u", x, y)]
 keys = lambda s: [c.encode() for c in s]
 UP, DOWN, RIGHT, LEFT = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\x1b[D"
-term = wclick("Terminal", 40, 60)       # Terminal's window, where no program window covers it
+term = click(*DOCK["Terminal"])         # its dock icon brings Terminal to the front
 steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          *keys("run tour\r"), wait_for("tour: opened"),
          *[b"\r" for _ in range(11)], wait_for("tour: The difference"),
@@ -45,6 +45,6 @@ echo "$out" | grep -qx "apps: clock started in slot 15" || fail "the dock's Cloc
 [ "$(echo "$out" | grep -c "^apps: opened")" = 1 ] || fail "Apps showed a window when the dock only asked it to start bc"
 echo "$out" | grep -qx "terminal: run bc -> already open" || fail "a second run of bc started another copy"
 echo "$out" | grep -qx "display: bc is already open; brought it to the front" || fail "the display did not bring bc forward"
-echo "$out" | grep -qx "terminal: ps -> 12 running" || fail "ps did not count the running programs"
+echo "$out" | grep -qx "terminal: ps -> 11 running" || fail "ps did not count the running programs"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 echo "ok: the tour sees every attack refused; snake, life and tiles run from Terminal, bc and clock from the dock, six at once, one copy of each"

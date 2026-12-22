@@ -1,13 +1,13 @@
 leanos: a short guide
 
 The dock
-  Notes     notes, saved to the SD card as you type (more under Notes below)
   Files     the files on the card; click one to read it, double-click it (or press
             Return) to open it in its program (more under Files below)
   Terminal  commands; type help
   Settings  the background and the time zone (both kept on the card, in settings.txt),
             and the Raspberry Pi's speed and light
   Security  what every program's boot check found, and what is proved
+  Editor    kilo, a text editor (more under Editor below)
   Apps      every program, built in or on the card, with its icon; click one to start it,
             or type part of its name and press Return (Page Down: the next page)
 
@@ -35,10 +35,7 @@ Copy and paste
   Ctrl+V    paste into the window in front (or Edit, Paste)
 
   What each program copies, and where a paste goes:
-  Notes     what is selected, or the whole note (its first 4 KiB); a paste goes in at
-            the cursor, in place of what is selected; a cut deletes what is selected
-  edit      what is selected, or the whole file (its first 4 KiB); a paste goes in at
-            the cursor, in place of what is selected; a cut deletes what is selected
+  Editor    copies nothing; a paste goes in at the cursor
   Terminal  the command line you are typing, or, when it is empty, what the last
             command printed; a paste goes onto the command line at the cursor, line
             breaks as spaces, so it never runs anything until you press Return; a cut
@@ -62,29 +59,23 @@ Copy and paste
 Keys
   Home, End, Delete (it deletes after the cursor; Backspace deletes before it), Page Up
   and Page Down come from a USB keyboard, the browser console, and a serial terminal
-  (tools/serial.py --keys). Terminal, Notes and edit use them. So do Shift with the
-  arrows, Home, End, Page Up and Page Down (in Notes and edit they select), and the
-  function keys F1 to F12 (F11 zooms the window in front; edit's F3 finds the next).
+  (tools/serial.py --keys). Terminal and Editor use them. F11 zooms
+  the window in front.
 
-Notes
-  Each note is a file, notes/1.txt, notes/2.txt and so on, of up to 32 KiB.
-  Arrows    move the cursor; Return starts a line, Backspace deletes before it
-  Shift     with an arrow, Home, End, Page Up or Page Down: select as the cursor moves
-  Delete    delete the letter after the cursor
-  Home, End the start or end of the line, as it is shown
-  Page Up, Page Down   a window of lines up or down
-  Tab       go to the list: Up and Down choose a note, Return goes back to it
-  Ctrl+N    a new note (the + button too)
-  Ctrl+D    delete this note: it asks, and Ctrl+D again deletes it (or the Delete button
-            under the list, twice)
-  A note left empty goes when you choose another.
+Editor
+  kilo, an ordinary Unix program with its source unchanged. From the dock it edits
+  untitled.txt in its own folder; from Files (Return on a text file) or Terminal
+  (run kilo FILE) it edits that file, and can reach no other.
+  Ctrl+S    save
+  Ctrl+F    find
+  Ctrl+Q    quit (three times if there are changes it has not saved)
 
 Files
   Click a file to read it; click a folder again (or press Return) to open it; Left goes
   back up. Keys, in either case:
   Return    open the selected file in its program (a double-click on it too): pictures
             (.bmp .ppm .pgm) in view, text (.txt .md .log .csv .c .h .py .json, or no
-            extension) in edit; a program's own file, such as hello, starts it. The
+            extension) in kilo; a program's own file, such as hello, starts it. The
             program gets that file, as `run PROG FILE` gives it; if it is open already,
             a second copy opens with the file.
   N         a new folder, "untitled folder" (the + Folder button too), named at once

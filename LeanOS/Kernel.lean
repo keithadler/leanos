@@ -405,11 +405,12 @@ def moreCode (i : Nat) : Cap := runCap (1024 * i + 256) moreCodePages Rights.rx
 and where Terminal and Apps (capability 13) make the image of a program they start. -/
 def largeRun (i : Nat) : Cap := runCap (1024 * i + 512) 512 Rights.rw
 
-/-- Endpoint 0 is the display server's inbox. Task 0 (alice's Notes) may send to it and
-grant frames, with badge 1. Task 1 (the display server) receives from it, holds the
-framebuffer as capability 5, may start Notes and the four apps (capabilities 6 to 10), and
-may switch the machine off or restart it (capability 11), and may start the Apps launcher
-(capability 12).
+/-- Task 0 is empty: it holds its own frames and nothing else, the manifest names no program for
+it, and nobody may start it (`nobody_starts_slot0`).
+
+Endpoint 0 is the display server's inbox. Task 1 (the display server) receives from it, holds
+the framebuffer as capability 5, may start the four apps (capabilities 6 to 9), may switch the
+machine off or restart it (capability 10), and may start the Apps launcher (capability 11).
 Task 2 (mallory) may send to it, without grant, with badge 2. Task 3 (carol) holds no
 endpoint. Task 4 (the input driver) may send to it with badge 3, and holds the UART's
 registers (capability 5) and its interrupt (capability 6). Tasks 5 (Terminal), 6
@@ -423,17 +424,16 @@ display server with badges 10 to 15. Task 16, the Apps launcher, holds the same:
 and the open slots' launch capabilities (its capabilities 6 to 11).
 
 Endpoint 1 is the file server's inbox. Task 8 (the file server) receives from it, and
-Notes, Terminal and Files may send to it and grant (a buffer, for one request), with
-badges 1, 5 and 9, as their capability 5. The file server alone holds the SD card's first
+Terminal and Files may send to it and grant (a buffer, for one request), with badges 5 and
+9, as their capability 5. The file server alone holds the SD card's first
 `diskBlocks` blocks, as its capability 5.
 
 Task 17, the USB driver, sends to the display server (badge 17), holds the USB interrupt
 (capability 5) and the USB controllers (6), receives on endpoint 2, the network service
 (7), holds the time of day (8), and holds its xHCI memory read-only (9, `xhciCap`). -/
 def initCaps : Nat → List Cap
-  | 0 => snoc (snoc (frameCaps 0) (epCap 0 false true true 1)) (epCap 1 false true true 1)
-  | 1 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 1) (epCap 0 true false false 0))
-           (runCap poolFrames fbPages Rights.rw)) (launchCap 0)) (launchCap 5)) (launchCap 6)) (launchCap 7))
+  | 1 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 1) (epCap 0 true false false 0))
+           (runCap poolFrames fbPages Rights.rw)) (launchCap 5)) (launchCap 6)) (launchCap 7))
            (launchCap 9)) powerCap) (launchCap 16)
   | 2 => snoc (frameCaps 2) (epCap 0 false true false 2)
   | 4 => snoc (snoc (snoc (frameCaps 4) (epCap 0 false true false 3)) (runCap devBase devPages Rights.rw))
@@ -473,7 +473,7 @@ def openSlot (i : Nat) : Bool := Nat.ble 10 i && Nat.ble i 15
 machine layer puts the first 64 KiB of it in the first, and the rest in the second. -/
 def maxImage : Nat := (16 + moreCodePages) * 4096
 
-/-- The programs the machine layer loads and checks at boot. The apps in slots 0 (Notes),
+/-- The programs the machine layer loads and checks at boot. The apps in slots
 5 (Terminal), 6 (Settings), 7 (Security), 9 (Files) and 16 (Apps) wait until the display
 server launches them. -/
 def autostart (i : Nat) : Bool := (0 < i && i < 5) || i == 8 || i == 17

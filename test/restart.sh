@@ -42,8 +42,7 @@ TERM = wclick("Terminal", 164, 174)     # in Terminal's window, once it is moved
 BETA = wclick("beta", 14, 48)           # in slot 10's window: (14, 18) in its pixels
 GAMMA = wclick("gamma", 74, 77)         # in slot 11's window: (74, 47) in its pixels
 GAMMA_CLOSE = wclick("gamma", *CLOSE)   # that window's close button
-steps = [*wclick("alice", *CLOSE), wait_for("alice: window closed"),
-         *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          wmouse("d", "Terminal", 164, 12), wmouse("v", "Terminal", 164 + 220, 12),
          wmouse("v", "Terminal", 164 + 440, 12), wmouse("u", "Terminal", 164 + 440, 12),
          wait_for("display: moved Terminal's window"),

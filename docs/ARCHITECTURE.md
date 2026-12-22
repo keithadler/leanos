@@ -56,7 +56,7 @@ flowchart TB
         INP["input driver, task 4"]
     end
     subgraph APPS["Apps and programs (EL0)"]
-        BUILTIN["Notes, Terminal, Settings, Security, Files, Apps"]
+        BUILTIN["Terminal, Settings, Security, Files, Apps"]
         OPEN["programs from the SD card, open slots 10 to 15"]
     end
     APPS -- "system calls: svc" --> ARCH
@@ -162,7 +162,7 @@ is measured, recorded and runs (`only_verified_runs` covers both cases).
 
 **The first tasks.** `autostart` in `Kernel.lean` names tasks 1 to 4 (the display
 server, the two test tasks mallory and carol, the input driver), 8 (the file server) and
-17 (the USB driver). The apps (Notes, Terminal, Settings, Security, Files, Apps) wait unloaded until
+17 (the USB driver). The apps (Terminal, Settings, Security, Files, Apps) wait unloaded until
 the display server starts them with `start`; at boot it starts Apps with `@startup`, which
 opens what the card's `startup.txt` lists.
 
@@ -202,7 +202,7 @@ A slot is a task number. Each has 1,024 frames (4 MiB) of the frame pool and the
 
 | Task | Program | Source |
 |---|---|---|
-| 0 | Notes (alice) | [user/alice.c](../user/alice.c) |
+| 0 | empty: no program, and nobody may start one (`nobody_starts_slot0`) | |
 | 1 | the display server | [user/display.c](../user/display.c) |
 | 2 | mallory, a test task that attacks | [user/mallory.c](../user/mallory.c) |
 | 3 | carol, a test task that tries to run code she wrote | [user/carol.c](../user/carol.c) |
@@ -297,15 +297,15 @@ network service, and nowhere else. Memory moves at most one step.
 
 ### 3.5 Endpoints, badges and messages
 
-| Endpoint | Receiver | Senders (badge = their task number, except Notes 1 and the input driver 3) |
+| Endpoint | Receiver | Senders (badge = their task number, except the input driver 3) |
 |---|---|---|
-| 0 | the display server (task 1) | Notes, Terminal, Settings, Security, Files, the open slots and Apps, with grant; mallory, the input driver and the USB driver without |
-| 1 | the file server (task 8) | Notes, Terminal, Files, the open slots and Apps, with grant |
+| 0 | the display server (task 1) | Terminal, Settings, Security, Files, the open slots and Apps, with grant; mallory, the input driver and the USB driver without |
+| 1 | the file server (task 8) | Terminal, Files, the open slots and Apps, with grant |
 | 2 | the network service in the USB driver (task 17) | Terminal, the open slots and Apps, with grant |
 
 A badge is fixed in the capability, and the kernel delivers it with every message, so a
-server always knows who asks (`file_server_knows_the_sender`). Badges on endpoint 0: Notes
-1, mallory 2, the input driver 3, and every other task its own number.
+server always knows who asks (`file_server_knows_the_sender`). Badges on endpoint 0:
+mallory 2, the input driver 3, and every other task its own number.
 
 A message is the badge, three words and an optional grant (`Msg`). `send` delivers at once
 to a task waiting to receive, or blocks; the woken receiver runs next on this core
@@ -582,7 +582,7 @@ every theorem can be browsed in [LeanViz](https://keithadler.github.io/leanviz/?
   `Quot.sound` appears, or `sorryAx`.
 - **Mutants.** A mutant is a small, deliberate break of the kernel (a `derive` that keeps
   the parent's rights, a receive that searches from task 0, a TRB whose buffer goes
-  unchecked). [test/mutants.sh](../test/mutants.sh) lists 167: 163 in `Kernel.lean` and 4
+  unchecked). [test/mutants.sh](../test/mutants.sh) lists 179: 175 in `Kernel.lean` and 4
   in `JournalModel.lean`, each a name, a piece of text and its replacement.
   [test/mutants.py](../test/mutants.py) applies each in its own copy of the project,
   requires that the mutated kernel still compiles, and that the whole build, proofs
@@ -608,8 +608,8 @@ Capability numbers are indexes in the task's list; 0 to 3 are always its frame r
 
 | Task | Name | Badge | Holds, beyond its own frames | Serves |
 |---|---|---|---|---|
-| 0 | Notes | 1 | send and grant to the display (4) and the file server (5) | |
-| 1 | display server | | receive on endpoint 0 (4), the framebuffer (5), launch 0, 5, 6, 7, 9 (6 to 10), power (11), launch 16 (12) | endpoint 0: windows, input, clipboard, desktop |
+| 0 | (empty) | | its own frames only | |
+| 1 | display server | | receive on endpoint 0 (4), the framebuffer (5), launch 5, 6, 7, 9 (6 to 9), power (10), launch 16 (11) | endpoint 0: windows, input, clipboard, desktop |
 | 2 | mallory | 2 | send to the display, without grant (4) | (a test: tries every attack) |
 | 3 | carol | | nothing but her frames | (a test: tries to run what she wrote) |
 | 4 | input driver | 3 | send to the display (4), the UART page (5), UART interrupt 153 (6) | keys and mouse from the serial line |
@@ -660,8 +660,8 @@ window hears only the left press; an `OPEN_DRAG` window holds the pointer from a
 the release and hears moves, the release and the right button.
 
 The input and USB drivers send input as plain `send`s with an `EV_` kind in `w0`; the
-display recognizes them by badge (3, 17). It also keeps the dock (Notes, Files, Terminal,
-Settings, Security, Apps, then Clock (tty-clock), Calculator (bc), Web and Editor (kilo) from the card, which it asks
+display recognizes them by badge (3, 17). It also keeps the dock (Files, Terminal,
+Settings, Security, Apps, then Editor (kilo), Clock (tty-clock), Calculator (bc) and Web from the card, which it asks
 Apps to start), the menu bar (the leanos menu with Restart and Shut down, the Edit menu,
 the Window menu, the clock in the chosen time zone), minimize, zoom and Ctrl+O.
 
@@ -703,7 +703,7 @@ Operations ([user/fs.h](../user/fs.h)): 1 `LIST`, 2 `READ`, 3 `WRITE`, 4 `DELETE
 `WRITE_AT`, 6 `MKDIR`, 7 `STAT`, 8 `RENAME` (one step), 9 `SHARE`, 10 `UNSHARE`, 11
 `GRANTS`, 12 `SPACE`. One request moves at most 16,128 bytes (`FS_CHUNK`).
 
-**Who reaches what** (`allowed` in fs.c, by badge): Notes, Terminal, Files and Apps reach
+**Who reaches what** (`allowed` in fs.c, by badge): Terminal, Files and Apps reach
 the whole card. A program in an open slot reaches only what was shared with its slot:
 Terminal, Files and Apps may `SHARE` a path with read and/or write, up to 8 per slot
 (`FS_GRANTS_PER_SLOT`: its folder `apps/NAME` and 7 more), and `UNSHARE` takes all of a
@@ -834,13 +834,13 @@ flowchart LR
     MF --> PROOFS["lake build: every proof"]
 ```
 
-- **User programs.** Each built-in (`USER_PROGS`: alice, display, mallory, carol, input,
+- **User programs.** Each built-in (`USER_PROGS`: display, mallory, carol, input,
   terminal, settings, security, fs, files, launcher, usb) is compiled, linked by user.ld and
   turned into a flat `.bin`. Asset blobs (fonts rasterized and icons scaled by
-  [tools/mkassets.py](../tools/mkassets.py)) exist for Notes, the display, Terminal,
+  [tools/mkassets.py](../tools/mkassets.py)) exist for the display, Terminal,
   Settings, Security, Files, Apps, and `open` for the open slots.
 - **The manifest.** [tools/mkmanifest.py](../tools/mkmanifest.py) hashes each task's code
-  followed by its assets (`MANIFEST_INPUTS`, in task order, `""` for the six open slots) and
+  followed by its assets (`MANIFEST_INPUTS`, in task order, `""` for slot 0 and the six open slots) and
   writes [LeanOS/Manifest.lean](../LeanOS/Manifest.lean), which is generated and committed.
   Its rule depends on `FORCE` and always runs: every build product is `.SECONDARY`, so in a
   fresh tree make would take the committed manifest as up to date even when a program's
@@ -955,7 +955,7 @@ user/
   gfx.h assets.h ui.h  drawing, fonts and icons, the open slots' fonts
   date.h zone.h prefs.h  dates, time zones, the saved settings
   display.c fs.c input.c usb.c xhci.c  the servers and drivers
-  alice.c terminal.c settings.c security.c files.c launcher.c  the built-in apps
+  terminal.c settings.c security.c files.c launcher.c  the built-in apps
   mallory.c carol.c  the test tasks
   user.ld            links every program at 0x80000000
   font5x7.txt        the 5x7 font the kernel and simple programs draw with
