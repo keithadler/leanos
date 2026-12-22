@@ -45,7 +45,7 @@ check_order terminal \
 
 check_order fs \
   "fs: ready, 35 files on the SD card" \
-  "fs: checked: 35 files in 3 folders, 5200 KiB free of 6968, journal 128 KiB"
+  "fs: checked: 35 files in 3 folders, 5184 KiB free of 6968, journal 128 KiB"
 
 check_order mallory \
   "mallory: I am task 2" \
@@ -104,7 +104,7 @@ done
 
 echo "$out" | grep -q "^leanos: framebuffer 1024x600 at 0x3c100000$" || fail "no framebuffer"
 echo "$out" | grep -qx "leanos: SD card ready, data partition of 7 MiB" || fail "no SD card data partition"
-echo "$out" | grep -q "^leanos: idle, 4 tasks waiting" || fail "did not settle with four tasks waiting"
+echo "$out" | grep -q "^leanos: idle, 5 tasks waiting" || fail "did not settle with five tasks waiting"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 echo "$out" | grep -qE "SHOULD NOT|CHANGED" && fail "a protection failed"
 echo "ok: boot transcript matches"
@@ -147,7 +147,7 @@ expected_boot=$(printf '%s\n' "leanos © 2026 Keith Adler" \
   "leanos: Lean kernel initialized, 18 tasks" \
   "leanos: [8/13] memory: clearing the task frames; SHA-256 self-test" \
   "leanos: [9/13] programs: loading each, checking it against the manifest" \
-  "leanos: display verified, sha256 ..." "leanos: mallory verified, sha256 ..." \
+  "leanos: proc verified, sha256 ..." "leanos: display verified, sha256 ..." "leanos: mallory verified, sha256 ..." \
   "leanos: carol verified, sha256 ..." "leanos: input verified, sha256 ..." "leanos: fs verified, sha256 ..." \
   "leanos: usb verified, sha256 ..." \
   "leanos: [10/13] page tables: every task's address space" \

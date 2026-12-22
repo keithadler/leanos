@@ -72,7 +72,9 @@ This is the start. The next steps, in order:
   runs in a terminal window, with floating point, `malloc` and files. It is confined like
   any other program: it can break only itself, and reach only the files it was handed. Up
   to 2 MiB of code and 4 MiB of memory; folders, and, if started
-  with `run -net`, one TCP connection at a time; no threads or `fork` yet.
+  with `run -net`, one TCP connection at a time. They can start others: `fork`,
+  `exec`, `wait` and pipes, up to three at once, each with what its parent may reach and no more.
+  No threads and no signal handlers.
 - **A real file system** on the SD card: folders, large files, and a write-ahead journal so
   a power cut never leaves a change half done (proved for a model of the journal, and
   tested by cutting the power twelve times mid-write).
@@ -96,8 +98,9 @@ This is the start. The next steps, in order:
 under any sequence of system calls with any arguments. Among them:
 
 - **Authority flows only along grants.** A task holds a frame of memory only if a chain of
-  grants from its owner could have given it, never with more rights. Only three servers
-  (display, files, network) ever hold another task's memory, and none can pass it on.
+  grants from its owner could have given it, never with more rights. Only four servers
+  (display, files, network, processes) ever hold another task's memory, and what they can pass on
+  goes no further than its owner could send it.
   Every other task only ever reaches its own (`confined`).
 - **No page is ever both writable and executable.**
 - **No forged identity.** Endpoint badges never change, so a server always knows who is
@@ -124,7 +127,7 @@ under any sequence of system calls with any arguments. Among them:
   programs in low slots can no longer starve one in a higher slot.
 - **The kernel's memory is bounded.** No system call can make the kernel's state grow past
   a fixed size: at most 64 capabilities, 8192 mappings and 8 reply slots per task, and
-  447,559 heap objects in all (`stateSize_le`), at most 22.8 MiB under the runtime's layout.
+  447,560 heap objects in all (`stateSize_le`), at most 22.8 MiB under the runtime's layout.
 - **Down to the page tables**: Lean computes every translation-table word, and against a
   model of the Armv8-A MMU, user mode reaches exactly its own mappings and nothing of the
   kernel's (`walk_eq_view`).

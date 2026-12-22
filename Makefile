@@ -45,7 +45,7 @@ INIT_C := $(patsubst %,build/c/Init_%.c,$(INIT_MODULES))
 INIT_O := $(INIT_C:.c=.o)
 
 KERNEL_LEAN_C := .lake/build/ir/LeanOS/Kernel.c
-USER_PROGS := display mallory carol input terminal settings security fs files launcher usb
+USER_PROGS := proc display mallory carol input terminal settings security fs files launcher usb
 USER_BINS := $(patsubst %,build/user/%.bin,$(USER_PROGS))
 
 ARCH_O := build/boot.o build/kmain.o build/bootcon.o build/sd.o build/sha256.o build/pcie.o build/xhci.o build/genet.o build/rng.o build/runtime.o build/libc.o build/Kernel.o build/Manifest.o
@@ -62,8 +62,8 @@ proofs: LeanOS/Manifest.lean
 	lake build
 
 # The boot manifest: what each task must be loaded with (code, then assets), hashed ("": no
-# program: slot 0, which is empty, and the open slots).
-MANIFEST_INPUTS := "" build/user/display.bin+build/assets/display.bin \
+# program: the open slots).
+MANIFEST_INPUTS := build/user/proc.bin build/user/display.bin+build/assets/display.bin \
   build/user/mallory.bin build/user/carol.bin build/user/input.bin \
   build/user/terminal.bin+build/assets/terminal.bin build/user/settings.bin+build/assets/settings.bin \
   build/user/security.bin+build/assets/security.bin build/user/fs.bin \
@@ -174,7 +174,7 @@ build/user/font.h: user/font5x7.txt tools/mkfont.py
 	@mkdir -p build/user
 	python3 tools/mkfont.py $< $@
 
-build/user/%.elf: user/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/fs.h user/elf.h user/date.h user/zone.h \
+build/user/%.elf: user/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/fs.h user/proc.h user/elf.h user/date.h user/zone.h \
   user/prefs.h user/user.ld build/user/font.h
 	@mkdir -p build/user
 	$(CC) $(UCFLAGS) -Ibuild/user -c $< -o build/user/$*.o
@@ -184,6 +184,7 @@ build/user/%.elf: user/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/f
 # network stack.
 build/user/usb.elf: user/xhci.c user/genet.c user/netstack.h user/net.h
 build/user/terminal.elf build/user/launcher.elf: user/net.h
+build/user/proc.elf: user/elfload.h
 
 # Programs that live on the SD card, not in the kernel image: stripped ELF files.
 # What is on the card people use (sd-desktop.img and the Pi's), then what is on the card the
@@ -211,9 +212,11 @@ POSIX := build/posix/leanos.o $(MUSL) user/posix/posix.ld user/posix/image.ld to
 MKPOSIX := LLVM=$(LLVM) LD=$(LD) tools/mkposix.sh
 $(MUSL): tools/mkmusl.sh $(shell find third_party/musl user/posix/arch -type f)
 	tools/mkmusl.sh $(CC) $(LLVM)/llvm-ar
-build/posix/leanos.o: user/posix/leanos.c user/zone.h user/date.h user/app.h user/fs.h user/lib.h user/gfx.h user/assets.h build/user/font.h $(MUSL)
+build/posix/leanos.o: user/posix/leanos.c user/proc.h user/zone.h user/date.h user/app.h user/fs.h user/lib.h user/gfx.h user/assets.h build/user/font.h $(MUSL)
 	@mkdir -p build/posix
 	$(CC) $(POSIX_CFLAGS) -Wall -Werror -Wno-unused-function -Ibuild/user -Ibuild/musl/arch/aarch64 -c $< -o $@
+build/progs/cproc.elf: user/progs/cproc.c $(POSIX)
+	$(MKPOSIX) cproc "$(POSIX_CFLAGS) -Wall" $<
 build/progs/chello.elf: user/progs/chello.c $(POSIX)
 	$(MKPOSIX) chello "$(POSIX_CFLAGS) -Wall" $<
 

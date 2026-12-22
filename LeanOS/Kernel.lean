@@ -355,6 +355,9 @@ def usbZeros : List Nat := 0 :: 0 :: 0 :: 0 :: 0 :: 0 :: 0 :: 0 :: .nil
 /-- The file server: it receives on endpoint 1. -/
 def fileServer : Nat := 8
 
+/-- The process server: it receives on endpoint 3. -/
+def procTask : Nat := 0
+
 /-- Who owns frame `f` at boot: pool frames belong to task `f / 64`, framebuffer frames to
 the display server, device pages to the input driver. -/
 def owner (f : Nat) : Nat :=
@@ -405,8 +408,11 @@ def moreCode (i : Nat) : Cap := runCap (2048 * i + 256) moreCodePages Rights.rx
 and where Terminal and Apps (capability 13) make the image of a program they start. -/
 def largeRun (i : Nat) : Cap := runCap (2048 * i + 1024) 1024 Rights.rw
 
-/-- Task 0 is empty: it holds its own frames and nothing else, the manifest names no program for
-it, and nobody may start it (`nobody_starts_slot0`).
+/-- Task 0 is the process server: programs in the open slots ask it to start others (`fork`,
+`exec`), to wait for them, and for pipes between them. It receives on endpoint 3 (capability 4),
+is a client of the file server (capability 5, badge 0), may start the open slots (capabilities
+6 to 11), and has a large run of memory (12). The open slots may send to it and grant, with their
+slot as badge (their capability 9). Nobody may start it (`nobody_starts_slot0`).
 
 Endpoint 0 is the display server's inbox. Task 1 (the display server) receives from it, holds
 the framebuffer as capability 5, may start the four apps (capabilities 6 to 9), may switch the
@@ -432,6 +438,9 @@ Task 17, the USB driver, sends to the display server (badge 17), holds the USB i
 (capability 5) and the USB controllers (6), receives on endpoint 2, the network service
 (7), holds the time of day (8), and holds its xHCI memory read-only (9, `xhciCap`). -/
 def initCaps : Nat → List Cap
+  | 0 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 0) (epCap 3 true false false 0))
+           (epCap 1 false true true 0)) (launchCap 10)) (launchCap 11)) (launchCap 12)) (launchCap 13))
+           (launchCap 14)) (launchCap 15)) (largeRun 0)
   | 1 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 1) (epCap 0 true false false 0))
            (runCap poolFrames fbPages Rights.rw)) (launchCap 5)) (launchCap 6)) (launchCap 7))
            (launchCap 9)) powerCap) (launchCap 16)
@@ -445,18 +454,18 @@ def initCaps : Nat → List Cap
   | 7 => snoc (frameCaps 7) (epCap 0 false true true 7)
   | 8 => snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)
   | 9 => snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)
-  | 10 => snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))
-           (epCap 2 false true true 10)) (moreCode 10)) (largeRun 10)
-  | 11 => snoc (snoc (snoc (snoc (snoc (frameCaps 11) (epCap 0 false true true 11)) (epCap 1 false true true 11))
-           (epCap 2 false true true 11)) (moreCode 11)) (largeRun 11)
-  | 12 => snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))
-           (epCap 2 false true true 12)) (moreCode 12)) (largeRun 12)
-  | 13 => snoc (snoc (snoc (snoc (snoc (frameCaps 13) (epCap 0 false true true 13)) (epCap 1 false true true 13))
-           (epCap 2 false true true 13)) (moreCode 13)) (largeRun 13)
-  | 14 => snoc (snoc (snoc (snoc (snoc (frameCaps 14) (epCap 0 false true true 14)) (epCap 1 false true true 14))
-           (epCap 2 false true true 14)) (moreCode 14)) (largeRun 14)
-  | 15 => snoc (snoc (snoc (snoc (snoc (frameCaps 15) (epCap 0 false true true 15)) (epCap 1 false true true 15))
-           (epCap 2 false true true 15)) (moreCode 15)) (largeRun 15)
+  | 10 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))
+           (epCap 2 false true true 10)) (moreCode 10)) (largeRun 10)) (epCap 3 false true true 10)
+  | 11 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 11) (epCap 0 false true true 11)) (epCap 1 false true true 11))
+           (epCap 2 false true true 11)) (moreCode 11)) (largeRun 11)) (epCap 3 false true true 11)
+  | 12 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))
+           (epCap 2 false true true 12)) (moreCode 12)) (largeRun 12)) (epCap 3 false true true 12)
+  | 13 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 13) (epCap 0 false true true 13)) (epCap 1 false true true 13))
+           (epCap 2 false true true 13)) (moreCode 13)) (largeRun 13)) (epCap 3 false true true 13)
+  | 14 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 14) (epCap 0 false true true 14)) (epCap 1 false true true 14))
+           (epCap 2 false true true 14)) (moreCode 14)) (largeRun 14)) (epCap 3 false true true 14)
+  | 15 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 15) (epCap 0 false true true 15)) (epCap 1 false true true 15))
+           (epCap 2 false true true 15)) (moreCode 15)) (largeRun 15)) (epCap 3 false true true 15)
   | 17 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 17) (epCap 0 false true false 17)) (irqCap usbIrq)) usbCap)
            (epCap 2 true false false 0)) wallCap) xhciCap
   | 16 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 16) (epCap 0 false true true 16))
@@ -476,7 +485,7 @@ def maxImage : Nat := (16 + moreCodePages) * 4096
 /-- The programs the machine layer loads and checks at boot. The apps in slots
 5 (Terminal), 6 (Settings), 7 (Security), 9 (Files) and 16 (Apps) wait until the display
 server launches them. -/
-def autostart (i : Nat) : Bool := (0 < i && i < 5) || i == 8 || i == 17
+def autostart (i : Nat) : Bool := i < 5 || i == 8 || i == 17
 
 /-- Code at pages 0–15, data at 16–23, the stack in the last four pages of the window. -/
 def initMaps (i : Nat) : List Mapping :=
@@ -491,11 +500,11 @@ def mkTasksFrom (i : Nat) : Nat → List Task
   | k + 1 => mkTask i :: mkTasksFrom (i + 1) k
 
 /-- The endpoints the manifest names: 0 is the display server's, 1 the file server's, 2 the
-network service's (`initCaps`). -/
-def numEndpoints : Nat := 3
+network service's, 3 the process server's (`initCaps`). -/
+def numEndpoints : Nat := 4
 
 /-- Whom each endpoint served last, at boot: nobody yet, so task 0. -/
-def servedInit : List Nat := 0 :: 0 :: 0 :: .nil
+def servedInit : List Nat := 0 :: 0 :: 0 :: 0 :: .nil
 
 def init (fbBase : Nat) : KState :=
   ⟨mkTasksFrom 0 numTasks, 0, fbBase, .nil, 0, usbZeros, usbZeros, .nil, 0, servedInit, noTask, 0⟩

@@ -283,10 +283,10 @@ restore:
 .balign 16
 .global user_progs, user_prog_ends
 user_progs:
-    .quad noasset, prog1, prog2, prog3, prog4, prog5, prog6, prog7, prog8, prog9
+    .quad prog0, prog1, prog2, prog3, prog4, prog5, prog6, prog7, prog8, prog9
     .quad noasset, noasset, noasset, noasset, noasset, noasset, prog16, prog17    // 10-15: open slots
 user_prog_ends:
-    .quad noasset, prog1_end, prog2_end, prog3_end, prog4_end, prog5_end, prog6_end, prog7_end, prog8_end, prog9_end
+    .quad prog0_end, prog1_end, prog2_end, prog3_end, prog4_end, prog5_end, prog6_end, prog7_end, prog8_end, prog9_end
     .quad noasset, noasset, noasset, noasset, noasset, noasset, prog16_end, prog17_end
 .global user_assets, user_asset_ends
 user_assets:
@@ -324,6 +324,9 @@ asset16_end:
 open_blob: .incbin "build/assets/open.bin"
 open_blob_end:
 noasset:
+.balign 16
+prog0: .incbin "build/user/proc.bin"
+prog0_end:
 .balign 16
 prog1: .incbin "build/user/display.bin"
 prog1_end:

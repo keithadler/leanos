@@ -45,6 +45,6 @@ echo "$out" | grep -qx "apps: clock started in slot 15" || fail "the dock's Cloc
 [ "$(echo "$out" | grep -c "^apps: opened")" = 1 ] || fail "Apps showed a window when the dock only asked it to start bc"
 echo "$out" | grep -qx "terminal: run bc -> already open" || fail "a second run of bc started another copy"
 echo "$out" | grep -qx "display: bc is already open; brought it to the front" || fail "the display did not bring bc forward"
-echo "$out" | grep -qx "terminal: ps -> 11 running" || fail "ps did not count the running programs"
+echo "$out" | grep -qx "terminal: ps -> 12 running" || fail "ps did not count the running programs"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 echo "ok: the tour sees every attack refused; snake, life and tiles run from Terminal, bc and clock from the dock, six at once, one copy of each"

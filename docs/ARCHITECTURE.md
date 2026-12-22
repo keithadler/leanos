@@ -202,7 +202,7 @@ A slot is a task number. Each has 2,048 frames (8 MiB) of the frame pool and the
 
 | Task | Program | Source |
 |---|---|---|
-| 0 | empty: no program, and nobody may start one (`nobody_starts_slot0`) | |
+| 0 | the process server; nobody may restart it (`nobody_starts_slot0`) | [user/proc.c](../user/proc.c) |
 | 1 | the display server | [user/display.c](../user/display.c) |
 | 2 | mallory, a test task that attacks | [user/mallory.c](../user/mallory.c) |
 | 3 | carol, a test task that tries to run code she wrote | [user/carol.c](../user/carol.c) |
@@ -459,7 +459,7 @@ with the open slots' shared fonts at the start of the spare run), measures it
 old run survives.
 
 `stop` (26) marks a running slot `dead`, as a fault would; what it shared is taken back at
-the next start. The display server, Terminal and Apps hold the launch capabilities
+the next start. The display server, Terminal, Apps and the process server hold the launch capabilities
 (`only_launchers_stop`); in practice Terminal (`kill`) and Apps (Force Quit) use it.
 
 ### 3.11 From Lean to C, and the boundary
@@ -557,13 +557,13 @@ The proof files, and their headline theorems:
 | | `only_display_powers`, `cpu_never_overclocked`, `only_usb_driver_sets_time` | who may switch off, change the board, set the time |
 | | `clock_monotone`, `sleep_on_time` | the clock never goes back, and `sleep` never ends early |
 | | `schedule_picks_ready`, `schedule_not_on_other_core`, `wake_runs_next`, `irq_runs_holder` | the scheduler picks a ready task no other core runs, and a woken task runs next |
-| | `only_launchers_stop` | only the display server, Terminal and Apps can stop a program |
+| | `only_launchers_stop` | only the display server, Terminal, Apps and the process server can stop a program |
 | [Tables.lean](../LeanOS/Tables.lean) | `l3Table_spec` | the one-pass level-3 table holds `l3Word` at every index |
 | | `walk_eq_view` | through the stored tables, user mode reaches exactly its mappings and nothing of the kernel's |
 | | `el0_no_write_execute`, `el0_flow`, `el0_mallory_isolated` | the same guarantees, stated for what the MMU allows |
 | [Arm.lean](../LeanOS/Arm.lean) | (none) | the trusted model of the Armv8-A stage-1 walk (`walkEL0`), about 90 lines |
 | [Bounds.lean](../LeanOS/Bounds.lean) | `task_bounded` | at most 64 capabilities, 8192 mappings, 8 reply slots and 7 result registers per task |
-| | `state_bounded`, `stateSize_le` | the whole state is at most 447,559 heap objects (`stateMax`) |
+| | `state_bounded`, `stateSize_le` | the whole state is at most 447,560 heap objects (`stateMax`) |
 | [Fair.lean](../LeanOS/Fair.lean) | `recv_in_turn`, `recv_bounded_wait` | a server takes waiting senders in turn; while one waits, the server takes fewer than 18 other messages |
 | | `turn_only_by_round_robin`, `timer_bounded_wait` | a ready task runs within 18 timer interrupts |
 | [Xhci.lean](../LeanOS/Xhci.lean) | `xhci_dma_own_memory` | whatever the driver asks, the controller (as modelled) touches only the driver's own frames or the right part of the xHCI memory |
@@ -608,7 +608,7 @@ Capability numbers are indexes in the task's list; 0 to 3 are always its frame r
 
 | Task | Name | Badge | Holds, beyond its own frames | Serves |
 |---|---|---|---|---|
-| 0 | (empty) | | its own frames only | |
+| 0 | process server | 0 | receive on endpoint 3 (4), file server (5), launch 10 to 15 (6 to 11), its large run (12) | endpoint 3: programs that start programs |
 | 1 | display server | | receive on endpoint 0 (4), the framebuffer (5), launch 5, 6, 7, 9 (6 to 9), power (10), launch 16 (11) | endpoint 0: windows, input, clipboard, desktop |
 | 2 | mallory | 2 | send to the display, without grant (4) | (a test: tries every attack) |
 | 3 | carol | | nothing but her frames | (a test: tries to run what she wrote) |
@@ -618,7 +618,7 @@ Capability numbers are indexes in the task's list; 0 to 3 are always its frame r
 | 7 | Security | 7 | display (4) | |
 | 8 | file server | | receive on endpoint 1 (4), SD blocks (5) | endpoint 1: files |
 | 9 | Files | 9 | display (4), file server (5) | |
-| 10 to 15 | open slots | 10 to 15 | display (4), file server (5), network (6) | |
+| 10 to 15 | open slots | 10 to 15 | display (4), file server (5), network (6), second code run (7), large run (8), process server (9) | |
 | 16 | Apps | 16 | display (4), file server (5), launch 10 to 15 (6 to 11), network (12) | |
 | 17 | USB driver | 17 | send to the display (4), USB interrupt 105 (5), USB controllers (6), receive on endpoint 2 (7), time of day (8), xHCI memory read-only (9) | endpoint 2: the network; keys and mouse from USB |
 
@@ -671,7 +671,7 @@ the Window menu, the clock in the chosen time zone), minimize, zoom and Ctrl+O.
 unchanged but for `long double`, which is made `double`. Where musl would ask Linux with an
 `svc`, it calls `__leanos_syscall` in [user/posix/leanos.c](../user/posix/leanos.c), linked into
 each program: files go to the file server, 0, 1 and 2 to an 80 by 24 VT100 terminal it draws in
-the program's window, and what leanos has not (threads, processes, signals) answers
+the program's window, and what leanos has not (threads, signal handlers) answers
 `ENOSYS`. A socket is the network service's one TCP connection per program, for a program
 allowed the network. The service looks names up itself, so `getaddrinfo` answers a stand-in
 address in 198.18.0.0/16 and `connect` sends the name: a name that does not exist fails there.
@@ -682,7 +682,7 @@ them (1 MiB for both). The first page of the first code run maps the other two: 
 to 1,984 KiB, is in the second code run, and the large run is a 256 KiB stack, with an unmapped
 page below it, the window, `.data` and `.bss`, and a heap of 3.6 MiB less those two that goes on into
 the spare run.
-[PROCESSES.md](PROCESSES.md) proposes how one program could start another.
+[PROCESSES.md](PROCESSES.md) says how one program starts another.
 [tools/mkposix.sh](../tools/mkposix.sh) links one program; `chello`, `kilo` and `lua` in the Makefile
 show how. A port may set the options its program always starts with (`__leanos_options`, as
 [user/posix/bc.c](../user/posix/bc.c) does). `TZ` is the zone chosen in Settings, kept up to date.
@@ -806,7 +806,7 @@ live in trusted C servers. The kernel proves what they rest on (a badge cannot b
 |---|---|---|---|---|
 | The clipboard | `copy_ask`, `on_copy`, `paste_to` in [user/display.c](../user/display.c) | text is taken only after Ctrl+C or Ctrl+X (or Edit), only from the window asked, within 2 s; handed only to the window in front on Ctrl+V; no request reads it | [TRUST.md](../TRUST.md#trusted-not-proved), user/app.h | [test/clipboard.sh](../test/clipboard.sh), [test/dfuzz.sh](../test/dfuzz.sh) |
 | Opening files | `on_open_with`, `on_pending` in display.c; `start` in [user/launcher.c](../user/launcher.c) | only Files, only with its window in front, within 2 s of the user's key or click in it, once per key or click; only Apps learns what to open, and gives the program its folder and that one file | TRUST.md, user/app.h | [test/open-with.sh](../test/open-with.sh) |
-| Force quit | Apps' Running view (launcher.c), Terminal's `cmd_kill` | `stop` needs a launch capability, which only the display, Terminal and Apps hold (`only_launchers_stop`); Apps asks for confirmation | launcher.c's header | [test/force-quit.sh](../test/force-quit.sh), [test/kill.sh](../test/kill.sh) |
+| Force quit | Apps' Running view (launcher.c), Terminal's `cmd_kill` | `stop` needs a launch capability, which only the display, Terminal, Apps and the process server hold (`only_launchers_stop`); Apps asks for confirmation | launcher.c's header | [test/force-quit.sh](../test/force-quit.sh), [test/kill.sh](../test/kill.sh) |
 | Window names | `on_icon` in display.c, `image_marked` and `image_add_icon` in user/elf.h | a name comes only from four executable pages of the program's own code run, starting with the loader's marker | TRUST.md | [test/spoof.sh](../test/spoof.sh) |
 | What a card program may open | `allowed` in [user/fs.c](../user/fs.c) | its folder and what was shared with its slot | TRUST.md, Known gaps | [test/fsfuzz.sh](../test/fsfuzz.sh), [test/grants.sh](../test/grants.sh) |
 | The desktop's settings | `on_set` in display.c | only Settings changes the time zone and background (Apps once at boot, from `settings.txt`) | TRUST.md | [test/timezone.sh](../test/timezone.sh) |
@@ -846,7 +846,7 @@ flowchart LR
   [tools/mkassets.py](../tools/mkassets.py)) exist for the display, Terminal,
   Settings, Security, Files, Apps, and `open` for the open slots.
 - **The manifest.** [tools/mkmanifest.py](../tools/mkmanifest.py) hashes each task's code
-  followed by its assets (`MANIFEST_INPUTS`, in task order, `""` for slot 0 and the six open slots) and
+  followed by its assets (`MANIFEST_INPUTS`, in task order, `""` for the six open slots) and
   writes [LeanOS/Manifest.lean](../LeanOS/Manifest.lean), which is generated and committed.
   Its rule depends on `FORCE` and always runs: every build product is `.SECONDARY`, so in a
   fresh tree make would take the committed manifest as up to date even when a program's
@@ -960,7 +960,7 @@ user/
   elf.h elfload.h    turning an ELF file into a flat image
   gfx.h assets.h ui.h  drawing, fonts and icons, the open slots' fonts
   date.h zone.h prefs.h  dates, time zones, the saved settings
-  display.c fs.c input.c usb.c xhci.c  the servers and drivers
+  display.c fs.c proc.c input.c usb.c xhci.c  the servers and drivers
   terminal.c settings.c security.c files.c launcher.c  the built-in apps
   mallory.c carol.c  the test tasks
   user.ld            links every program at 0x80000000

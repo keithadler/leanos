@@ -163,16 +163,28 @@ mutant "a slot's large run reaches into the next slot" \
   "runCap (2048 * i + 1024) 1024 Rights.rw" "runCap (2048 * i + 1024) 1025 Rights.rw"
 mutant "exec loads a program into a manifest slot" \
   "  else len == 0" "  else true"
-mutant "the empty slot counts as open" \
+mutant "the process server's slot counts as open" \
   "def openSlot (i : Nat) : Bool := Nat.ble 10 i && Nat.ble i 15" "def openSlot (i : Nat) : Bool := (Nat.ble 10 i && Nat.ble i 15) || i == 0"
 mutant "manifest lets Files start programs from the SD card" \
   "  | 9 => snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)" "  | 9 => snoc (snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)) (launchCap 10)"
-mutant "the display may start the empty slot" \
+mutant "the display may start the process server" \
   "(runCap poolFrames fbPages Rights.rw)) (launchCap 5))" "(runCap poolFrames fbPages Rights.rw)) (launchCap 0))"
 mutant "an open slot may receive the file server's mail" \
-  "  | 10 => snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))" "  | 10 => snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 true true true 10))"
+  "  | 10 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))" "  | 10 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 true true true 10))"
 mutant "an open slot sends to the file server as Terminal" \
-  "  | 12 => snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))" "  | 12 => snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 5))"
+  "  | 12 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))" "  | 12 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 5))"
+mutant "an open slot asks the process server as another" \
+  "(largeRun 13)) (epCap 3 false true true 13)" "(largeRun 13)) (epCap 3 false true true 14)"
+mutant "an open slot may receive the process server's mail" \
+  "(largeRun 11)) (epCap 3 false true true 11)" "(largeRun 11)) (epCap 3 true true true 11)"
+mutant "a program from the card may start another itself" \
+  "(largeRun 15)) (epCap 3 false true true 15)" "(largeRun 15)) (launchCap 14)"
+mutant "the process server may start the file server" \
+  "(epCap 1 false true true 0)) (launchCap 10)" "(epCap 1 false true true 0)) (launchCap 8)"
+mutant "the process server speaks to the file server as Terminal" \
+  "(epCap 1 false true true 0)) (launchCap 10)" "(epCap 1 false true true 5)) (launchCap 10)"
+mutant "an endpoint nobody remembers the last sender of" \
+  "def servedInit : List Nat := 0 :: 0 :: 0 :: 0 :: .nil" "def servedInit : List Nat := 0 :: 0 :: 0 :: .nil"
 mutant "a tick wakes sleepers early" \
   "  | .sleeping u => if Nat.ble u now then" "  | .sleeping u => if true then"
 mutant "manifest gives Terminal the power capability" \

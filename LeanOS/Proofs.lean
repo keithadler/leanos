@@ -1692,23 +1692,27 @@ Terminal and Apps (which say which program may use it), and the open slots (10 t
 allowed the program running there. -/
 def NetClient (A : Nat) : Prop := A = 5 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
 
-/-- The tasks that may use the file server: Terminal (5), Files (9), Apps (16), and
+/-- The tasks that may use the file server: the process server (0), Terminal (5), Files (9), Apps (16), and
 the open slots (10 to 15), which the file server lets reach only what they were given. -/
-def FsClient (A : Nat) : Prop := A = 5 ∨ A = 9 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
+def FsClient (A : Nat) : Prop := A = 0 ∨ A = 5 ∨ A = 9 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
 
-/-- `App`, `NetClient` and `FsClient` can be decided, so checks over the manifest can use
+/-- The tasks that may use the process server (endpoint 3, received by task 0): the open slots. -/
+def ProcClient (A : Nat) : Prop := A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
+
+/-- `App`, `NetClient`, `ProcClient` and `FsClient` can be decided, so checks over the manifest can use
 them. -/
 instance (A : Nat) : Decidable (App A) := by unfold App; infer_instance
 instance (A : Nat) : Decidable (NetClient A) := by unfold NetClient; infer_instance
+instance (A : Nat) : Decidable (ProcClient A) := by unfold ProcClient; infer_instance
 instance (A : Nat) : Decidable (FsClient A) := by unfold FsClient; infer_instance
 
 /-- Who may receive on an endpoint at boot: the display server on endpoint 0, the file
-server on endpoint 1, nobody else. (One pass over the manifest, not one per sender.) -/
+server on endpoint 1, the USB driver on endpoint 2, the process server on endpoint 3. (One pass over the manifest, not one per sender.) -/
 theorem recv_owner {B e : Nat} {d : Cap} (hB : B < numTasks) (hd : d ∈ initCaps B)
     (hdo : d.obj = .endpoint e) (hr : d.rights.r = true) :
-    (e = 0 ∧ B = 1) ∨ (e = 1 ∧ B = 8) ∨ (e = 2 ∧ B = 17) := by
+    (e = 0 ∧ B = 1) ∨ (e = 1 ∧ B = 8) ∨ (e = 2 ∧ B = 17) ∨ (e = 3 ∧ B = 0) := by
   have := manifestAll_spec (p := fun j c => match c.obj with
-    | .endpoint e => !c.rights.r || ((e == 0 && j == 1) || ((e == 1 && j == 8) || (e == 2 && j == 17)))
+    | .endpoint e => !c.rights.r || ((e == 0 && j == 1) || ((e == 1 && j == 8) || ((e == 2 && j == 17) || (e == 3 && j == 0))))
     | _ => true) (by decide) hB hd
   simpa [hdo, hr] using this
 
@@ -1716,25 +1720,28 @@ theorem recv_owner {B e : Nat} {d : Cap} (hB : B < numTasks) (hd : d ∈ initCap
 file server's clients through endpoint 1. -/
 theorem grant_sender {A e : Nat} {c : Cap} (hA : A < numTasks) (hc : c ∈ initCaps A)
     (hco : c.obj = .endpoint e) (hw : c.rights.w = true) (hx : c.rights.x = true) :
-    (e = 0 ∧ App A) ∨ (e = 1 ∧ FsClient A) ∨ (e = 2 ∧ NetClient A) := by
+    (e = 0 ∧ App A) ∨ (e = 1 ∧ FsClient A) ∨ (e = 2 ∧ NetClient A) ∨ (e = 3 ∧ ProcClient A) := by
   have := manifestAll_spec (p := fun j c => match c.obj with
     | .endpoint e => !(c.rights.w && c.rights.x) ||
-        ((e == 0 && decide (App j)) || ((e == 1 && decide (FsClient j)) || (e == 2 && decide (NetClient j))))
+        ((e == 0 && decide (App j)) || ((e == 1 && decide (FsClient j)) ||
+          ((e == 2 && decide (NetClient j)) || (e == 3 && decide (ProcClient j)))))
     | _ => true) (by decide) hA hc
   simpa [hco, hw, hx] using this
 
 /-- The only grant edges in the manifest: from each app to the display server (1), and
-from the file server's clients to the file server (8). -/
+from the file server's clients to the file server (8), from the network's to the USB driver (17),
+and from the open slots to the process server (0). -/
 theorem edge_iff {A B : Nat} :
-    Edge A B ↔ (App A ∧ B = 1) ∨ (FsClient A ∧ B = 8) ∨ (NetClient A ∧ B = 17) := by
+    Edge A B ↔ (App A ∧ B = 1) ∨ (FsClient A ∧ B = 8) ∨ (NetClient A ∧ B = 17) ∨ (ProcClient A ∧ B = 0) := by
   constructor
   · rintro ⟨hA, hB, e, ⟨c, hc, hco, hw, hx⟩, ⟨d, hd, hdo, hr⟩⟩
-    rcases recv_owner hB hd hdo hr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-      rcases grant_sender hA hc hco hw hx with ⟨he, h⟩ | ⟨he, h⟩ | ⟨he, h⟩ <;> simp_all
+    rcases recv_owner hB hd hdo hr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+      rcases grant_sender hA hc hco hw hx with ⟨he, h⟩ | ⟨he, h⟩ | ⟨he, h⟩ | ⟨he, h⟩ <;> simp_all
   · have hd0 : epCap 0 true false false 0 ∈ initCaps 1 := by decide
     have hd1 : epCap 1 true false false 0 ∈ initCaps 8 := by decide
     have hd2 : epCap 2 true false false 0 ∈ initCaps 17 := by decide
-    rintro (⟨hA, rfl⟩ | ⟨hA, rfl⟩ | ⟨hA, rfl⟩)
+    have hd3 : epCap 3 true false false 0 ∈ initCaps 0 := by decide
+    rintro (⟨hA, rfl⟩ | ⟨hA, rfl⟩ | ⟨hA, rfl⟩ | ⟨hA, rfl⟩)
     · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 5,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
@@ -1758,7 +1765,9 @@ theorem edge_iff {A B : Nat} :
           by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 16,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
-    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 0,
+          by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 5,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 9,
@@ -1794,47 +1803,70 @@ theorem edge_iff {A B : Nat} :
           by decide, rfl, rfl, rfl⟩, ⟨_, hd2, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 2, ⟨epCap 2 false true true 15,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd2, rfl, rfl⟩⟩
+    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl
+      · exact ⟨by decide, by decide, 3, ⟨epCap 3 false true true 10,
+          by decide, rfl, rfl, rfl⟩, ⟨_, hd3, rfl, rfl⟩⟩
+      · exact ⟨by decide, by decide, 3, ⟨epCap 3 false true true 11,
+          by decide, rfl, rfl, rfl⟩, ⟨_, hd3, rfl, rfl⟩⟩
+      · exact ⟨by decide, by decide, 3, ⟨epCap 3 false true true 12,
+          by decide, rfl, rfl, rfl⟩, ⟨_, hd3, rfl, rfl⟩⟩
+      · exact ⟨by decide, by decide, 3, ⟨epCap 3 false true true 13,
+          by decide, rfl, rfl, rfl⟩, ⟨_, hd3, rfl, rfl⟩⟩
+      · exact ⟨by decide, by decide, 3, ⟨epCap 3 false true true 14,
+          by decide, rfl, rfl, rfl⟩, ⟨_, hd3, rfl, rfl⟩⟩
+      · exact ⟨by decide, by decide, 3, ⟨epCap 3 false true true 15,
+          by decide, rfl, rfl, rfl⟩, ⟨_, hd3, rfl, rfl⟩⟩
 
-/-- Memory moves at most one step: from an app to the display server, or from a client to
-the file server. Neither server can pass anything on. -/
+/-- Memory moves from an app to the display server, from a client to the file server or the
+network, and from an open slot to the process server. Only the process server can pass anything on,
+and only to the file server, which the open slots reach themselves. -/
 theorem reach_iff {A B : Nat} (h : Reach A B) :
-    A = B ∨ (App A ∧ B = 1) ∨ (FsClient A ∧ B = 8) ∨ (NetClient A ∧ B = 17) := by
+    A = B ∨ (App A ∧ B = 1) ∨ (FsClient A ∧ B = 8) ∨ (NetClient A ∧ B = 17) ∨ (ProcClient A ∧ B = 0) := by
   induction h with
   | refl => exact Or.inl rfl
   | step _ he ih =>
-    rcases edge_iff.1 he with ⟨hB, rfl⟩ | ⟨hB, rfl⟩ | ⟨hB, rfl⟩
-    · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    rcases edge_iff.1 he with ⟨hB, rfl⟩ | ⟨hB, rfl⟩ | ⟨hB, rfl⟩ | ⟨hB, rfl⟩
+    · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
       · exact Or.inr (Or.inl ⟨hB, rfl⟩)
       all_goals simp [App] at hB
-    · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨hA, rfl⟩
       · exact Or.inr (Or.inr (Or.inl ⟨hB, rfl⟩))
-      all_goals simp [FsClient] at hB
-    · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
-      · exact Or.inr (Or.inr (Or.inr ⟨hB, rfl⟩))
+      · simp [FsClient] at hB
+      · simp [FsClient] at hB
+      · simp [FsClient] at hB
+      · refine Or.inr (Or.inr (Or.inl ⟨?_, rfl⟩))
+        unfold ProcClient at hA; unfold FsClient; omega
+    · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hB, rfl⟩)))
       all_goals simp [NetClient] at hB
+    · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hB, rfl⟩)))
+      all_goals simp [ProcClient] at hB
 
-/-- **Every task but the three servers is confined.** Whatever happens, a task other than
-the display server, the file server and the USB driver (which serves the network) holds
+/-- **Every task but the four servers is confined.** Whatever happens, a task other than
+the display server, the file server, the USB driver (which serves the network) and the process server holds
 capabilities only to its own frames, so it can never map, read or write anyone else's
 memory. -/
 theorem confined {s : KState} (h : Reachable s) {j : Nat} (hj : j ≠ displayTask)
-    (hj8 : j ≠ fileServer) (hj17 : j ≠ usbTask) {t : Task}
+    (hj8 : j ≠ fileServer) (hj17 : j ≠ usbTask) (hj0 : j ≠ procTask) {t : Task}
     (ht : nth? s.tasks j = some t) {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) :
     owner f = j := by
-  rcases reach_iff (frame_flow h ht hc hf).1 with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩
+  rcases reach_iff (frame_flow h ht hc hf).1 with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩
   · exact h
   · exact absurd h hj
   · exact absurd h hj8
   · exact absurd h hj17
+  · exact absurd h hj0
 
 /-- The file server holds only its own frames and frames its clients granted it. -/
 theorem file_server_frames {s : KState} (h : Reachable s) {t : Task}
     (ht : nth? s.tasks fileServer = some t) {c : Cap} (hc : c ∈ t.caps) {f : Nat}
     (hf : Covers c f) : owner f = fileServer ∨ FsClient (owner f) := by
-  rcases reach_iff (frame_flow h ht hc hf).1 with h | ⟨_, h⟩ | ⟨h, _⟩ | ⟨_, h⟩
+  rcases reach_iff (frame_flow h ht hc hf).1 with h | ⟨_, h⟩ | ⟨h, _⟩ | ⟨_, h⟩ | ⟨_, h⟩
   · exact Or.inl h
   · simp [fileServer] at h
   · exact Or.inr h
+  · simp [fileServer] at h
   · simp [fileServer] at h
 
 /-- The USB driver, which serves the network, holds only its own frames and frames Terminal
@@ -1842,35 +1874,48 @@ lent it for a request. -/
 theorem net_server_frames {s : KState} (h : Reachable s) {t : Task}
     (ht : nth? s.tasks usbTask = some t) {c : Cap} (hc : c ∈ t.caps) {f : Nat}
     (hf : Covers c f) : owner f = usbTask ∨ NetClient (owner f) := by
-  rcases reach_iff (frame_flow h ht hc hf).1 with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨h, _⟩
+  rcases reach_iff (frame_flow h ht hc hf).1 with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨h, _⟩ | ⟨_, h⟩
   · exact Or.inl h
   · simp [usbTask] at h
   · simp [usbTask] at h
+  · exact Or.inr h
+  · simp [usbTask] at h
+
+/-- The process server holds only its own frames and frames the programs in the open slots lent it. -/
+theorem process_server_frames {s : KState} (h : Reachable s) {t : Task}
+    (ht : nth? s.tasks procTask = some t) {c : Cap} (hc : c ∈ t.caps) {f : Nat}
+    (hf : Covers c f) : owner f = procTask ∨ ProcClient (owner f) := by
+  rcases reach_iff (frame_flow h ht hc hf).1 with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | ⟨h, _⟩
+  · exact Or.inl h
+  · simp [procTask] at h
+  · simp [procTask] at h
+  · simp [procTask] at h
   · exact Or.inr h
 
 /-- **mallory is confined.** Whatever happens, task 2 holds capabilities only to its own
 frames (4096 to 6143), so it can never map, read or write anyone else's memory. -/
 theorem mallory_confined {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks 2 = some t)
     {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) : owner f = 2 := by
-  exact confined h (by decide) (by decide) (by decide) ht hc hf
+  exact confined h (by decide) (by decide) (by decide) (by decide) ht hc hf
 
 /-- carol (task 3) holds capabilities only to her own frames (6144 to 8191). -/
 theorem carol_confined {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks 3 = some t)
     {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) : owner f = 3 := by
-  exact confined h (by decide) (by decide) (by decide) ht hc hf
+  exact confined h (by decide) (by decide) (by decide) (by decide) ht hc hf
 
 /-- Files (task 9) is never given anyone's memory: it only ever holds its own frames. -/
 theorem files_confined {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks 9 = some t)
     {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) : owner f = 9 := by
-  exact confined h (by decide) (by decide) (by decide) ht hc hf
+  exact confined h (by decide) (by decide) (by decide) (by decide) ht hc hf
 
 /-- The display server (task 1) holds only its own frames, the framebuffer, and frames the
 apps granted it. -/
 theorem server_frames {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks 1 = some t)
     {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) : owner f = 1 ∨ App (owner f) := by
-  rcases reach_iff (frame_flow h ht hc hf).1 with h | ⟨h, _⟩ | ⟨_, h⟩ | ⟨_, h⟩
+  rcases reach_iff (frame_flow h ht hc hf).1 with h | ⟨h, _⟩ | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩
   · exact Or.inl h
   · exact Or.inr h
+  · simp at h
   · simp at h
   · simp at h
 
@@ -2034,25 +2079,25 @@ theorem launch_fixed {s : KState} (h : Reachable s) {j : Nat} {t : Task}
     ∃ c0 ∈ initCaps j, c0.obj = .launch k :=
   ((reachable_inv h).tasks j t ht).caps c hc |>.launch k hk
 
-/-- **Who starts programs.** Only the display server starts the manifest's apps (Terminal, Settings, Security, Files, Apps), and only Terminal and Apps start the open
+/-- **Who starts programs.** Only the display server starts the manifest's apps (Terminal, Settings, Security, Files, Apps), and only Terminal, Apps and the process server start the open
 slots. No task can
 start (or restart) the display server, the input driver, the file server, mallory or
 carol. -/
 theorem only_display_launches {s : KState} (h : Reachable s) {j : Nat} {t : Task}
     (ht : nth? s.tasks j = some t) {c : Cap} (hc : c ∈ t.caps) {k : Nat} (hk : c.obj = .launch k) :
-    (j = displayTask ∧ App k ∧ openSlot k = false) ∨ ((j = 5 ∨ j = 16) ∧ openSlot k = true) := by
+    (j = displayTask ∧ App k ∧ openSlot k = false) ∨ ((j = 0 ∨ j = 5 ∨ j = 16) ∧ openSlot k = true) := by
   obtain ⟨c0, hc0, ho⟩ := launch_fixed h ht hc hk
   have := manifestAll_spec (p := fun j c => match c.obj with
-    | .launch k => (j == displayTask && (decide (App k) && !openSlot k)) || ((j == 5 || j == 16) && openSlot k)
+    | .launch k => (j == displayTask && (decide (App k) && !openSlot k)) || ((j == 0 || (j == 5 || j == 16)) && openSlot k)
     | _ => true) (by decide) ((reachable_inv h).lt ht) hc0
   simpa [ho] using this
 
-/-- **Slot 0 stays empty.** The manifest names no program for task 0, and in no reachable state
-does any task hold the capability to start one there. -/
+/-- **Nobody restarts the process server.** In no reachable state does any task hold the
+capability to start slot 0: what runs there is what was checked at boot. -/
 theorem nobody_starts_slot0 {s : KState} (h : Reachable s) {j : Nat} {t : Task}
     (ht : nth? s.tasks j = some t) {c : Cap} (hc : c ∈ t.caps) :
-    c.obj ≠ .launch 0 ∧ expectedHash 0 = .nil := by
-  refine ⟨fun hk => ?_, rfl⟩
+    c.obj ≠ .launch 0 := by
+  intro hk
   rcases only_display_launches h ht hc hk with ⟨_, h0, _⟩ | ⟨_, h0⟩
   · simp [App] at h0
   · simp [openSlot] at h0
@@ -2110,11 +2155,12 @@ theorem uart_confined {s : KState} (h : Reachable s) {j : Nat} {t : Task}
   have hr := (frame_flow h ht hc hf).1
   have : owner devBase = inputTask := by decide
   rw [this] at hr
-  rcases reach_iff hr with h1 | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩
+  rcases reach_iff hr with h1 | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩
   · exact h1.symm
   · simp [App, inputTask] at h0
   · simp [FsClient, inputTask] at h0
   · simp [NetClient, inputTask] at h0
+  · simp [ProcClient, inputTask] at h0
 
 /-! ## `write` reads only what the task may read -/
 
@@ -3453,6 +3499,20 @@ theorem file_server_knows_the_sender {s : KState} (h : Reachable s) {j : Nat} {t
     | _ => true) (by decide) ((reachable_inv h).lt ht) hc0
   simpa [ho, hw0] using this
 
+/-- **The process server knows who is asking** (endpoint 3), in the same way: a program can start,
+wait for or stop only what the process server started for it. -/
+theorem process_server_knows_the_sender {s : KState} (h : Reachable s) {j : Nat} {t : Task}
+    (ht : nth? s.tasks j = some t) {c : Cap} (hc : c ∈ t.caps) (he : c.obj = .endpoint 3)
+    (hw : c.rights.w = true) : c.badge = j := by
+  obtain ⟨c0, hc0, ho, hle, hb⟩ := endpoints_fixed h ht hc he
+  have hw0 : c0.rights.w = true := by
+    have := hle.2.1; simp_all
+  rw [← hb]
+  have := manifestAll_spec (p := fun j c => match c.obj with
+    | .endpoint e => e != 3 || !c.rights.w || c.badge == j
+    | _ => true) (by decide) ((reachable_inv h).lt ht) hc0
+  simpa [ho, hw0] using this
+
 /-! ## Stopping a program -/
 
 /-- A stop changes only the program it names: every other task but the caller is as it was,
@@ -3477,13 +3537,13 @@ theorem sysStop_only {s : KState} {t : Task} {ci j : Nat} (hj : j ≠ s.cur)
     · simp [ret, setTask, nth?_setNth, Ne.symm hj] at hch
 
 /-- **Only the right task can stop a program.** When `stop` changes any task but the caller,
-the caller is the display server stopping one of the apps it starts, or Terminal or Apps
-stopping a program from the card: nothing can stop the display server, the input driver,
-the file server, the USB driver or the tests. -/
+the caller is the display server stopping one of the apps it starts, or Terminal, Apps or the process
+server stopping a program from the card: nothing can stop the display server, the input driver,
+the file server, the USB driver, the process server or the tests. -/
 theorem only_launchers_stop {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks s.cur = some t)
     (hrd : t.status = .ready) {a0 a1 a2 a3 a4 j : Nat} (hj : j ≠ s.cur)
     (hch : nth? (syscall s 26 a0 a1 a2 a3 a4).state.tasks j ≠ nth? s.tasks j) :
-    (s.cur = displayTask ∧ App j ∧ openSlot j = false) ∨ ((s.cur = 5 ∨ s.cur = 16) ∧ openSlot j = true) := by
+    (s.cur = displayTask ∧ App j ∧ openSlot j = false) ∨ ((s.cur = 0 ∨ s.cur = 5 ∨ s.cur = 16) ∧ openSlot j = true) := by
   have hs : syscall s 26 a0 a1 a2 a3 a4 = sysStop s t a0 := by
     unfold syscall; rw [ht]; simp only [hrd]; rfl
   rw [hs] at hch

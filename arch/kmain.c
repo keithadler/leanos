@@ -1034,11 +1034,11 @@ static void load_program(uint64_t i) {
     }
 }
 
-static const char *const names[] = {"slot 0", "display", "mallory", "carol", "input",
+static const char *const names[] = {"proc", "display", "mallory", "carol", "input",
                                     "terminal", "settings", "security", "fs", "files",
                                     "slot 10", "slot 11", "slot 12", "slot 13", "slot 14", "slot 15",
                                     "apps", "usb"};
-#define NPROGS 18   /* the kernel image's program table: slots 0-17 (empty for slot 0 and the open slots) */
+#define NPROGS 18   /* the kernel image's program table: slots 0-17 (empty for the open slots) */
 
 /* SHA-256 of "abc", from FIPS 180-4: the hash must be right before anything relies on it. */
 static void sha256_self_test(void) {

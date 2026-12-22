@@ -874,7 +874,7 @@ def stateSize (s : KState) : Nat :=
 def taskMax : Nat := 24862
 
 /-- The most the state takes: 1 + 18 × (1 + `taskMax`) + 2 + 8 + 8 + 3 + 3. -/
-def stateMax : Nat := 447559
+def stateMax : Nat := 447560
 
 theorem listObjs_le {α : Type} {f : α → Nat} {k : Nat} :
     ∀ {l : List α}, (∀ a ∈ l, f a ≤ k) → listObjs f l ≤ len l * (1 + k)
@@ -904,7 +904,7 @@ theorem taskObjs_le {t : Task} (hc : len t.caps ≤ maxCaps) (hm : len t.maps �
   omega
 
 /-- **The state fits in a fixed number of heap objects.** When the machine layer calls the
-kernel as it does, the state never takes more than `stateMax` (447,559) heap objects,
+kernel as it does, the state never takes more than `stateMax` (447,560) heap objects,
 whatever system calls the tasks make. -/
 theorem stateSize_le {s : KState} (h : Driven s) : stateSize s ≤ stateMax := by
   obtain ⟨hn, ht, hp, hd, hz, hb, hv⟩ := state_bounded h
