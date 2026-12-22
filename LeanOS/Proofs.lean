@@ -942,7 +942,7 @@ theorem initCaps_frame {j f : Nat} {c : Cap} (hj : j < numTasks) (hc : c ∈ ini
 
 /-- A run inside one slot's frames, or wholly outside the pool, never spans two slots. -/
 theorem runOK_of {c : Cap} {b n : Nat} (ho : c.obj = .frames b n)
-    (h : (b + n ≤ poolFrames ∧ b / 1024 = (b + n - 1) / 1024) ∨ poolFrames ≤ b) : RunOK c := by
+    (h : (b + n ≤ poolFrames ∧ b / 2048 = (b + n - 1) / 2048) ∨ poolFrames ≤ b) : RunOK c := by
   intro f f' ⟨b1, n1, h1, hb1, hn1⟩ ⟨b2, n2, h2, hb2, hn2⟩ hp
   rw [ho] at h1 h2; cases h1; cases h2
   simp only [poolFrames, framesPerTask, maxTasks] at h hp ⊢
@@ -954,7 +954,7 @@ theorem initCaps_run {j : Nat} {c : Cap} (hj : j < numTasks) (hc : c ∈ initCap
   have ⟨b, n, ho, _, _⟩ := hf
   apply runOK_of ho _ f f' hf hf'
   have := manifestAll_spec (p := fun _ c => match c.obj with
-    | .frames b n => (Nat.ble (b + n) poolFrames && b / 1024 == (b + n - 1) / 1024) || Nat.ble poolFrames b
+    | .frames b n => (Nat.ble (b + n) poolFrames && b / 2048 == (b + n - 1) / 2048) || Nat.ble poolFrames b
     | _ => true) (by decide) hj hc
   simpa [ho] using this
 
@@ -980,9 +980,9 @@ theorem mkTask_ok {fb : Bool} {j : Nat} (hj : j < numTasks) : TaskOK fb j (mkTas
   refine ⟨?_, ?_, fun c hc => initCap_ok hj hc, trivial, ?_, fun h => by simp [mkTask, Alive] at h⟩
   · intro m hm
     simp only [mkTask, initMaps] at hm
-    have hcode : runCap (1024 * j) 16 Rights.rx ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
-    have hdata : runCap (1024 * j + 16) 8 Rights.rw ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
-    have hstack : runCap (1024 * j + 24) 4 Rights.rw ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
+    have hcode : runCap (2048 * j) 16 Rights.rx ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
+    have hdata : runCap (2048 * j + 16) 8 Rights.rw ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
+    have hstack : runCap (2048 * j + 24) 4 Rights.rw ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
     rcases mem_app.1 hm with hm | hm
     · obtain ⟨k, hk, -, hf, hr⟩ := mem_runMaps hm
       exact ⟨_, hcode, ⟨_, _, rfl, by omega, by omega⟩, hr.symm⟩
@@ -1849,12 +1849,12 @@ theorem net_server_frames {s : KState} (h : Reachable s) {t : Task}
   · exact Or.inr h
 
 /-- **mallory is confined.** Whatever happens, task 2 holds capabilities only to its own
-frames (512 to 767), so it can never map, read or write anyone else's memory. -/
+frames (4096 to 6143), so it can never map, read or write anyone else's memory. -/
 theorem mallory_confined {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks 2 = some t)
     {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) : owner f = 2 := by
   exact confined h (by decide) (by decide) (by decide) ht hc hf
 
-/-- carol (task 3) holds capabilities only to her own frames (768 to 1023). -/
+/-- carol (task 3) holds capabilities only to her own frames (6144 to 8191). -/
 theorem carol_confined {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks 3 = some t)
     {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) : owner f = 3 := by
   exact confined h (by decide) (by decide) (by decide) ht hc hf

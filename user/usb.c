@@ -43,7 +43,7 @@
 /* The spare run's first frame, physically: the frame pool starts at 0x04000000 and slot 17's
    frames at 256 x 17; its spare run is frames 28 on. The kernel checks every transfer
    against the frames this driver holds, so a wrong address here is refused, not obeyed. */
-#define DMA_PA (0x04000000UL + (1024UL * 17 + 28) * 4096)
+#define DMA_PA (0x04000000UL + (2048UL * 17 + 28) * 4096)
 
 enum { EV_KEY = 1, EV_DOWN = 2, EV_UP = 3, EV_MOVE = 4 };
 

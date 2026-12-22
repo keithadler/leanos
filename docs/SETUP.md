@@ -364,7 +364,7 @@ the firmware prints its own log first, on the same pins: it names the files it r
 | 6 | SD card: EMMC2, then EMMC; the partition table | `SD: EMMC2: SDHCI 3.0, base clock <100000> kHz (the firmware's)`, `SD: EMMC2: I/O lines at 3.3 V`, `SD: EMMC2: identification clock <400> kHz`, `SD: EMMC2: an SDHC or SDXC card, powered up after <N> ms`, `SD: EMMC2: ready, transfer clock 25000 kHz`, `SD card ready, data partition of 63 MiB` | The `SD:` lines say which command got no answer; see below. |
 | 7 | Lean kernel: the first state, from the boot manifest | `Lean kernel initialized, 18 tasks` | Lean code and its heap. |
 | 8 | memory: clearing the task frames; SHA-256 self-test | | RAM from 0x4000000. |
-| 9 | programs: loading each, checking it against the manifest | `display verified, sha256 <0x...>...`, and so on for 6 programs; before `usb verified`, `xHCI: its memory stored at 0x51c0000, the controller reset, bus mastering on` | The last `verified` line names the program before the one it stopped in. |
+| 9 | programs: loading each, checking it against the manifest | `display verified, sha256 <0x...>...`, and so on for 6 programs; before `usb verified`, `xHCI: its memory stored at 0xcfc0000, the controller reset, bus mastering on` | The last `verified` line names the program before the one it stopped in. |
 | 10 | page tables: every task's address space | | |
 | 11 | interrupts: the GIC-400 and the 10 ms timer | | `enable_gic=1` must be in `config.txt`. |
 | 12 | cores 1-3: releasing them from the spin table | | Core 0 itself: a core that never starts does not stop it. |
@@ -380,7 +380,7 @@ the firmware prints its own log first, on the same pins: it names the files it r
 | `booting on EL?` | The firmware's boot stub left the core at an exception level leanos does not expect. Report it with the firmware's log. |
 | `the firmware does not answer the mailbox` | Nothing that uses the firmware will work (screen, SD clock, USB power); leanos goes on without them. Try another firmware release. |
 | `system counter: ... (assumed: CNTFRQ_EL0 was not set)` | The boot stub did not set the counter's rate; leanos assumes 54 MHz, the Pi 4's crystal. Timing may be off if that is wrong. |
-| `PANIC: the firmware left the ARM RAM from ...` | Too much memory went to the GPU: remove any `gpu_mem` line you added. leanos needs the first 84 MiB. |
+| `PANIC: the firmware left the ARM RAM from ...` | Too much memory went to the GPU: remove any `gpu_mem` line you added. leanos needs the first 224 MiB. |
 | `the firmware did not power the USB controller on` | USB will not work; everything else goes on. |
 | `no framebuffer: ...` | The firmware gave no usable screen; leanos runs without one (the serial console still works). Check the monitor is on HDMI 0 and `hdmi_force_hotplug=1` is in `config.txt`. |
 | `PANIC: the firmware's framebuffer has rows of N bytes, not 4096` (also on the screen) | The firmware pads each row; the display server cannot draw on that yet. Please report the line: it needs a kernel change. |

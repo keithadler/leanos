@@ -3,8 +3,8 @@
    was given. It is part of the program, in its memory, with its capabilities: it grants
    nothing, and what it gets wrong it gets wrong for that program alone.
 
-   Memory: code and constants in the code run; .data in the data pages, copied there from the
-   code run at the start; the stack, the window's pixels, .bss and the heap (brk) in the
+   Memory: code and constants in the code run; the stack, the window's pixels,
+   .data (copied there from the code run at the start), .bss and the heap (brk) in the
    large run, the heap going on into the spare run, after the fonts; the file server's
    buffer in the spare run's last pages.
 
@@ -58,17 +58,17 @@
 #define WW (COLS * CW + 2 * PADX)
 #define WH (ROWS * CH + 2 * PADY)
 #define WIN_PAGES ((WW * WH * 4 + 4095) / 4096)
-/* The large run (capability 8), 2 MiB at page 2048: 256 KiB of stack, with the page below it
-   not mapped, so running out of it stops the program; then the window, .bss, and the heap to
-   the end. The heap goes on into the spare run, mapped again at page 2560: from after the fonts
+/* The large run (capability 8), 4 MiB at page 2048: 256 KiB of stack, with the page below it
+   not mapped, so running out of it stops the program; then the window, .data, .bss, and the
+   heap to the end. The heap goes on into the spare run, mapped again at page 3072: from after the fonts
    (tools/mkassets.py; the Makefile checks they fit) to the file server's buffer. */
 #define LARGE 8
 #define WIN_AT 64
-extern char __bss_start[], __bss_end[];         /* user/posix/posix.ld */
-_Static_assert(PAGE(2048 + WIN_AT + WIN_PAGES) == 0x8091d000, "where posix.ld puts .bss");
+extern char __data_start[], __bss_start[], __bss_end[];         /* user/posix/posix.ld */
+_Static_assert(PAGE(2048 + WIN_AT + WIN_PAGES) == 0x8091d000, "where posix.ld puts .data");
 #define HEAP ((u64)__bss_end)
 #define FONT_PAGES 40
-#define MORE_HEAP 2560
+#define MORE_HEAP 3072
 #define HEAP_END PAGE(MORE_HEAP + FS_BUF_OFFSET - FONT_PAGES)
 #define NFILES 16                               /* files open at once, the terminal one of them */
 #define NFDS 32                                 /* descriptors: dup gives one file several */

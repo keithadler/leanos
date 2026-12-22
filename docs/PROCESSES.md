@@ -40,5 +40,5 @@ patch.
 
 1. May every program start others, or only those run with a flag, as `run -net` does? The
    flag is safer; it is what this proposal recommends.
-2. Are six slots enough? Each takes 4 MiB. More means larger tables in the manifest, and
+2. Are six slots enough? Each takes 8 MiB. More means larger tables in the manifest, and
    proofs checked again (`maxTasks` is 20, and 18 are used).

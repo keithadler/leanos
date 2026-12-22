@@ -71,7 +71,7 @@ This is the start. The next steps, in order:
 - **Ordinary C programs**: C written for Unix builds against musl, a standard C library, and
   runs in a terminal window, with floating point, `malloc` and files. It is confined like
   any other program: it can break only itself, and reach only the files it was handed. Up
-  to 448 KiB of code and 2 MiB of memory; folders, and, if started
+  to 2 MiB of code and 4 MiB of memory; folders, and, if started
   with `run -net`, one TCP connection at a time; no threads or `fork` yet.
 - **A real file system** on the SD card: folders, large files, and a write-ahead journal so
   a power cut never leaves a change half done (proved for a model of the journal, and

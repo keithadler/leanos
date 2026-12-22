@@ -34,7 +34,7 @@
 
 #define XH_CAP 9                      /* capability 9: the xHCI memory, read-only */
 #define XH_PAGE 1024                  /* where it is mapped */
-#define XH_PA (0x04000000UL + (1024UL * 17 + 960) * 4096)   /* its physical address */
+#define XH_PA (0x04000000UL + (2048UL * 17 + 1984) * 4096)   /* its physical address */
 #define XH_EVENTS (XH_PA + 2 * 4096UL)
 #define XH_CMD (XH_PA + 3 * 4096UL)
 #define XH_IN (XH_PA + 32 * 4096UL)

@@ -52,7 +52,7 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 | `reply_wakes_only_caller` | A reply wakes only a task waiting for this replier. |
 | `only_verified_runs` | Every task that can run in a manifest slot was loaded with exactly the code and assets the manifest names. The six open slots (10 to 15) run whatever program Terminal or Apps starts them with; that program is measured and shown, and holds only what the manifest gives the slot. |
 | `verify_refuses_mismatch` | A task in a manifest slot whose measurement differs from the manifest is stopped for good. |
-| `exec_reads_only_readable` | When a program image is loaded, the slot is an open slot, the image is at most 512 KiB, and every byte comes from a page the loader has mapped readable (in its address space as it is after the start). |
+| `exec_reads_only_readable` | When a program image is loaded, the slot is an open slot, the image is at most 2 MiB, and every byte comes from a page the loader has mapped readable (in its address space as it is after the start). |
 | `irqs_fixed` | Interrupt capabilities never move: a task holds one only if it held it at boot. |
 | `only_display_powers` | When a call asks the machine layer to switch off or restart, the caller is the display server. |
 | `clock_monotone`, `syscall_now`, `tick_now`, `time_reads_clock`, `clockOf_spec` | The clock never goes back: no system call changes it, and a timer tick moves it on by exactly one. `time` returns it, as milliseconds and as hours, minutes and seconds that add up to it, and changes nothing else. |

@@ -1000,7 +1000,7 @@ static void load_image(uint64_t i, uint64_t va, uint64_t len) {
 /* Load slot i's program into its frames, fresh: every frame cleared (nothing of a previous
    run survives), the code, the assets, and registers that start at the program's entry. */
 static void load_program(uint64_t i) {
-    uint64_t base = FRAME_BASE + FRAMES_PER_TASK * i * PAGE_SIZE; /* frame 1024i, as `frameCaps` says */
+    uint64_t base = FRAME_BASE + FRAMES_PER_TASK * i * PAGE_SIZE; /* frame 2048i, as `frameCaps` says */
     /* The USB driver's frames hold the xHCI memory: the controller stops (and its DMA with it)
        before they are cleared, and after, their boot content is stored, and it is reset. */
     uint64_t xbase = nat(leanos_xhci_base(lean_box(0)));

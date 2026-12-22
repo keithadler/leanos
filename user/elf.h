@@ -14,7 +14,7 @@
 /* A larger program's second part runs at 0x80400000 (capability 7, which the program maps
    itself), and follows the first 64 KiB in the image. */
 #define MORE_BASE 0x80400000UL
-#define MORE_MAX (112 * 4096UL)
+#define MORE_MAX (496 * 4096UL)
 #define IMAGE_MAX (FIRST_MAX + MORE_MAX)
 
 /* Where Terminal and Apps make an image: their large run (capability 13), mapped once. */
@@ -126,7 +126,7 @@ static inline const char *elf_image(const unsigned char *file, u64 size, unsigne
         if (p->type != PT_LOAD || p->memsz == 0) continue;
         if (p->flags & PF_W) return "has a writable segment (keep state in the data pages)";
         long at = image_at(p->vaddr, p->memsz);
-        if (at < 0) return "does not fit in its code runs, 64 and 448 KiB";
+        if (at < 0) return "does not fit in its code runs, 64 and 1984 KiB";
         if (p->filesz > p->memsz || p->offset > size || p->filesz > size - p->offset)
             return "a segment runs past the end of the file";
         for (u64 k = 0; k < p->filesz; k++) image[(u64)at + k] = file[p->offset + k];

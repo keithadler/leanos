@@ -91,7 +91,7 @@ disable_splash=1
 
 # Left at their defaults, on purpose:
 #   gpu_mem     76 MB on every Pi 4 (all have 1 GB or more): room for the 2.4 MB
-#               framebuffer, and the ARM keeps the first 948 MiB, far past the 84 MiB the
+#               framebuffer, and the ARM keeps the first 948 MiB, far past the 224 MiB the
 #               kernel uses (its image, heap and frame pool; the kernel checks at boot)
 #   otg_mode    0: the DWC2 controller, which leanos's USB driver drives, stays on USB-C
 #   boot_delay  0
