@@ -135,7 +135,7 @@ __attribute__((noinline)) static void rounded(struct surface *s, int x, int y, i
 #define BAND_PX (BAND_PAGES * 1024)   /* pixels */
 #define MAX_WIN 12
 #define WIN_TABLE_PAGE 5100   /* the window table: the spare run's last 28 pages, read-write */
-#define ICON_PAGE 4300        /* window k's icon, lent by its program: pages 4300 + 4 k */
+#define ICON_PAGE 5200        /* window k's icon, lent by its program: pages 5200 + 4 k */
 #define MINI 40               /* a running program's icon in the dock */
 #define MINI_GAP 8
 #define DOCK_AREA_X 0         /* the part of the screen the dock and its labels can cover */
@@ -168,8 +168,11 @@ enum { KEY_COPY = 3, KEY_PASTE = 22, KEY_CUT = 24, KEY_NEXT = 15 };   /* Ctrl+C,
 #define OPEN_WITH_PATH_MAX 200
 #define OPEN_WITH_MS 2000
 #define OPEN_WITH_WAIT_MS 10000   /* what Apps has not taken by then is forgotten */
-#define OPEN_PAGE 4400
-_Static_assert(OPEN_PAGE >= ICON_PAGE + 4 * MAX_WIN && OPEN_PAGE < ASSET_PAGE, "OPEN_WITH's page: after the icons, before the assets");
+#define OPEN_PAGE 5250
+/* Nothing the display maps may overlap: closing a window unmaps all of its WIN_MAX_PAGES. */
+_Static_assert(WIN_PAGE + WIN_MAX_PAGES * MAX_WIN <= ASSET_PAGE, "the windows' pixels end before the assets");
+_Static_assert(WIN_TABLE_PAGE + 28 <= ICON_PAGE, "the icons come after the window table");
+_Static_assert(ICON_PAGE + 4 * MAX_WIN <= OPEN_PAGE && OPEN_PAGE < 8192, "OPEN_WITH's page: after the icons, in the user window");
 enum { BADGE_USB = 17, BADGE_ALICE = 1, BADGE_MALLORY = 2, BADGE_INPUT = 3, BADGE_TERMINAL = 5, BADGE_SETTINGS = 6,
        BADGE_SECURITY = 7, BADGE_FILES = 9 };
 enum { SET_BACKGROUND = 1, SET_ZONE = 2 };
