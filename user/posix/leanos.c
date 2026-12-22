@@ -4,8 +4,8 @@
    nothing, and what it gets wrong it gets wrong for that program alone.
 
    Memory: code and constants in the code run; .data and .bss in the data pages, .data copied
-   there from the code run at the start; the heap (brk) at the start of the spare run, up to
-   the window's pixels; the file server's buffer in its last pages.
+   there from the code run at the start; the stack and the heap (brk) in the large run; the
+   window's pixels in the spare run, and the file server's buffer in its last pages.
 
    Input and output 0, 1 and 2 are a terminal, drawn in the program's window: the escape
    sequences of a VT100 that editors and shells use, in 16 colors. The window opens with the
@@ -14,24 +14,35 @@
    (run NAME FILE...), each from the top. Which files it may touch is the file server's to
    say, not this file's.
 
+   A program started with `run -net` may connect sockets, one at a time (TCP, no listening).
    There are no threads, processes or signals; what is missing answers ENOSYS. */
 #define memset leanos_memset            /* lib.h's own copies, beside musl's */
 #define memcpy leanos_memcpy
 #include "../app.h"
 #include "../fs.h"
+#include "../net.h"
 #undef memset
 #undef memcpy
 #include <errno.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <elf.h>
 #include <limits.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <poll.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/select.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#include <sys/utsname.h>
 #include <termios.h>
 #include <time.h>
 #include "kstat.h"
@@ -50,20 +61,33 @@
    not mapped, so running out of it stops the program; the rest is the heap. */
 #define HEAP PAGE(2048 + 64)
 #define HEAP_END PAGE(2048 + 512)
-#define NFILES 16
+#define NFILES 16                               /* files open at once, the terminal one of them */
+#define NFDS 32                                 /* descriptors: dup gives one file several */
+#define NHOSTS 8                                /* names getaddrinfo has been asked for */
+#define NETIN 2048                              /* what came on the connection and was not read */
 #define NARGS 9
 #define INPUT 4600                              /* a whole paste, and some keys */
 
 struct cell { unsigned char c, fg, bg, bold; };
-struct file { char path[FS_PATH_MAX + 1]; int flags; u64 off; };    /* flags: open's, + 1 (0: closed) */
+enum { T_FREE, T_TTY, T_FILE, T_DIR, T_SOCK };
+struct file { int type, refs, flags; u64 off; char path[FS_PATH_MAX + 1]; };   /* a socket's path: host:port */
 
 static struct {
     struct fs_client fs;
     struct surface win;
     struct font mono;
     u64 brk0, brk;
-    struct file f[NFILES];                      /* descriptors 3 and up */
+    struct file f[NFILES];                      /* f[0] is the terminal */
+    unsigned char fd[NFDS];                     /* a descriptor's file, + 1 (0: closed) */
     char own[FS_PATH_MAX + 1];                  /* the program's folder */
+    char cwd[FS_PATH_MAX + 1];                  /* the folder it is in: at first its own */
+    /* the network: one connection, all the service gives a program */
+    struct net_client net;
+    int conn, conn_end;                         /* + 1 (0: none); 1 closed by the other side, 2 broken */
+    char netin[NETIN];
+    int nethead, netlen;
+    char host[NHOSTS][NET_TEXT_MAX - 8];
+    int nhost;
     /* the terminal */
     int open, dirty, raw_used, printed;
     struct cell cell[ROWS][COLS];
@@ -359,7 +383,7 @@ static long err_of(u64 st) {
 static int name_of(const char *from, char to[FS_PATH_MAX + 1]) {
     int n = 0;
     if (from[0] != '/') {
-        for (; S.own[n]; n++) to[n] = S.own[n];
+        for (; S.cwd[n]; n++) to[n] = S.cwd[n];
     }
     while (*from) {
         while (*from == '/') from++;
@@ -390,31 +414,269 @@ static long stat_of(const char *path, u64 *size, u64 *kind) {
 }
 
 static struct file *file_of(long fd) {
-    return fd >= 3 && fd < 3 + NFILES && S.f[fd - 3].flags ? &S.f[fd - 3] : 0;
+    return fd >= 0 && fd < NFDS && S.fd[fd] ? &S.f[S.fd[fd] - 1] : 0;
+}
+
+/* A descriptor, the first free from `from`, for file k. */
+static long fd_for(int k, long from) {
+    for (long fd = from < 0 ? NFDS : from; fd < NFDS; fd++)
+        if (!S.fd[fd]) {
+            S.fd[fd] = (unsigned char)(k + 1);
+            S.f[k].refs++;
+            return fd;
+        }
+    return -EMFILE;
+}
+
+static int free_file(void) {
+    int k = 0;
+    while (k < NFILES && S.f[k].type) k++;
+    return k < NFILES ? k : -1;
+}
+
+static long do_close(long fd) {
+    struct file *f = file_of(fd);
+    if (!f) return -EBADF;
+    S.fd[fd] = 0;
+    if (--f->refs) return 0;
+    if (f->type == T_SOCK && f->path[0] && S.conn) {
+        net_call(&S.net, NET_CLOSE, (u64)S.conn - 1, 0);
+        S.conn = 0;
+    }
+    f->type = T_FREE;
+    return 0;
 }
 
 static long do_open(const char *name, long flags) {
-    int k = 0;
-    while (k < NFILES && S.f[k].flags) k++;
-    if (k == NFILES) return -EMFILE;
+    int k = free_file();
+    if (k < 0) return -EMFILE;
     struct file *f = &S.f[k];
+    if (!strcmp(name, "/dev/tty")) return fd_for(0, 0);
     if (!name_of(name, f->path)) return -ENAMETOOLONG;
-    u64 size, kind;
-    long e = stat_of(f->path, &size, &kind);
-    if (e == -ENOENT && (flags & O_CREAT)) e = err_of(fs_write(&S.fs, f->path, "", 0));
+    u64 size = 0, kind = FS_DIR;
+    long e = f->path[0] ? stat_of(f->path, &size, &kind) : 0;
+    if (e == -ENOENT && (flags & O_CREAT)) { kind = FS_FILE; e = err_of(fs_write(&S.fs, f->path, "", 0)); }
     else if (e == 0 && (flags & O_CREAT) && (flags & O_EXCL)) return -EEXIST;
-    else if (e == 0 && kind == FS_DIR) return -EISDIR;
+    else if (e == 0 && kind == FS_DIR && (flags & O_ACCMODE) != O_RDONLY) return -EISDIR;
+    else if (e == 0 && kind != FS_DIR && (flags & O_DIRECTORY)) return -ENOTDIR;
     else if (e == 0 && (flags & O_TRUNC) && (flags & O_ACCMODE) != O_RDONLY) e = err_of(fs_write(&S.fs, f->path, "", 0));
     if (e) return e;
-    f->flags = (int)(flags & (O_ACCMODE | O_APPEND)) + 1;
+    long fd = fd_for(k, 0);
+    if (fd < 0) return fd;
+    f->type = kind == FS_DIR ? T_DIR : T_FILE;
+    f->flags = (int)(flags & (O_ACCMODE | O_APPEND));
     f->off = 0;
-    return k + 3;
+    return fd;
+}
+
+/* Entries of the folder at fd, from the one it is at: "." and "..", then the file server's. */
+static long do_getdents(long fd, char *b, u64 n) {
+    struct file *f = file_of(fd);
+    if (!f) return -EBADF;
+    if (f->type != T_DIR) return -ENOTDIR;
+    u64 done = 0;
+    for (;;) {
+        long got = 1;
+        const struct fs_entry *e = 0;
+        if (f->off >= 2) {
+            got = fs_list_dir(&S.fs, f->path, f->off - 2, 0);
+            if (got < 0) return done ? (long)done : -EACCES;
+            e = fs_entries(&S.fs);
+        }
+        if (!got) return (long)done;
+        for (long i = 0; i < got; i++) {
+            const char *name = e ? e[i].name : f->off ? ".." : ".";
+            u64 len = (offsetof(struct dirent, d_name) + strlen(name) + 1 + 7) & ~7UL;
+            if (done + len > n) return done ? (long)done : -EINVAL;
+            struct dirent *d = (struct dirent *)(b + done);
+            d->d_ino = f->off + 1;
+            d->d_off = (off_t)++f->off;
+            d->d_reclen = (unsigned short)len;
+            d->d_type = !e || e[i].kind == FS_DIR ? DT_DIR : DT_REG;
+            strcpy(d->d_name, name);
+            done += len;
+        }
+    }
+}
+
+/* ---- the network ----
+
+   The service (user/net.h) looks up names itself and gives a program one TCP connection at a
+   time, if it was started with `run -net`. So getaddrinfo looks nothing up: it answers an
+   address of 198.18.0.0/16, a range no real host has, that stands for the name, and connect
+   sends the service the name. A name that does not exist is found out by connect. */
+
+#define STAND_IN 0xc6120000u                    /* 198.18.0.0 */
+
+static long net_err(u64 st) {
+    switch (st) {
+    case NET_OK: return 0;
+    case NET_DENIED: return -EACCES;
+    case NET_NO_HOST: return -EHOSTUNREACH;
+    case NET_NO_ANSWER: return -ETIMEDOUT;
+    case NET_BUSY: return -EAGAIN;
+    case NET_BAD: return -EINVAL;
+    case NET_NO_DEVICE: case NET_NO_ADDRESS: case NET_NO_SERVICE: case NET_NO_CABLE: return -ENETUNREACH;
+    default: return -EIO;
+    }
+}
+
+static struct file *sock_of(long fd) {
+    struct file *f = file_of(fd);
+    return f && f->type == T_SOCK ? f : 0;
+}
+
+static long do_connect(long fd, const struct sockaddr_in *to, u64 len) {
+    struct file *f = sock_of(fd);
+    if (!f) return file_of(fd) ? -ENOTSOCK : -EBADF;
+    if (len < sizeof *to || to->sin_family != AF_INET) return -EAFNOSUPPORT;
+    if (f->path[0]) return -EISCONN;
+    if (S.conn) return -EMFILE;                 /* the service's one connection is another socket's */
+    unsigned ip = ntohl(to->sin_addr.s_addr), port = ntohs(to->sin_port);
+    char text[NET_TEXT_MAX];
+    struct line l = {.n = 0};
+    if (ip >> 16 == STAND_IN >> 16) {
+        if ((ip & 0xffff) >= (unsigned)S.nhost) return -EHOSTUNREACH;
+        strcpy(text, S.host[ip & 0xffff]);
+    } else {
+        for (int i = 24; i >= 0; i -= 8) { put_dec(&l, ip >> i & 255); if (i) put_s(&l, "."); }
+        l.b[l.n] = 0;
+        strcpy(text, l.b);
+    }
+    l.n = 0;
+    put_s(&l, ":");
+    put_dec(&l, port);
+    l.b[l.n] = 0;
+    strcat(text, l.b);
+    struct res r = net_call(&S.net, NET_OPEN, 0, text);
+    if (r.x[1] != NET_OK) return net_err(r.x[1]);
+    S.conn = (int)r.x[2] + 1;
+    S.conn_end = S.netlen = S.nethead = 0;
+    strncpy(f->path, text, FS_PATH_MAX);
+    f->off = (u64)ip << 16 | port;
+    return 0;
+}
+
+/* Take in what came, if nothing is waiting to be read. 1 once there is something to say:
+   bytes, the end, or an error. */
+static int net_fill(void) {
+    if (S.netlen || S.conn_end || !S.conn) return 1;
+    struct res r = net_call(&S.net, NET_RECV, ((u64)S.conn - 1) | (u64)NETIN << 8, 0);
+    if (r.x[1] != NET_OK) { S.conn_end = 2; return 1; }
+    S.nethead = 0;
+    S.netlen = (int)(r.x[2] < NETIN ? r.x[2] : NETIN);
+    memcpy(S.netin, net_data(&S.net), (size_t)S.netlen);
+    if (!S.netlen) S.conn_end = (int)r.x[3];
+    return S.netlen || S.conn_end;
+}
+
+/* A moment, in which the window's close button is still heard. */
+static void breathe(u64 ms) {
+    if (S.open) {
+        struct event ev = app_poll(S.dirty);
+        S.dirty = 0;
+        if (ev.kind != EV_NONE) take(ev);
+    }
+    sleep_ms(ms);
+}
+
+static long sock_read(struct file *f, char *b, u64 n, long flags) {
+    if (!f->path[0]) return -ENOTCONN;
+    u64 done = 0;
+    while (n) {
+        while (!net_fill()) {
+            if ((f->flags & O_NONBLOCK) || (flags & MSG_DONTWAIT)) return done ? (long)done : -EAGAIN;
+            breathe(5);
+        }
+        if (!S.netlen) return done ? (long)done : S.conn_end == 2 ? -ECONNRESET : 0;
+        u64 k = (u64)S.netlen < n - done ? (u64)S.netlen : n - done;
+        memcpy(b + done, S.netin + S.nethead, k);
+        done += k;
+        if (flags & MSG_PEEK) break;
+        S.nethead += (int)k;
+        S.netlen -= (int)k;
+        if (done == n || !(flags & MSG_WAITALL)) break;
+    }
+    return (long)done;
+}
+
+static long sock_write(struct file *f, const char *b, u64 n) {
+    if (!f->path[0]) return -ENOTCONN;
+    if (!S.conn || S.conn_end == 2) return -EPIPE;
+    for (u64 done = 0; done < n;) {
+        u64 k = n - done < NET_SEND_MAX ? n - done : NET_SEND_MAX;
+        if (!S.net.cap) net_call(&S.net, NET_INFO, 0, 0);          /* makes the buffer's capability */
+        memcpy(S.net.buf + NET_DATA_OFF, b + done, k);
+        struct res r = net_call(&S.net, NET_SEND, ((u64)S.conn - 1) | k << 8, 0);
+        if (r.x[1] != NET_OK) { S.conn_end = 2; return done ? (long)done : -EPIPE; }
+        done += k;
+    }
+    return (long)n;
+}
+
+int getaddrinfo(const char *restrict host, const char *restrict serv, const struct addrinfo *restrict hint,
+                struct addrinfo **restrict out) {
+    struct both { struct addrinfo a; struct sockaddr_in sa; } *p;
+    unsigned long port = 0;
+    unsigned ip = INADDR_LOOPBACK;
+    if (!host && !serv) return EAI_NONAME;
+    if (hint && hint->ai_family != AF_UNSPEC && hint->ai_family != AF_INET) return EAI_FAMILY;
+    if (serv) {
+        char *end;
+        port = strtoul(serv, &end, 10);
+        if (*end || end == serv) {
+            if (!strcmp(serv, "http")) port = 80;
+            else if (!strcmp(serv, "https")) port = 443;
+            else return EAI_SERVICE;
+        }
+        if (port > 65535) return EAI_SERVICE;
+    }
+    if (host) {
+        struct in_addr a;
+        if (inet_aton(host, &a)) ip = ntohl(a.s_addr);
+        else {
+            if (hint && (hint->ai_flags & AI_NUMERICHOST)) return EAI_NONAME;
+            u64 n = strlen(host);
+            if (!n || n >= sizeof S.host[0]) return EAI_NONAME;
+            for (u64 i = 0; i < n; i++) if (host[i] <= ' ' || host[i] == '/' || host[i] == ':' || host[i] > '~') return EAI_NONAME;
+            int k = 0;
+            while (k < S.nhost && strcmp(S.host[k], host)) k++;
+            if (k == NHOSTS) return EAI_MEMORY;
+            if (k == S.nhost) strcpy(S.host[S.nhost++], host);
+            ip = STAND_IN | (unsigned)k;
+        }
+    }
+    if (!(p = calloc(1, sizeof *p))) return EAI_MEMORY;
+    p->sa.sin_family = AF_INET;
+    p->sa.sin_port = htons((unsigned short)port);
+    p->sa.sin_addr.s_addr = htonl(ip);
+    p->a = (struct addrinfo){.ai_family = AF_INET, .ai_socktype = hint && hint->ai_socktype ? hint->ai_socktype : SOCK_STREAM,
+                             .ai_protocol = IPPROTO_TCP, .ai_addrlen = sizeof p->sa, .ai_addr = (struct sockaddr *)&p->sa};
+    *out = &p->a;
+    return 0;
+}
+void freeaddrinfo(struct addrinfo *p) { free(p); }
+
+struct hostent *gethostbyname(const char *name) {
+    static struct hostent h;
+    static struct in_addr ip;
+    static char *list[2], *none[1];
+    struct addrinfo *a;
+    if (getaddrinfo(name, "0", 0, &a)) { h_errno = HOST_NOT_FOUND; return 0; }
+    ip = ((struct sockaddr_in *)(void *)a->ai_addr)->sin_addr;
+    freeaddrinfo(a);
+    list[0] = (char *)&ip;
+    h = (struct hostent){.h_name = (char *)name, .h_aliases = none, .h_addrtype = AF_INET, .h_length = 4, .h_addr_list = list};
+    return &h;
 }
 
 static long do_read(long fd, char *b, u64 n) {
-    if (fd >= 0 && fd < 3) return tty_read((unsigned char *)b, n);
     struct file *f = file_of(fd);
-    if (!f || ((f->flags - 1) & O_ACCMODE) == O_WRONLY) return -EBADF;
+    if (!f) return -EBADF;
+    if (f->type == T_TTY) return tty_read((unsigned char *)b, n);
+    if (f->type == T_SOCK) return sock_read(f, b, n, 0);
+    if (f->type == T_DIR) return -EISDIR;
+    if ((f->flags & O_ACCMODE) == O_WRONLY) return -EBADF;
     u64 done = 0;
     while (done < n) {
         fs_path(&S.fs, f->path);
@@ -431,10 +693,12 @@ static long do_read(long fd, char *b, u64 n) {
 }
 
 static long do_write(long fd, const char *b, u64 n) {
-    if (fd >= 0 && fd < 3) return tty_write((const unsigned char *)b, n);
     struct file *f = file_of(fd);
-    if (!f || ((f->flags - 1) & O_ACCMODE) == O_RDONLY) return -EBADF;
-    if ((f->flags - 1) & O_APPEND) {
+    if (!f) return -EBADF;
+    if (f->type == T_TTY) return tty_write((const unsigned char *)b, n);
+    if (f->type == T_SOCK) return sock_write(f, b, n);
+    if ((f->flags & O_ACCMODE) == O_RDONLY) return -EBADF;
+    if (f->flags & O_APPEND) {
         u64 kind;
         long e = stat_of(f->path, &f->off, &kind);
         if (e) return e;
@@ -453,7 +717,7 @@ static long do_write(long fd, const char *b, u64 n) {
    one short: what stays is read back first, past the heap's end if it is more than a request. */
 static long do_truncate(long fd, u64 len) {
     struct file *f = file_of(fd);
-    if (!f || ((f->flags - 1) & O_ACCMODE) == O_RDONLY) return -EINVAL;
+    if (!f || f->type != T_FILE || (f->flags & O_ACCMODE) == O_RDONLY) return -EINVAL;
     u64 size, kind, at = f->off;
     long e = stat_of(f->path, &size, &kind);
     if (e || len == size) return e;
@@ -463,7 +727,7 @@ static long do_truncate(long fd, u64 len) {
     if (len < size) {
         if (len > room) { f->flags = access; return -ENOSPC; }
         f->off = 0;
-        f->flags = O_RDWR + 1;
+        f->flags = O_RDWR;
         e = do_read(fd, keep, len);
         if (e == (long)len && !(e = err_of(fs_write(&S.fs, f->path, "", 0)))) {
             f->off = 0;
@@ -472,7 +736,7 @@ static long do_truncate(long fd, u64 len) {
         e = e == (long)len ? 0 : e < 0 ? e : -EIO;
     } else {
         static const char zeros[256];
-        f->flags = O_RDWR + 1;
+        f->flags = O_RDWR;
         for (f->off = size, e = 0; e == 0 && f->off < len;) {
             long k = do_write(fd, zeros, len - f->off < sizeof zeros ? len - f->off : sizeof zeros);
             if (k < 0) e = k;
@@ -493,7 +757,11 @@ static void fill_stat(struct kstat *s, u64 size, u64 kind) {
 }
 
 static long do_ioctl(long fd, u64 op, void *arg) {
-    if (fd < 0 || fd > 2) return file_of(fd) ? -ENOTTY : -EBADF;
+    struct file *f = file_of(fd);
+    if (!f) return -EBADF;
+    if (op == FIONREAD) { *(int *)arg = f->type == T_SOCK ? (net_fill(), S.netlen) : f->type == T_TTY ? S.ilen : 0; return 0; }
+    if (op == FIONBIO) { f->flags = *(int *)arg ? f->flags | O_NONBLOCK : f->flags & ~O_NONBLOCK; return 0; }
+    if (f->type != T_TTY) return -ENOTTY;
     if (op == TIOCGWINSZ) {
         *(struct winsize *)arg = (struct winsize){.ws_row = ROWS, .ws_col = COLS, .ws_xpixel = WW, .ws_ypixel = WH};
         return 0;
@@ -543,16 +811,28 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         return done;
     }
     case SYS_openat: return do_open((const char *)b, c);
-    case SYS_close: {
-        if (a >= 0 && a < 3) return 0;
-        struct file *q = file_of(a);
-        if (!q) return -EBADF;
-        q->flags = 0;
+    case SYS_close: return do_close(a);
+    case SYS_dup: return file_of(a) ? fd_for(S.fd[a] - 1, 0) : -EBADF;
+    case SYS_dup3:
+        if (!file_of(a) || b < 0 || b >= NFDS) return -EBADF;
+        if (a == b) return -EINVAL;
+        if (file_of(b)) do_close(b);
+        return fd_for(S.fd[a] - 1, b);
+    case SYS_getdents64: return do_getdents(a, (char *)b, (u64)c);
+    case SYS_chdir: {
+        char path[FS_PATH_MAX + 1];
+        u64 size, kind = FS_DIR;
+        if (!name_of((const char *)a, path)) return -ENAMETOOLONG;
+        long r = path[0] ? stat_of(path, &size, &kind) : 0;
+        if (r || kind != FS_DIR) return r ? r : -ENOTDIR;
+        strcpy(S.cwd, path);
         return 0;
     }
     case SYS_lseek: {
         struct file *q = file_of(a);
-        if (!q) return a >= 0 && a < 3 ? -ESPIPE : -EBADF;
+        if (!q) return -EBADF;
+        if (q->type == T_TTY || q->type == T_SOCK) return -ESPIPE;
+        if (q->type == T_DIR) { if (c != SEEK_SET || b < 0) return -EINVAL; q->off = (u64)b; return b; }
         u64 size = 0, kind;
         if (c == SEEK_END) { long r = stat_of(q->path, &size, &kind); if (r) return r; }
         long to = b + (c == SEEK_CUR ? (long)q->off : c == SEEK_END ? (long)size : 0);
@@ -565,9 +845,11 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
     case SYS_fstat: {
         struct file *q = file_of(a);
         u64 size = 0, kind = 0;
-        if (!q && (a < 0 || a > 2)) return -EBADF;
-        if (q) { long r = stat_of(q->path, &size, &kind); if (r) return r; }
+        if (!q) return -EBADF;
+        if (q->type == T_DIR) kind = FS_DIR;
+        else if (q->type == T_FILE) { long r = stat_of(q->path, &size, &kind); if (r) return r; }
         fill_stat((struct kstat *)b, size, kind);
+        if (q->type == T_SOCK) ((struct kstat *)b)->st_mode = S_IFSOCK | 0600;
         return 0;
     }
     case SYS_newfstatat: {
@@ -595,30 +877,122 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         return err_of(fs_rename(&S.fs, from, to));
     }
     case SYS_ioctl: return do_ioctl(a, (u64)b, (void *)c);
-    case SYS_fcntl: return (a >= 0 && a < 3) || file_of(a) ? (b == F_GETFL && file_of(a) ? file_of(a)->flags - 1 : b == F_GETFL ? O_RDWR : b == F_DUPFD || b == F_DUPFD_CLOEXEC ? -EINVAL : 0) : -EBADF;
+    case SYS_fcntl: {
+        struct file *q = file_of(a);
+        if (!q) return -EBADF;
+        if (b == F_DUPFD || b == F_DUPFD_CLOEXEC) return fd_for(S.fd[a] - 1, c);
+        if (b == F_GETFL) return q->flags;
+        if (b == F_SETFL) q->flags = (q->flags & O_ACCMODE) | (int)(c & (O_APPEND | O_NONBLOCK));
+        return 0;
+    }
+    case SYS_pselect6: {                                /* as ppoll */
+        fd_set *set[2] = {(fd_set *)b, (fd_set *)c}, *odd = (fd_set *)d;
+        struct pollfd p[NFDS];
+        int np = 0, hits = 0;
+        for (int i = 0; i < a && i < NFDS; i++) {
+            int in = set[0] && FD_ISSET(i, set[0]), out = set[1] && FD_ISSET(i, set[1]);
+            if (in || out) p[np++] = (struct pollfd){.fd = i, .events = (short)((in ? POLLIN : 0) | (out ? POLLOUT : 0))};
+        }
+        long r = __leanos_syscall(SYS_ppoll, (long)p, np, e, 0, 0, 0);
+        if (r < 0) return r;
+        for (int k = 0; k < 2; k++) if (set[k]) FD_ZERO(set[k]);
+        if (odd) FD_ZERO(odd);
+        for (int i = 0; i < np; i++) {
+            if (p[i].revents & POLLNVAL) return -EBADF;
+            if (set[0] && (p[i].revents & (POLLIN | POLLHUP))) { FD_SET(p[i].fd, set[0]); hits++; }
+            if (set[1] && (p[i].revents & POLLOUT)) { FD_SET(p[i].fd, set[1]); hits++; }
+        }
+        return hits;
+    }
+    case SYS_socket:
+        if (a != AF_INET) return -EAFNOSUPPORT;
+        if ((b & 15) != SOCK_STREAM) return -EPROTONOSUPPORT;
+        {
+            int k = free_file();
+            long fd = k < 0 ? -EMFILE : fd_for(k, 0);
+            if (fd < 0) return fd;
+            S.f[k].type = T_SOCK;
+            S.f[k].flags = O_RDWR | (int)(b & O_NONBLOCK);
+            S.f[k].path[0] = 0;
+            return fd;
+        }
+    case SYS_connect: return do_connect(a, (const struct sockaddr_in *)b, (u64)c);
+    case SYS_sendto: return sock_of(a) ? sock_write(sock_of(a), (const char *)b, (u64)c) : -ENOTSOCK;
+    case SYS_recvfrom: return sock_of(a) ? sock_read(sock_of(a), (char *)b, (u64)c, d) : -ENOTSOCK;
+    case SYS_shutdown: return sock_of(a) ? 0 : -ENOTSOCK;       /* closing is all the service has */
+    case SYS_setsockopt: return sock_of(a) ? 0 : -ENOTSOCK;
+    case SYS_getsockopt:
+        if (!sock_of(a)) return -ENOTSOCK;
+        if (b != SOL_SOCKET || c != SO_ERROR) return -ENOPROTOOPT;
+        *(int *)d = S.conn_end == 2 ? ECONNRESET : 0;
+        return 0;
+    case SYS_getpeername: {
+        struct file *q = sock_of(a);
+        if (!q) return -ENOTSOCK;
+        if (!q->path[0]) return -ENOTCONN;
+        struct sockaddr_in sa = {.sin_family = AF_INET, .sin_port = htons((unsigned short)q->off),
+                                 .sin_addr.s_addr = htonl((unsigned)(q->off >> 16))};
+        socklen_t *len = (socklen_t *)c;
+        memcpy((void *)b, &sa, *len < sizeof sa ? *len : sizeof sa);
+        *len = sizeof sa;
+        return 0;
+    }
+    case SYS_uname: {
+        struct utsname *u = (struct utsname *)a;
+        memset(u, 0, sizeof *u);
+        strcpy(u->sysname, "leanos");
+        strcpy(u->nodename, "leanos");
+        strcpy(u->release, "1");
+        strcpy(u->version, "1");
+        strcpy(u->machine, "aarch64");
+        return 0;
+    }
+    case SYS_statfs: case SYS_fstatfs: {
+        struct fs_space sp;
+        long r = err_of(fs_space(&S.fs, &sp));
+        if (r) return r;
+        *(struct statfs *)b = (struct statfs){.f_bsize = sp.cluster, .f_frsize = sp.cluster, .f_blocks = sp.clusters, .f_bfree = sp.free,
+            .f_bavail = sp.free, .f_files = sp.names, .f_ffree = sp.names - sp.files - sp.folders, .f_namelen = FS_NAME_MAX};
+        return 0;
+    }
+    case SYS_umask: return 022;
+    case SYS_utimensat: case SYS_fchmod: case SYS_fchmodat: case SYS_fchownat: case SYS_flock: return 0;   /* files have none of these */
     case SYS_ppoll: {
         struct pollfd *p = (struct pollfd *)a;
         const struct timespec *t = (const struct timespec *)c;
         long ms = t ? t->tv_sec * 1000 + t->tv_nsec / 1000000 : -1;
-        int hits = 0, tty = -1;
-        for (long i = 0; i < b; i++) {
-            p[i].revents = 0;
-            if (p[i].fd < 0) continue;
-            if (p[i].fd > 2) p[i].revents = file_of(p[i].fd) ? p[i].events & (POLLIN | POLLOUT) : POLLNVAL;
-            else {
-                if (p[i].events & POLLIN) tty = (int)i;
-                p[i].revents = p[i].events & POLLOUT;
+        u64 end = millis() + (u64)(ms < 0 ? 0 : ms);
+        for (;;) {
+            int hits = 0, tty = -1, net = 0;
+            for (long i = 0; i < b; i++) {
+                p[i].revents = 0;
+                if (p[i].fd < 0) continue;
+                struct file *q = file_of(p[i].fd);
+                if (!q) p[i].revents = POLLNVAL;
+                else if (q->type == T_TTY) {
+                    if (p[i].events & POLLIN) tty = (int)i;
+                    p[i].revents = p[i].events & POLLOUT;
+                } else if (q->type == T_SOCK) {
+                    net = 1;
+                    p[i].revents = p[i].events & POLLOUT;
+                    if (net_fill()) p[i].revents |= (p[i].events & POLLIN) | (S.conn_end ? POLLHUP : 0);
+                } else p[i].revents = p[i].events & (POLLIN | POLLOUT);
+                hits += p[i].revents != 0;
             }
-            hits += p[i].revents != 0;
+            long left = ms < 0 ? -1 : end > millis() ? (long)(end - millis()) : 0;
+            if (tty >= 0 && wait_input(hits ? 0 : net ? (left < 0 || left > 10 ? 10 : left) : left)) {
+                hits += !p[tty].revents;
+                p[tty].revents |= POLLIN;
+            }
+            if (hits || left == 0 || (tty >= 0 && !net)) return hits;
+            if (tty < 0) breathe(net && (left < 0 || left > 5) ? 5 : left < 0 || left > 50 ? 50 : (u64)left);
         }
-        if (tty >= 0 && wait_input(hits ? 0 : ms)) { hits += !p[tty].revents; p[tty].revents |= POLLIN; }
-        return hits;
     }
     case SYS_getcwd:
-        if ((u64)b < strlen(S.own) + 2) return -ERANGE;
+        if ((u64)b < strlen(S.cwd) + 2) return -ERANGE;
         ((char *)a)[0] = '/';
-        memcpy((char *)a + 1, S.own, strlen(S.own) + 1);
-        return (long)strlen(S.own) + 2;
+        memcpy((char *)a + 1, S.cwd, strlen(S.cwd) + 1);
+        return (long)strlen(S.cwd) + 2;
     case SYS_brk:
         if ((u64)a >= S.brk0 && (u64)a <= HEAP_END) S.brk = (u64)a;
         return (long)S.brk;
@@ -637,13 +1011,8 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         if (n == SYS_clock_nanosleep && b) return -EINVAL;
         u64 end = millis() + (u64)t->tv_sec * 1000 + (u64)(t->tv_nsec + 999999) / 1000000;
         while (millis() < end) {                        /* and hear the window's close button */
-            if (S.open) {
-                struct event ev = app_poll(S.dirty);
-                S.dirty = 0;
-                if (ev.kind != EV_NONE) take(ev);
-            }
-            u64 left = end > millis() ? end - millis() : 0;
-            sleep_ms(left > 50 ? 50 : left ? left : 1);
+            u64 left = end - millis();
+            breathe(left > 50 ? 50 : left);
         }
         return 0;
     }
@@ -678,6 +1047,9 @@ __attribute__((noreturn, used)) static void begin(void) {
     S.mono = font_of(app_assets(), 6);
     S.brk0 = S.brk = HEAP;
     fs_init(&S.fs, SPARE_PAGE);
+    net_init_open(&S.net, SPARE_PAGE);
+    S.f[0] = (struct file){.type = T_TTY, .refs = 3, .flags = O_RDWR};
+    S.fd[0] = S.fd[1] = S.fd[2] = 1;
     S.tio = (struct termios){.c_iflag = ICRNL, .c_oflag = OPOST | ONLCR, .c_cflag = CS8, .c_lflag = ICANON | ECHO | ISIG};
     S.tio.c_cc[VMIN] = 1;
 
@@ -693,6 +1065,7 @@ __attribute__((noreturn, used)) static void begin(void) {
         d += strlen(d) + 1;
     }
     if (argc == 1 && __leanos_default_file) strcpy(names[argc++], __leanos_default_file);
+    strcpy(S.cwd, S.own);
     strcpy(names[0], S.own[0] ? S.own + 5 : "program");
     int k = 0;
     for (; k < argc; k++) args[k] = (u64)names[k];

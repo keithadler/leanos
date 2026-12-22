@@ -671,8 +671,10 @@ the Window menu, the clock in the chosen time zone), minimize, zoom and Ctrl+O.
 unchanged but for `long double`, which is made `double`. Where musl would ask Linux with an
 `svc`, it calls `__leanos_syscall` in [user/posix/leanos.c](../user/posix/leanos.c), linked into
 each program: files go to the file server, 0, 1 and 2 to a 60 by 18 VT100 terminal it draws in
-the program's window, and what leanos has not (threads, processes, signals, sockets) answers
-`ENOSYS`. It holds no right the program did not have already. [user/posix/posix.ld](../user/posix/posix.ld)
+the program's window, and what leanos has not (threads, processes, signals) answers
+`ENOSYS`. A socket is the network service's one TCP connection per program, for a program
+allowed the network. The service looks names up itself, so `getaddrinfo` answers a stand-in
+address in 198.18.0.0/16 and `connect` sends the name: a name that does not exist fails there. It holds no right the program did not have already. [user/posix/posix.ld](../user/posix/posix.ld)
 gives a program writable globals: `.data`'s first values travel in the code run and are copied
 to the data pages (32 KiB with `.bss`) at the start. The first page
 of the first code run maps the other two: all the rest of the program's code and constants, up

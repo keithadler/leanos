@@ -246,6 +246,9 @@ build/posix/leanos.o: user/posix/leanos.c user/app.h user/fs.h user/lib.h user/g
 build/progs/chello.elf: user/progs/chello.c $(POSIX)
 	$(MKPOSIX) chello "$(POSIX_CFLAGS) -Wall" $<
 
+build/progs/cnet.elf: user/progs/cnet.c $(POSIX)
+	$(MKPOSIX) cnet "$(POSIX_CFLAGS) -Wall" $<
+
 build/progs/kilo.elf: third_party/kilo/kilo.c user/posix/kilo.c $(POSIX)
 	mkdir -p build/posix/kilo && cp user/posix/kilo.c build/posix/kilo/port.c
 	$(MKPOSIX) kilo "$(POSIX_CFLAGS) -D__linux__ -w" $< build/posix/kilo/port.c
