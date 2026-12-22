@@ -977,9 +977,13 @@ static void sync_icache(uint64_t start, uint64_t len) {
 static void load_image(uint64_t i, uint64_t va, uint64_t len) {
     uint64_t base = FRAME_BASE + FRAMES_PER_TASK * i * PAGE_SIZE;
     memset((void *)base, 0, FRAMES_PER_TASK * PAGE_SIZE);
-    if (len > CODE_PAGES * PAGE_SIZE) kpanic("program image larger than the code run");
-    memcpy((void *)base, (const void *)va, len);
-    sync_icache(base, len);
+    if (len > (CODE_PAGES + MORE_CODE_PAGES) * PAGE_SIZE) kpanic("program image larger than the code runs");
+    uint64_t first = len < CODE_PAGES * PAGE_SIZE ? len : CODE_PAGES * PAGE_SIZE;
+    uint64_t more = base + MORE_CODE_FIRST * PAGE_SIZE;
+    memcpy((void *)base, (const void *)va, first);
+    sync_icache(base, first);
+    memcpy((void *)more, (const void *)(va + first), len - first);
+    sync_icache(more, len - first);
     code_len[i] = len;
     /* the shared fonts, at the start of the spare run, where built-in programs find theirs */
     uint64_t alen = open_assets_end[0] - open_assets[0];
@@ -996,7 +1000,7 @@ static void load_image(uint64_t i, uint64_t va, uint64_t len) {
 /* Load slot i's program into its frames, fresh: every frame cleared (nothing of a previous
    run survives), the code, the assets, and registers that start at the program's entry. */
 static void load_program(uint64_t i) {
-    uint64_t base = FRAME_BASE + FRAMES_PER_TASK * i * PAGE_SIZE; /* frame 256i, as `frameCaps` says */
+    uint64_t base = FRAME_BASE + FRAMES_PER_TASK * i * PAGE_SIZE; /* frame 1024i, as `frameCaps` says */
     /* The USB driver's frames hold the xHCI memory: the controller stops (and its DMA with it)
        before they are cleared, and after, their boot content is stored, and it is reset. */
     uint64_t xbase = nat(leanos_xhci_base(lean_box(0)));
@@ -1030,11 +1034,11 @@ static void load_program(uint64_t i) {
     }
 }
 
-static const char *const names[] = {"alice", "display", "mallory", "carol", "input",
+static const char *const names[] = {"slot 0", "display", "mallory", "carol", "input",
                                     "terminal", "settings", "security", "fs", "files",
                                     "slot 10", "slot 11", "slot 12", "slot 13", "slot 14", "slot 15",
                                     "apps", "usb"};
-#define NPROGS 18   /* the kernel image's program table: slots 0-17 (empty for the open slots) */
+#define NPROGS 18   /* the kernel image's program table: slots 0-17 (empty for slot 0 and the open slots) */
 
 /* SHA-256 of "abc", from FIPS 180-4: the hash must be right before anything relies on it. */
 static void sha256_self_test(void) {
@@ -1055,7 +1059,9 @@ static void measure_and_verify(uint64_t i) {
     struct sha256 h;
     uint32_t d[8];
     sha256_init(&h);
-    sha256_update(&h, (const void *)(FRAME_BASE + FRAMES_PER_TASK * i * PAGE_SIZE), code_len[i]);
+    uint64_t first = code_len[i] < CODE_PAGES * PAGE_SIZE ? code_len[i] : CODE_PAGES * PAGE_SIZE;
+    sha256_update(&h, (const void *)(FRAME_BASE + FRAMES_PER_TASK * i * PAGE_SIZE), first);
+    sha256_update(&h, (const void *)(FRAME_BASE + (FRAMES_PER_TASK * i + MORE_CODE_FIRST) * PAGE_SIZE), code_len[i] - first);
     sha256_update(&h, (const void *)(FRAME_BASE + (FRAMES_PER_TASK * i + SPARE_FIRST) * PAGE_SIZE), asset_len[i]);
     sha256_final(&h, d);
     K = leanos_verify(K, lean_box(i), lean_box(d[0]), lean_box(d[1]), lean_box(d[2]), lean_box(d[3]),

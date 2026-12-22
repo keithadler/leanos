@@ -111,7 +111,7 @@ echo "$out" | grep -q "asked to open odd.xyz" && fail "odd.xyz was asked for"
 # 5. a second edit, with welcome.txt
 has "files: asked to open welcome.txt in edit -> ok"
 has "apps: edit started in slot 13 with welcome.txt"
-has "edit: opened welcome.txt (169 bytes)"
+has "edit: opened welcome.txt (151 bytes)"
 # Apps was started for each (no window of its own), five times: at boot and for each open
 count 5 "display: start Apps -> ok"
 # 6. the forged request, refused: the badge is not Files'

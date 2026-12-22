@@ -56,7 +56,7 @@ flowchart TB
         INP["input driver, task 4"]
     end
     subgraph APPS["Apps and programs (EL0)"]
-        BUILTIN["Notes, Terminal, Settings, Security, Files, Apps"]
+        BUILTIN["Terminal, Settings, Security, Files, Apps"]
         OPEN["programs from the SD card, open slots 10 to 15"]
     end
     APPS -- "system calls: svc" --> ARCH
@@ -88,7 +88,7 @@ they exist only to catch the two halves disagreeing.
   every network packet. The proofs bound what a server can *hold*, not what it does with
   the bytes it is shown.
 - A program from the SD card is trusted by nobody. It runs in an open slot, reaches its own
-  1 MiB, a window, its folder on the card and the files it was handed, and the network only
+  4 MiB, a window, its folder on the card and the files it was handed, and the network only
   if it was allowed.
 
 ## 2. Boot
@@ -102,7 +102,8 @@ and loads `kernel8.img` at `0x80000` (`kernel_address=0x80000`; `arm_64bit=1`,
 table. Core 0 checks it runs at the address [arch/kernel.ld](../arch/kernel.ld) links it
 for (anywhere else it lights the green LED and stops), drops from EL2 to EL1 (`TO_EL1`, which
 sets `HCR_EL2`, `CNTHCTL_EL2`, `CPTR_EL2`, `HSTR_EL2` and the rest rather than trust reset
-values), sets its stack, enables floating point at EL1 only (EL0 traps it), clears `.bss`,
+values), sets its stack, enables floating point (each program has its own
+registers: every trap saves and loads all of them, and `TPIDR_EL0`), clears `.bss`,
 installs `vectors`, and calls `kmain`.
 
 `kmain` in [arch/kmain.c](../arch/kmain.c) takes 13 steps. The boot console
@@ -149,7 +150,7 @@ sequenceDiagram
     C->>C: leave to user mode with the task Lean picked
 ```
 
-**Measuring.** `load_program` clears all 256 of a slot's frames, copies the program's code
+**Measuring.** `load_program` clears all 1,024 of a slot's frames, copies the program's code
 (from the table `user_progs` that boot.S builds with `.incbin`) to the start of its frames
 and its asset blob (fonts and icons) to the start of its spare run. `measure_and_verify`
 hashes exactly those bytes, code then assets, with SHA-256 ([arch/sha256.c](../arch/sha256.c))
@@ -159,7 +160,7 @@ and hands the eight words to Lean. `verify` compares them with `expectedHash`, t
 makes it `dead` for good (`verify_refuses_mismatch`). An open slot has no entry: its program
 is measured, recorded and runs (`only_verified_runs` covers both cases).
 
-**The first tasks.** `autostart` in `Kernel.lean` names tasks 0 to 4 (Notes, the display
+**The first tasks.** `autostart` in `Kernel.lean` names tasks 1 to 4 (the display
 server, the two test tasks mallory and carol, the input driver), 8 (the file server) and
 17 (the USB driver). The apps (Terminal, Settings, Security, Files, Apps) wait unloaded until
 the display server starts them with `start`; at boot it starts Apps with `@startup`, which
@@ -196,12 +197,12 @@ and `hash` (its measurement).
 
 ### 3.2 Tasks and slots
 
-A slot is a task number. Each has 256 frames (1 MiB) of the frame pool and the capabilities
+A slot is a task number. Each has 1,024 frames (4 MiB) of the frame pool and the capabilities
 `initCaps` gives it; both are fixed. What runs in it may change (`start`, `exec`).
 
 | Task | Program | Source |
 |---|---|---|
-| 0 | Notes (alice) | [user/alice.c](../user/alice.c) |
+| 0 | empty: no program, and nobody may start one (`nobody_starts_slot0`) | |
 | 1 | the display server | [user/display.c](../user/display.c) |
 | 2 | mallory, a test task that attacks | [user/mallory.c](../user/mallory.c) |
 | 3 | carol, a test task that tries to run code she wrote | [user/carol.c](../user/carol.c) |
@@ -223,7 +224,7 @@ The frame pool has room for 20 slots (`maxTasks`); the manifest uses 18.
 four 64 KiB kernel stacks, and the kernel heap up to 64 MiB (`__heap_start` in
 [arch/kernel.ld](../arch/kernel.ld) to `FRAME_BASE`). The frame pool starts at
 `frameBase` = `0x04000000`: frame `f` is at `0x04000000 + 4096 f`, and task `i` owns frames
-`256 i` to `256 i + 255` (`owner`). After the pool's 5,120 frames (`poolFrames`) come 600
+`1024 i` to `1024 i + 1023` (`owner`). After the pool's 20,480 frames (`poolFrames`) come 600
 framebuffer frames (`fbPages`, mapped to wherever the firmware put the screen) and one device
 page, the PL011 UART (`devBase`, `devicePA`).
 
@@ -235,6 +236,11 @@ page, the PL011 UART (`devBase`, `devicePA`).
 | 1 | data | 8 | read, write | pages 16 to 23 |
 | 2 | stack | 4 | read, write | pages 8188 to 8191 |
 | 3 | spare | 228 (the USB driver: 164) | read, write | not mapped; the task maps it itself |
+
+An open slot has two runs more: capability 7, a second code run of 112 pages (448 KiB, read
+and execute, `moreCode`), and 8, a large run of 512 pages (2 MiB, read and write, `largeRun`).
+Terminal and Apps have a large run too (13), where they make the image of a program they
+start. None is mapped at the start.
 
 The USB driver's last 64 frames are its xHCI memory, which it holds read-only
 (`xhciCap`, capability 9). The machine layer loads a task's assets at the start of its
@@ -291,15 +297,15 @@ network service, and nowhere else. Memory moves at most one step.
 
 ### 3.5 Endpoints, badges and messages
 
-| Endpoint | Receiver | Senders (badge = their task number, except Notes 1 and the input driver 3) |
+| Endpoint | Receiver | Senders (badge = their task number, except the input driver 3) |
 |---|---|---|
-| 0 | the display server (task 1) | Notes, Terminal, Settings, Security, Files, the open slots and Apps, with grant; mallory, the input driver and the USB driver without |
-| 1 | the file server (task 8) | Notes, Terminal, Files, the open slots and Apps, with grant |
+| 0 | the display server (task 1) | Terminal, Settings, Security, Files, the open slots and Apps, with grant; mallory, the input driver and the USB driver without |
+| 1 | the file server (task 8) | Terminal, Files, the open slots and Apps, with grant |
 | 2 | the network service in the USB driver (task 17) | Terminal, the open slots and Apps, with grant |
 
 A badge is fixed in the capability, and the kernel delivers it with every message, so a
-server always knows who asks (`file_server_knows_the_sender`). Badges on endpoint 0: Notes
-1, mallory 2, the input driver 3, and every other task its own number.
+server always knows who asks (`file_server_knows_the_sender`). Badges on endpoint 0:
+mallory 2, the input driver 3, and every other task its own number.
 
 A message is the badge, three words and an optional grant (`Msg`). `send` delivers at once
 to a task waiting to receive, or blocks; the woken receiver runs next on this core
@@ -344,7 +350,7 @@ dispatch.
 | 16 | `drop(cap)` | lets go of a capability | any |
 | 17 | `blockread(cap, index, va, count)` | reads 1 to 32 blocks into the caller's writable pages | file server |
 | 18 | `blockwrite(cap, index, va, count)` | writes 1 to 32 blocks from its readable pages | file server |
-| 19 | `exec(cap, va, len)` | starts an open slot with the flat image at `va`, at most 64 KiB | Terminal, Apps |
+| 19 | `exec(cap, va, len)` | starts an open slot with the flat image at `va`, at most 512 KiB: the first 64 KiB go in its first code run, the rest in its second | Terminal, Apps |
 | 20 | `sleep(ms)` | sleeps at least that long | any |
 | 21 | `power(cap, action)` | switches off (0) or restarts (1) | display server |
 | 22 | `time()` | ticks, milliseconds, h:m:s since boot, time of day | any |
@@ -437,7 +443,7 @@ The Pi 4 has no IOMMU, so the kernel keeps USB DMA inside the USB driver's own f
 `start` (15) and `exec` (19) both go to `sysStart`. With a launch capability for slot `k`
 that is not running (`startable`: never started, or stopped), not the caller's own slot,
 and an image the caller has mapped readable (`imageOk`: none for a manifest slot, 1 byte to
-64 KiB for an open slot), it:
+512 KiB for an open slot, in its two code runs), it:
 
 1. takes back from every task everything that reaches slot `k`'s frames: capabilities,
    mappings, grants waiting in messages, and reply slots held for its last run
@@ -446,7 +452,7 @@ and an image the caller has mapped readable (`imageOk`: none for a manifest slot
 3. returns `Reply.load = k + 1` (and for `exec`, `loadLen` and `outVa`).
 
 The machine layer then, in this order: makes any other core running slot `k` leave user mode
-(`evict`), rebuilds every task's level-3 tables, clears the slot's 256 frames and copies in
+(`evict`), rebuilds every task's level-3 tables, clears the slot's 1,024 frames and copies in
 the program (`load_program` from the kernel image, or `load_image` from the caller's memory,
 with the open slots' shared fonts at the start of the spare run), measures it
 (`measure_and_verify`), and prints the kernel heap. `start_revokes` proves nothing of the
@@ -576,7 +582,7 @@ every theorem can be browsed in [LeanViz](https://keithadler.github.io/leanviz/?
   `Quot.sound` appears, or `sorryAx`.
 - **Mutants.** A mutant is a small, deliberate break of the kernel (a `derive` that keeps
   the parent's rights, a receive that searches from task 0, a TRB whose buffer goes
-  unchecked). [test/mutants.sh](../test/mutants.sh) lists 167: 163 in `Kernel.lean` and 4
+  unchecked). [test/mutants.sh](../test/mutants.sh) lists 179: 175 in `Kernel.lean` and 4
   in `JournalModel.lean`, each a name, a piece of text and its replacement.
   [test/mutants.py](../test/mutants.py) applies each in its own copy of the project,
   requires that the mutated kernel still compiles, and that the whole build, proofs
@@ -587,7 +593,8 @@ every theorem can be browsed in [LeanViz](https://keithadler.github.io/leanviz/?
 
 ## 5. User space
 
-Every program is freestanding C, compiled with `-mgeneral-regs-only` (no floating point)
+Every built-in program is freestanding C, compiled with `-mgeneral-regs-only` (none needs
+floating point, which a program may use)
 and linked by [user/user.ld](../user/user.ld) at `0x80000000`, with no writable globals: its
 state lives in its data pages (`DATA`, `0x80010000`) or its spare run. It enters at
 `_start` in section `.text.start`. [user/lib.h](../user/lib.h) has the system calls,
@@ -601,8 +608,8 @@ Capability numbers are indexes in the task's list; 0 to 3 are always its frame r
 
 | Task | Name | Badge | Holds, beyond its own frames | Serves |
 |---|---|---|---|---|
-| 0 | Notes | 1 | send and grant to the display (4) and the file server (5) | |
-| 1 | display server | | receive on endpoint 0 (4), the framebuffer (5), launch 0, 5, 6, 7, 9 (6 to 10), power (11), launch 16 (12) | endpoint 0: windows, input, clipboard, desktop |
+| 0 | (empty) | | its own frames only | |
+| 1 | display server | | receive on endpoint 0 (4), the framebuffer (5), launch 5, 6, 7, 9 (6 to 9), power (10), launch 16 (11) | endpoint 0: windows, input, clipboard, desktop |
 | 2 | mallory | 2 | send to the display, without grant (4) | (a test: tries every attack) |
 | 3 | carol | | nothing but her frames | (a test: tries to run what she wrote) |
 | 4 | input driver | 3 | send to the display (4), the UART page (5), UART interrupt 153 (6) | keys and mouse from the serial line |
@@ -653,10 +660,35 @@ window hears only the left press; an `OPEN_DRAG` window holds the pointer from a
 the release and hears moves, the release and the right button.
 
 The input and USB drivers send input as plain `send`s with an `EV_` kind in `w0`; the
-display recognizes them by badge (3, 17). It also keeps the dock (Notes, Files, Terminal,
-Settings, Security, Apps, then Clock, Calculator, Tour and Web from the card, which it asks
+display recognizes them by badge (3, 17). It also keeps the dock (Files, Terminal,
+Settings, Security, Apps, then Editor (kilo), Clock (tty-clock), Calculator (bc) and Web from the card, which it asks
 Apps to start), the menu bar (the leanos menu with Restart and Shut down, the Edit menu,
 the Window menu, the clock in the chosen time zone), minimize, zoom and Ctrl+O.
+
+### 5.2.1 Programs written for Unix
+
+[tools/mkmusl.sh](../tools/mkmusl.sh) builds [musl](../third_party/musl) for leanos, its source
+unchanged but for `long double`, which is made `double`. Where musl would ask Linux with an
+`svc`, it calls `__leanos_syscall` in [user/posix/leanos.c](../user/posix/leanos.c), linked into
+each program: files go to the file server, 0, 1 and 2 to an 80 by 24 VT100 terminal it draws in
+the program's window, and what leanos has not (threads, processes, signals) answers
+`ENOSYS`. A socket is the network service's one TCP connection per program, for a program
+allowed the network. The service looks names up itself, so `getaddrinfo` answers a stand-in
+address in 198.18.0.0/16 and `connect` sends the name: a name that does not exist fails there.
+It holds no right the program did not have already.
+[user/posix/posix.ld](../user/posix/posix.ld) gives a program writable globals: `.data`'s first
+values travel in the code run and are copied to the data pages (32 KiB) at the start; `.bss` (up to 512 KiB) is in the large run. The first page of the first code run maps the other two: all the rest of the program's code and constants, up
+to 448 KiB, is in the second code run, and the large run is a 256 KiB stack, with an unmapped
+page below it, the window, `.bss`, and a heap of 1.6 MiB less `.bss` that goes on into the spare run.
+[PROCESSES.md](PROCESSES.md) proposes how one program could start another.
+[tools/mkposix.sh](../tools/mkposix.sh) links one program; `chello`, `kilo` and `lua` in the Makefile
+show how. A port may set the options its program always starts with (`__leanos_options`, as
+[user/posix/bc.c](../user/posix/bc.c) does). `TZ` is the zone chosen in Settings, kept up to date.
+
+A program that draws all over its window can use [ncurses](../third_party/ncurses), as `tty-clock`
+does: link `build/ncurses/libncurses.a`. The terminal's description is
+[user/posix/leanos.ti](../user/posix/leanos.ti), compiled in (`TERM=leanos`); there is no terminfo
+database. [tools/ncurses-config.sh](../tools/ncurses-config.sh) made `third_party/ncurses/generated`.
 
 ### 5.3 The file server and the journal
 
@@ -671,7 +703,7 @@ Operations ([user/fs.h](../user/fs.h)): 1 `LIST`, 2 `READ`, 3 `WRITE`, 4 `DELETE
 `WRITE_AT`, 6 `MKDIR`, 7 `STAT`, 8 `RENAME` (one step), 9 `SHARE`, 10 `UNSHARE`, 11
 `GRANTS`, 12 `SPACE`. One request moves at most 16,128 bytes (`FS_CHUNK`).
 
-**Who reaches what** (`allowed` in fs.c, by badge): Notes, Terminal, Files and Apps reach
+**Who reaches what** (`allowed` in fs.c, by badge): Terminal, Files and Apps reach
 the whole card. A program in an open slot reaches only what was shared with its slot:
 Terminal, Files and Apps may `SHARE` a path with read and/or write, up to 8 per slot
 (`FS_GRANTS_PER_SLOT`: its folder `apps/NAME` and 7 more), and `UNSHARE` takes all of a
@@ -723,7 +755,7 @@ stripped). The kernel never parses ELF:
 1. **Loading, in user space.** Terminal (`run [-net] NAME [FILE...]`) or Apps reads the
    file through the file server and builds a flat image (`elf_load` in
    [user/elfload.h](../user/elfload.h), rules in [user/elf.h](../user/elf.h)): entry at
-   `0x80000000`, no writable segment, everything inside the 64 KiB code run, and no page that
+   `0x80000000`, no writable segment, everything inside the two code runs (64 KiB at `0x80000000`, 448 KiB at `0x80400000`), and no page that
    already starts with the icon marker. If the image fits in 48 KiB, the loader writes the
    marker `LNIC`, the icon from `NAME.icon` (if the card has one) and the file's name into
    pages 12 to 15 (`image_add_icon`).
@@ -737,7 +769,7 @@ stripped). The kernel never parses ELF:
    What it may do is fixed by the slot's capabilities, whatever it is.
 4. **The network**, if asked, with `NET_ALLOW` for the slot.
 
-What a program in an open slot can reach: its own 256 frames, a window from the display
+What a program in an open slot can reach: its own 1,024 frames, a window from the display
 server, its folder and handed files through the file server, and the network if allowed.
 `confined` proves it holds only its own frames; everything else is the servers' C.
 
@@ -802,13 +834,13 @@ flowchart LR
     MF --> PROOFS["lake build: every proof"]
 ```
 
-- **User programs.** Each built-in (`USER_PROGS`: alice, display, mallory, carol, input,
+- **User programs.** Each built-in (`USER_PROGS`: display, mallory, carol, input,
   terminal, settings, security, fs, files, launcher, usb) is compiled, linked by user.ld and
   turned into a flat `.bin`. Asset blobs (fonts rasterized and icons scaled by
-  [tools/mkassets.py](../tools/mkassets.py)) exist for Notes, the display, Terminal,
+  [tools/mkassets.py](../tools/mkassets.py)) exist for the display, Terminal,
   Settings, Security, Files, Apps, and `open` for the open slots.
 - **The manifest.** [tools/mkmanifest.py](../tools/mkmanifest.py) hashes each task's code
-  followed by its assets (`MANIFEST_INPUTS`, in task order, `""` for the six open slots) and
+  followed by its assets (`MANIFEST_INPUTS`, in task order, `""` for slot 0 and the six open slots) and
   writes [LeanOS/Manifest.lean](../LeanOS/Manifest.lean), which is generated and committed.
   Its rule depends on `FORCE` and always runs: every build product is `.SECONDARY`, so in a
   fresh tree make would take the committed manifest as up to date even when a program's
@@ -819,11 +851,11 @@ flowchart LR
   linked at `0x80000` into `build/leanos.elf` and copied to `build/kernel8.img`.
 - **The proofs.** `proofs` runs `lake build`: every module in [LeanOS.lean](../LeanOS.lean).
   `make proofs` does only that.
-- **Cards.** The card programs (`DISK_PROGS`: hello, clock, tour, calc, snake, life, tiles,
+- **Cards.** The card programs (`DISK_PROGS`: hello, clock, tour, bc, snake, life, tiles,
   fuzz, edit, web, mines, calendar, view, paint, solitaire) go on an 8 MiB image with their
   icons and `guide.txt` ([tools/mksd.py](../tools/mksd.py)): `build/sd-template.img`, which
-  the tests boot, and `build/sd-desktop.img`, which adds `startup.txt` and view's sample
-  pictures. `make run` copies the latter to `build/sd.img` once and keeps it.
+  the tests boot. `build/sd-desktop.img` and the Pi's card hold only `CARD_PROGS` (bc, clock,
+  which there is tty-clock, kilo, lua, web), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
 - **Pi cards.** `make pi-image` builds `build/pi/kernel8.img` (kmain.c and bootcon.c without
   `LEANOS_QEMU`: switching off is the board's own, and the LED shows the boot) and
   [tools/mkpiimage.py](../tools/mkpiimage.py) writes `build/leanos-pi4.img`: 128 MiB, a
@@ -923,7 +955,7 @@ user/
   gfx.h assets.h ui.h  drawing, fonts and icons, the open slots' fonts
   date.h zone.h prefs.h  dates, time zones, the saved settings
   display.c fs.c input.c usb.c xhci.c  the servers and drivers
-  alice.c terminal.c settings.c security.c files.c launcher.c  the built-in apps
+  terminal.c settings.c security.c files.c launcher.c  the built-in apps
   mallory.c carol.c  the test tasks
   user.ld            links every program at 0x80000000
   font5x7.txt        the 5x7 font the kernel and simple programs draw with
@@ -1003,7 +1035,7 @@ assets/              the fonts and icons, with their licenses
 | call, reply slot | a send that waits for an answer; the receiver holds the caller in one of its 8 reply slots until it replies |
 | endpoint | a message queue, named by number: 0 the display, 1 the file server, 2 the network |
 | frame | one 4 KiB physical page of the frame pool (or the framebuffer, or the UART page) |
-| frame pool | 20 x 256 frames from `0x04000000`; slot `i` owns frames `256 i` to `256 i + 255` |
+| frame pool | 20 x 1,024 frames from `0x04000000`; slot `i` owns frames `1024 i` to `1024 i + 1023` |
 | grant | a frame capability carried by a send through an endpoint with the grant right |
 | grant edge | `Edge A B`: A may grant to B; fixed by the manifest |
 | launch capability | the right to start and stop one slot |

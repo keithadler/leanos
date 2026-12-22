@@ -12,7 +12,8 @@ open LeanOS
 #print axioms edge_iff
 #print axioms mallory_confined
 #print axioms carol_confined
-#print axioms alice_confined
+#print axioms files_confined
+#print axioms nobody_starts_slot0
 #print axioms server_frames
 #print axioms write_reads_only_readable
 #print axioms schedule_picks_ready

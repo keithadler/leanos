@@ -17,8 +17,8 @@ echo "$axioms" | grep -v "depends on axioms: \[\(propext\|Classical.choice\|Quot
 echo "ok: $(echo "$axioms" | wc -l | tr -d ' ') theorems rest only on Lean's standard axioms"
 
 rm -f "$T/screen.ppm" "$T/screen.png" "$T/logo.ppm" "$T/logo.png" "$T/console.ppm" "$T/console.png"
-# Boot, wait for the desktop to settle, type "Hi!" into the Notes window, wait for Notes to
-# save it, drag the window by its title bar, then capture the screen (test/run.py, DEMO_STEPS).
+# Boot, wait for the desktop to settle, start Terminal from the dock, type "Hi!" into
+# it, drag its window by its title bar, then capture the screen (test/run.py, DEMO_STEPS).
 out=$(python3 test/run.py 40 --demo)
 status=$?
 echo "$out" > "$T/serial.txt"            # where the window opened, for the pixel checks
@@ -40,15 +40,12 @@ check_order() {
   [ "$got" = "$expected" ] || { echo "expected for $who:"; echo "$expected"; echo "got:"; echo "$got"; fail "$who"; }
 }
 
-check_order alice \
-  "alice: wrote secret 0x5ec12e7 to my data page" \
-  "alice: no saved note yet" \
-  "alice: opened a 480x320 window, read-only, 150 pages -> ok" \
-  "alice: saved note 1 (3 bytes)"
+check_order terminal \
+  "terminal: opened a window -> ok"
 
 check_order fs \
   "fs: ready, 33 files on the SD card" \
-  "fs: checked: 33 files in 3 folders, 6312 KiB free of 6968, journal 128 KiB"
+  "fs: checked: 33 files in 3 folders, 6204 KiB free of 6968, journal 128 KiB"
 
 check_order mallory \
   "mallory: I am task 2" \
@@ -85,28 +82,29 @@ expected_head=$(printf '%s\n' "display: boot checks shown: 6 verified, 0 refused
 [ "$(echo "$display" | head -3)" = "$expected_head" ] || fail "display did not show the boot checks, logo and desktop"
 for line in \
   "display: start Apps -> ok" \
-  "display: alice opened a 480x320 window at 8,38 from a read-only capability to 150 pages" \
+  "display: start Terminal -> ok" \
+  "display: Terminal opened a 460x272 window at 8,38 from a read-only capability to 123 pages" \
   "display: mallory sent a copy nobody asked for; refused"; do
   [ "$(echo "$display" | grep -cxF "$line")" = 1 ] || fail "display line missing or repeated: $line"
 done
 # mallory's window without pixels, and her request for the clipboard, which does not exist
 [ "$(echo "$display" | grep -cxF "display: mallory sent a request it cannot make; ignored")" = 2 ] \
   || fail "the display did not refuse mallory's two requests it does not have"
-# the drag (DEMO_STEPS in test/run.py) moves Notes 180 px right and 132 down, from the top
+# the drag (DEMO_STEPS in test/run.py) moves Terminal 180 px right and 132 down, from the top
 # left of the desktop, where the first window goes
-expected_tail=$(printf '%s\n' "display: key 'H' to alice" "display: key 'i' to alice" "display: key '!' to alice" \
-  "display: moved alice's window to (188, 170)")
+expected_tail=$(printf '%s\n' "display: key 'H' to Terminal" "display: key 'i' to Terminal" "display: key '!' to Terminal" \
+  "display: moved Terminal's window to (188, 170)")
 [ "$(echo "$display" | tail -4)" = "$expected_tail" ] || fail "keys or drag not handled"
-[ "$(echo "$display" | wc -l | tr -d ' ')" = 12 ] || fail "display printed unexpected lines"
+[ "$(echo "$display" | wc -l | tr -d ' ')" = 13 ] || fail "display printed unexpected lines"
 # Startup items: the display starts Apps, which finds no startup.txt on this card and leaves.
 echo "$out" | grep -q "^apps: opened a window" && fail "Apps opened a window with no startup.txt"
-for who in alice display mallory carol input fs; do
+for who in terminal display mallory carol input fs; do
   echo "$out" | grep -q "^leanos: $who verified, sha256 " || fail "$who was not verified at boot"
 done
 
 echo "$out" | grep -q "^leanos: framebuffer 1024x600 at 0x3c100000$" || fail "no framebuffer"
 echo "$out" | grep -qx "leanos: SD card ready, data partition of 7 MiB" || fail "no SD card data partition"
-echo "$out" | grep -q "^leanos: idle, 5 tasks waiting" || fail "did not settle with five tasks waiting"
+echo "$out" | grep -q "^leanos: idle, 4 tasks waiting" || fail "did not settle with four tasks waiting"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 echo "$out" | grep -qE "SHOULD NOT|CHANGED" && fail "a protection failed"
 echo "ok: boot transcript matches"
@@ -149,7 +147,7 @@ expected_boot=$(printf '%s\n' "leanos © 2026 Keith Adler" \
   "leanos: Lean kernel initialized, 18 tasks" \
   "leanos: [8/13] memory: clearing the task frames; SHA-256 self-test" \
   "leanos: [9/13] programs: loading each, checking it against the manifest" \
-  "leanos: alice verified, sha256 ..." "leanos: display verified, sha256 ..." "leanos: mallory verified, sha256 ..." \
+  "leanos: display verified, sha256 ..." "leanos: mallory verified, sha256 ..." \
   "leanos: carol verified, sha256 ..." "leanos: input verified, sha256 ..." "leanos: fs verified, sha256 ..." \
   "leanos: usb verified, sha256 ..." \
   "leanos: [10/13] page tables: every task's address space" \
@@ -204,25 +202,22 @@ at = load(os.path.join(sys.argv[1], "screen.ppm"))
 sys.path.insert(0, "test")
 from run import window_pos, OPENED
 log = open(os.path.join(sys.argv[1], "serial.txt")).read().splitlines()
-ox, oy = next((int(m.group(4)), int(m.group(5))) for m in map(OPENED.match, log) if m and m.group(1) == "alice")
-mx, my = window_pos(log, "alice")          # where the drag left it
+ox, oy = next((int(m.group(4)), int(m.group(5))) for m in map(OPENED.match, log) if m and m.group(1) == "Terminal")
+mx, my = window_pos(log, "Terminal")          # where the drag left it
 # mallory wrote 0xbad over the first two pixels of the menu bar; they match their neighbors
 assert at(0, 0) == at(2, 0) == at(3, 0) and at(1, 0) == at(2, 0), ("menu bar", at(0, 0), at(2, 0))
 assert min(at(mx + 224, my + 6)) > 220, ("title bar after the drag", at(mx + 224, my + 6))
 # where the window was: the background pattern again, a dot at every 32 px brighter than
 # the gradient between the dots
-assert not (mx <= ox + 54 < mx + 480), "the window did not move off where it was"
+assert not (mx <= ox + 54 < mx + 460), "the window did not move off where it was"
 r, g, b = at(ox + 54, oy + 74)
 assert b > r + 40 and b > 90, ("background between the dots", (r, g, b))
 for x, y in ((144, 144), (16, 48), (976, 560)):
     dot, between = at(x, y), at(x + 8, y + 8)
     assert sum(dot) > sum(between) + 40, ("pattern dot", (x, y), dot, between)
-# the note, right of the list (the window's title bar is 30 px), and its first line as its
-# title in the list
-dark = sum(1 for y in range(my + 42, my + 62) for x in range(mx + 160, mx + 200) if max(at(x, y)) < 100)
-assert dark > 20, ("typed text", dark)
-dark = sum(1 for y in range(my + 84, my + 106) for x in range(mx + 14, mx + 54) if max(at(x, y)) < 100)
-assert dark > 20, ("the note's title in the list", dark)
-assert max(at(215, 548)) > 120, ("the Notes icon in the dock", at(215, 548))
-print("ok: the boot console, the boot screen, the desktop, the dock, the typed note and the moved window are on screen; mallory's write never landed")
+# the typed word on Terminal's prompt line, light on dark, after "$ "
+light = sum(1 for y in range(my + 58, my + 78) for x in range(mx + 24, mx + 60) if min(at(x, y)) > 150)
+assert light > 20, ("typed text", light)
+assert max(at(248, 548)) > 120, ("the Files icon in the dock", at(248, 548))
+print("ok: the boot console, the boot screen, the desktop, the dock, the typed word and the moved window are on screen; mallory's write never landed")
 PY

@@ -228,16 +228,16 @@ def XOk (j : Nat) (cs : List Cap) : Access → Prop
 
 /-! ## Facts the proofs use -/
 
-theorem xhciBase_eq : xhciBase = 85721088 := by decide
-theorem xDcbaa_eq : xDcbaa = 85721088 := by decide
-theorem xScratchArr_eq : xScratchArr = 85723136 := by decide
-theorem xErst_eq : xErst = 85725184 := by decide
-theorem xEvents_eq : xEvents = 85729280 := by decide
-theorem xCmd_eq : xCmd = 85733376 := by decide
-theorem xScratch_eq : xScratch = 85737472 := by decide
-theorem xOut_eq : xOut = 85786624 := by decide
-theorem xIn_eq : xIn = 85852160 := by decide
-theorem xRings_eq : xRings = 85917696 := by decide
+theorem xhciBase_eq : xhciBase = 142344192 := by decide
+theorem xDcbaa_eq : xDcbaa = 142344192 := by decide
+theorem xScratchArr_eq : xScratchArr = 142346240 := by decide
+theorem xErst_eq : xErst = 142348288 := by decide
+theorem xEvents_eq : xEvents = 142352384 := by decide
+theorem xCmd_eq : xCmd = 142356480 := by decide
+theorem xScratch_eq : xScratch = 142360576 := by decide
+theorem xOut_eq : xOut = 142409728 := by decide
+theorem xIn_eq : xIn = 142475264 := by decide
+theorem xRings_eq : xRings = 142540800 := by decide
 
 /-- Every constant of the layout, as a number. -/
 macro "xlits" : tactic => `(tactic| try simp only [xhciBase_eq, xDcbaa_eq, xScratchArr_eq, xErst_eq,
@@ -319,7 +319,7 @@ theorem cmd_ok {j : Nat} {cs : List Cap} {p st ctl : Nat} (h : xCmdOk (xType ctl
        simp only [XOk, XAllowed]; xlits
        first
         | (exfalso; omega)
-        | exact ⟨(p / 16 * 16 - 85852160) / 4096, by omega, by omega⟩
+        | exact ⟨(p / 16 * 16 - 142475264) / 4096, by omega, by omega⟩
         | exact ⟨by omega, by omega, by omega⟩)
 
 /-- A transfer TRB the kernel allows touches only a buffer of the driver's, readable and
@@ -1014,8 +1014,8 @@ address and configure a device, an endpoint context, the command ring, the event
 doorbell. And that a buffer in the xHCI memory itself, Run/Stop, DCBAAP and a stream are
 refused. -/
 
-/-- A buffer in the USB driver's spare run, 4 KiB in (frame 256 × 17 + 29). -/
-def exampleBuf : Nat := frameBase + (256 * 17 + 29) * pageSize
+/-- A buffer in the USB driver's spare run, 4 KiB in (frame 1024 × 17 + 29). -/
+def exampleBuf : Nat := frameBase + (1024 * 17 + 29) * pageSize
 
 example : xTrbOk usbTask (initCaps usbTask) 300 exampleBuf 8 (tNormal * 1024 + 1) = true := rfl
 example : xTrbOk usbTask (initCaps usbTask) 300 0x0100000680 8 (tSetup * 1024 + 64 + 1) = true := rfl

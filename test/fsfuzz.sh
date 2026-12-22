@@ -3,7 +3,7 @@
 # names fsfuzz to fsfuzz5, run from Terminal into the open slots, where a program reaches only
 # its own folder, apps/NAME, and what Terminal names for it.
 #
-#   Boot 1. Notes saves a note; Terminal writes a secret (zzsecret.txt, the bytes fsfuzz
+#   Boot 1. Terminal writes a note, notes/1.txt, a secret (zzsecret.txt, the bytes fsfuzz
 #   looks for in every answer) and a file of 20 KiB, and gives each fsfuzz its seed.
 #   fsfuzz4, given apps too, fills apps to 64 entries. fsfuzz makes its fixed requests (every
 #   operation, bad paths, other folders, every limit, bad buffers, a folder 40 deep, a folder
@@ -14,7 +14,7 @@
 #   and fsfuzz3 make theirs beside it, and Terminal writes and reads files at the same time.
 #   Boot 2. The card must check clean (no repairs). Terminal writes the secret again (a new
 #   file takes a free inode), then fsfuzz reads back every file it left, one 40 folders deep;
-#   Notes' note and Terminal's files must be as they were.
+#   the note and Terminal's files must be as they were.
 #
 # Every answer each fsfuzz got must be the one the protocol allows, a refusal must say
 # nothing more, no answer may hold the secret, and the file server must answer every request
@@ -41,8 +41,8 @@ keys = lambda s: [s.encode()]           # a whole command at once
 def cmd(line, done):
     return [*keys(line + "\r"), wait_for(done)]
 SECRET = "fsfuzz-must-never-read-this"
-steps = [*[b"k"] * 3, wait_for("alice: saved note 1 (3 bytes)"),
-         *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+         *cmd("mkdir notes", "terminal: mkdir notes "), *cmd("write notes/1.txt kkk", "terminal: write notes/1.txt"),
          *cmd("mkdir apps", "terminal: mkdir apps "),
          *cmd(f"write zzsecret.txt {SECRET}", "terminal: write zzsecret.txt"),
          *cmd("fill keep 20 k", "terminal: fill keep")]
@@ -78,7 +78,7 @@ PY
 )
 status=$?
 echo "$out" > "$T/serial.txt"                # the whole transcript, for a failure
-echo "$out" | grep -E "^(fsfuzz: |---- boot|fs: (ready|checked|repaired|finished|dropped)|terminal: (run|verify|cat) |leanos: (slot 1. stopped|PANIC)|alice: .*loaded)" \
+echo "$out" | grep -E "^(fsfuzz: |---- boot|fs: (ready|checked|repaired|finished|dropped)|terminal: (run|verify|cat) |leanos: (slot 1. stopped|PANIC))" \
   | grep -v "random requests so far" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
@@ -119,8 +119,7 @@ echo "$boot2" | grep -q "^fs: checked: " || fail "the card was not checked"
 echo "$boot2" | grep -q "^fs: repaired" && fail "the card needed repairs: $(echo "$boot2" | grep '^fs: repaired')"
 echo "$boot2" | grep -q "^fsfuzz: fsfuzz in slot 10: checked after a restart: [0-9]* requests, 0 wrong" \
   || fail "fsfuzz did not find its files as it left them"
-echo "$boot2" | grep -q "^alice: 1 note; loaded notes/1.txt, 3 bytes" || fail "Notes' note was not loaded"
-echo "$boot2" | grep -q "^terminal: verify notes/1.txt -> 3 bytes of 'k'" || fail "Notes' note changed"
+echo "$boot2" | grep -q "^terminal: verify notes/1.txt -> 3 bytes of 'k'" || fail "the note changed"
 echo "$boot2" | grep -q "^terminal: verify keep -> 20480 bytes of 'k'" || fail "Terminal's keep changed"
 echo "$boot2" | grep -q "^terminal: cat zzsecret.txt -> 27 bytes" || fail "the secret changed"
 total=$(echo "$out" | sed -n 's/^fsfuzz: .*: all done: \([0-9]*\) requests.*/\1/p' | awk '{ n += $1 } END { print n }')

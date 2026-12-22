@@ -698,7 +698,13 @@ static int ext_in(const char *ext, const char *const *list, int n) {
     return 0;
 }
 
-/* The program that opens entry i, a file, by its extension: pictures in view, text in edit.
+/* The program for text: edit if the card has it, else kilo. */
+COLD static const char *text_program(struct files *st) {
+    return fs_stat(&st->fs, "edit", 0) == FS_FILE ? "edit" : "kilo";
+}
+
+/* The program that opens entry i, a file, by its extension: pictures in view, text in edit
+   or kilo.
    A file with no extension is a program from the card if it is an ELF file (Apps starts it,
    and *itself is set), else text. 0: no program opens that kind of file. */
 COLD static const char *program_for(struct files *st, int i, int *itself) {
@@ -709,12 +715,12 @@ COLD static const char *program_for(struct files *st, int i, int *itself) {
     *itself = 0;
     if (name[at]) {
         const char *ext = name + at + 1;
-        return ext_in(ext, pictures, 3) ? "view" : ext_in(ext, text, 8) ? "edit" : 0;
+        return ext_in(ext, pictures, 3) ? "view" : ext_in(ext, text, 8) ? text_program(st) : 0;
     }
     const char *d = fs_data(&st->fs);
     long n = fs_read(&st->fs, path_of(st, i));
     *itself = n >= 4 && d[0] == 0x7f && d[1] == 'E' && d[2] == 'L' && d[3] == 'F';
-    return *itself ? name : "edit";
+    return *itself ? name : text_program(st);
 }
 
 /* Return, or a double-click, on a file: ask the display to have it opened in the program for

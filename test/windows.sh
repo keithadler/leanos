@@ -8,8 +8,8 @@
 # closed second window stayed in the table until the program stopped.)
 #
 # mwin (user/progs/mwin.c), run from Terminal, opens three windows, red, green and blue
-# (numbers 0, 1, 2, each 200 x 120), and says every event with its window's number. Notes is
-# closed first. The display puts the three where they cover least, clear of Terminal and of
+# (numbers 0, 1, 2, each 200 x 120), and says every event with its window's number. The
+# display puts the three where they cover least, clear of Terminal and of
 # each other; the test drags them by their title bars (which no program hears) to (136, 112),
 # (176, 148) and (216, 184), each over the one before and all where Terminal can cover them.
 #
@@ -54,8 +54,7 @@ def after(prefix):
     seen[prefix] += 1                     # the same line again waits for its next one
     return wait_for(prefix, seen[prefix])
 EV = "mwin: window "
-steps = [*wclick("alice", *CLOSE), wait_for("alice: window closed"),
-         *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          b"run mwin\r", wait_for("mwin: opened windows"),
          *[step for win, to in enumerate(PLACES) for step in drag(win, to)],
          # 1. a click and a key in each
@@ -162,9 +161,9 @@ assert two["red"] > 2000 and two["blue"] > 2000, ("two", "red and blue must be s
 assert two["green"] < 50 and two["yellow"] < 50, ("two", "the closed windows are still drawn", two)
 end = {c: count("screen", COLORS[c]) for c in COLORS}
 assert max(end.values()) < 50, ("the end", "a closed window is still drawn", end)
-# the dock's extras start at x 849, one 40 px square each, 48 apart
-first = count("three", MINI, 849, 520, 889, 590)
-more = count("three", MINI, 893, 520, 1024, 590)
+# the dock's extras start at x 816, one 40 px square each, 48 apart
+first = count("three", MINI, 816, 520, 856, 590)
+more = count("three", MINI, 860, 520, 1024, 590)
 assert first > 500 and more < 20, ("the dock shows one icon for mwin", first, more)
 print(f"ok: the screen: each window's color where only it can be seen, with three up and after Terminal covered them "
       f"and run raised them; after the green one closed, red {two['red']} and blue {two['blue']} pixels, no green, no yellow; "

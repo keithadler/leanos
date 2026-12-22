@@ -79,5 +79,5 @@ order=$(echo "$out" | grep -E "^(fs: took back|terminal: (run|kill) )" | awk '
 echo "$out" | grep -qx "terminal: run fsg1 -> slot 15" || fail "fsg1 did not start in fsgx's slot"
 [ "$(echo "$out" | grep -c "^fs: took back")" = 13 ] || fail "not 13 takings back: $(echo "$out" | grep '^fs: took back' | tr '\n' ';')"
 # the five tasks test/kill.sh counts, and a program in each of the six open slots
-echo "$out" | grep -qx "terminal: ps -> 11 running" || fail "not a program in every open slot: $(echo "$out" | grep '^terminal: ps ->')"
+echo "$out" | grep -qx "terminal: ps -> 10 running" || fail "not a program in every open slot: $(echo "$out" | grep '^terminal: ps ->')"
 echo "ok: 20 files for one program refused; 19 programs given their folder and 7 files each, over kills, a program that ended by itself and a full table"

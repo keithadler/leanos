@@ -8,15 +8,15 @@
 #   1. Baseline: nap in all six open slots, the kernel heap after the sixth start.
 #   2. Every limit at once: hog in all six slots. Each derives capabilities until the kernel
 #      says full (64), maps all 8192 pages of its window, writes and reads back a 16 KiB file,
-#      grants the display its spare run 100 times, and waits on its window: with Notes and
-#      Terminal 8 windows wait, one more than the display holds (test/freeze.sh). The
+#      grants the display its spare run 100 times, and waits on its window: with
+#      Terminal 7 windows wait, as many as the display holds (test/freeze.sh: more). The
 #      system must still work (Terminal writes and reads a file); then each is killed with
 #      its call outstanding.
 #   3. Thirty restarts of slot 10, while slots 11 to 15 keep five stopped hogs' 8192
 #      mappings (every start rebuilds all 18 tasks' tables and walks those lists): hog killed
 #      waiting on the display, busy killed mid-round, hogf stopped by its own fault, nap
 #      killed asleep, hogx exiting. The heap after each start must be the same number.
-#   4. Windows until the display refuses one (Notes and Terminal have two of its twelve).
+#   4. Windows until the display refuses one (Terminal has one of its twelve).
 #   5. Four cores busy: busy in four slots at once (capabilities and mappings made and
 #      dropped, each map a new level-3 table; display calls with grants; files), and Terminal
 #      writing a file beside them. (Four, one for each core; test/fair.sh runs six at the
@@ -109,8 +109,8 @@ hogs=$(echo "$out" | grep -E "^chaos: hog[xf]? in slot")
 echo "$out" | grep -q "^chaos: busy .*SURPRISED" && fail "busy saw a file come back wrong, or a derive refused"
 echo "$out" | grep -q "^chaos: pest in slot 10: 100 grants sent to the file server, 100 taken; 100 to the display, 100 taken; its file still reads back$" \
   || fail "a server kept grants sent to it by plain send: $(echo "$out" | grep "^chaos: pest")"
-echo "$out" | grep -q "^chaos: wins in slot 10: 10 windows, then the display refused one$" \
-  || fail "the display did not take exactly its 10 free windows"
+echo "$out" | grep -q "^chaos: wins in slot 10: 11 windows, then the display refused one$" \
+  || fail "the display did not take exactly its 11 free windows"
 [ "$(echo "$out" | grep -c "^leanos: slot 10 stopped: data access not allowed at 0x80000000$")" = 6 ] \
   || fail "hogf was not stopped by its fault six times"
 [ "$(echo "$out" | grep -c "^terminal: kill 1[0-5] -> stopped$")" -ge 37 ] || fail "a program was not killed"

@@ -9,7 +9,7 @@
 #define FRAME_BASE 0x04000000UL
 #define PAGE_SIZE 4096UL
 #define MAX_TASKS 20
-#define FRAMES_PER_TASK 256
+#define FRAMES_PER_TASK 1024
 #define SPARE_FIRST 28     /* the spare run starts 28 frames into a task's frames */
 #define SPARE_PAGES 228
 #define NFRAMES (FRAMES_PER_TASK * MAX_TASKS)
@@ -19,6 +19,9 @@
 #define USER_BASE 0x80000000UL
 #define USER_PAGES 8192
 #define CODE_PAGES 16
+/* An open slot's second code run (`moreCode`): the image past the first run goes there. */
+#define MORE_CODE_FIRST 256
+#define MORE_CODE_PAGES 112
 
 #define PERIPHERAL_BASE 0xFE000000UL
 /* The PCIe bridge's outbound window, as the ARM sees it (arch/pcie.c): the VL805's registers
@@ -29,13 +32,19 @@
 #define GICC 0xFF842000UL                    /* GIC-400 CPU interface */
 #define TIMER_IRQ 30 /* EL1 physical timer, a private peripheral interrupt */
 
-/* The registers a trap saves: x0-x30, the user stack pointer, return address, and state.
+/* The registers a trap saves: x0-x30, the user stack pointer, return address, state, the
+   thread pointer (TPIDR_EL0), and the SIMD registers q0-q31 with their status and control.
    The layout matches arch/boot.S. */
 struct frame {
     uint64_t x[31];
     uint64_t sp, elr, spsr;
-    uint64_t pad[2];
+    uint64_t tpidr;
+    uint32_t fpsr, fpcr;
+    uint64_t q[64];         /* at 288, which the 16-byte loads and stores need aligned */
 };
+_Static_assert(sizeof(struct frame) == 800, "FRAME_SIZE in arch/boot.S");
+_Static_assert(offsetof(struct frame, tpidr) == 272 && offsetof(struct frame, q) == 288 &&
+               offsetof(struct frame, fpsr) == 280, "the offsets in arch/boot.S");
 
 void kputc(char c);
 void kputs(const char *s);

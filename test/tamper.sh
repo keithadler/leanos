@@ -26,7 +26,7 @@ echo "$out" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the tampered image did not reach idle (status $status)"
 
 echo "$out" | grep -qx "leanos: carol refused: what was loaded does not match the boot manifest" || fail "carol was not refused"
-for who in alice display mallory input fs; do
+for who in display mallory input fs usb; do
   echo "$out" | grep -q "^leanos: $who verified, sha256 " || fail "$who was not verified"
 done
 echo "$out" | grep -q "^carol: " && fail "carol ran"
@@ -44,8 +44,8 @@ def count(k, pred):
     return sum(1 for y in range(y0, y0 + 14) for x in range(382, 396) if pred(*at(x, y)))
 red = lambda r, g, b: r > 180 and g < 120 and b < 120
 green = lambda r, g, b: g > 150 and r < 120
-assert count(3, red) > 30 and count(3, green) == 0, ("carol's mark", count(3, red), count(3, green))
-for k in (0, 1, 2, 4, 5):
+assert count(5, red) > 30 and count(5, green) == 0, ("carol's mark", count(5, red), count(5, green))
+for k in range(5):
     assert count(k, green) > 30 and count(k, red) == 0, ("mark", k, count(k, green), count(k, red))
 print("ok: the boot screen shows carol refused and the others verified")
 PY

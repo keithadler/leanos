@@ -11,7 +11,7 @@ with a length past `ethBufBytes`.
 
 `Access` lists the memory each request lets the controller (or, for the cache maintenance,
 the machine layer) touch. The theorems: it is always one of the packet buffers, which are the
-USB driver's own frames, apart from each other and from the xHCI memory; the driver writes no
+USB driver's own frames, in its spare run, apart from each other and from the xHCI memory; the driver writes no
 register that holds an address or places a ring; and only the USB driver asks for any of it.
 -/
 import LeanOS.Xhci
@@ -55,20 +55,29 @@ theorem ethBuf_apart {j k : Nat} (hj : j < ethBufs) (hk : k < ethBufs) (h : j �
   unfold ethBuf ethBufs ethBufBytes ethRx ethTx at *
   omega
 
-/-- Memory the Ethernet controller may touch: the USB driver's own frames, outside the xHCI
-memory. -/
+/-- A frame of the USB driver's spare run, which its first capabilities give it (`frameCaps`). -/
+def UsbSpare (f : Nat) : Prop :=
+  framesPerTask * usbTask + 28 ≤ f ∧ f < framesPerTask * usbTask + 28 + sparePages usbTask
+
+/-- Memory the Ethernet controller may touch: the USB driver's own frames, in its spare run,
+outside the xHCI memory. -/
 def EthAllowed (a : EthAccess) : Prop :=
   ∀ x, a.start ≤ x → x < a.start + a.bytes →
-    frameBase ≤ x ∧ owner ((x - frameBase) / pageSize) = usbTask ∧ ¬ XhciFrame ((x - frameBase) / pageSize)
+    frameBase ≤ x ∧ owner ((x - frameBase) / pageSize) = usbTask ∧
+      UsbSpare ((x - frameBase) / pageSize) ∧ ¬ XhciFrame ((x - frameBase) / pageSize)
 
 theorem ethBuf_allowed (k n : Nat) (hn : n ≤ ethBufBytes) : EthAllowed ⟨ethBuf k, n⟩ := by
   intro x h1 h2
   have h := ethBuf_in k
   dsimp only at h1 h2
   simp only [ethBase, ethBufs, ethBufBytes, ethRx, ethTx, ethPage, frameBase, framesPerTask, usbTask, pageSize] at h hn
-  refine ⟨by simp only [frameBase]; omega, ?_, ?_⟩
+  refine ⟨by simp only [frameBase]; omega, ?_, ?_, ?_⟩
   · unfold owner
     rw [ite_eq_left (by simp only [pageSize, frameBase, framesPerTask, poolFrames, maxTasks]; omega)]
+    simp only [pageSize, frameBase, framesPerTask, usbTask]; omega
+  · have hs : sparePages usbTask = 164 := by decide
+    unfold UsbSpare
+    rw [hs]
     simp only [pageSize, frameBase, framesPerTask, usbTask]; omega
   · unfold XhciFrame
     simp only [xhciFirst, xhciPages, pageSize, frameBase, framesPerTask, usbTask]; omega

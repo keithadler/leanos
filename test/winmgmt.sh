@@ -6,10 +6,10 @@
 #
 # On a card with mwin (three windows, test/windows.sh) and clock (a pinned program):
 #
-#   1. Notes, Terminal and Files open, Files in front. Ctrl+O three times: the focus goes to
-#      Terminal, Notes, Files (a key typed after each reaches that one), back where it began.
+#   1. Security, Terminal and Files open, Files in front. Ctrl+O three times: the focus goes to
+#      Terminal, Security, Files (a key typed after each reaches that one), back where it began.
 #   2. Terminal, in front, minimized with its yellow button: it is gone from the screen, the
-#      next window in front (Notes) has the keys, and Terminal's dock icon has an amber dot.
+#      next window in front (Security) has the keys, and Terminal's dock icon has an amber dot.
 #      Its dock icon brings it back, where it was, in front, with the keys; the dot is white.
 #   3. Files zoomed with its green button: in the middle of the room between the menu bar and
 #      the dock, in front; the green button again puts it back where it was.
@@ -72,29 +72,29 @@ def window_menu(item):
         return (x + 20, 54 + 28 * item) if x else None
     return [screen_click(at_label), after("display: the Window menu, for "), screen_click(at_item)]
 
-steps = [wait_for("alice: opened"),
+steps = [*click(*DOCK["Security"]), wait_for("security: opened"),
          *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          *click(*DOCK["Files"]), wait_for("files: opened"), pause(0.5), snap("three"),
          # 1. Ctrl+O through the three
          NEXT, after("display: focus to Terminal"), *key_to("Terminal"),
-         NEXT, after("display: focus to alice"), *key_to("alice"),
+         NEXT, after("display: focus to Security"), *key_to("Security"),
          NEXT, after("display: focus to Files"), *key_to("Files"),
          # 2. Terminal in front, minimized; keys to the next; the dock brings it back
          NEXT, after("display: focus to Terminal"),
-         *wclick("Terminal", *YELLOW), after("display: Terminal minimized"), after("display: focus to alice"),
-         *key_to("alice"), pause(0.5), snap("minimized"),
+         *wclick("Terminal", *YELLOW), after("display: Terminal minimized"), after("display: focus to Security"),
+         *key_to("Security"), pause(0.5), snap("minimized"),
          *click(*DOCK["Terminal"]), after("display: Terminal restored"), *key_to("Terminal"),
          pause(0.5), snap("restored"),
          # 3. Files zoomed, and back
          *click(*DOCK["Files"]), *wclick("Files", *GREEN), after("display: Files zoomed"),
          after("display: moved Files's window"), *key_to("Files"), pause(0.5), snap("zoomed"),
          *wclick("Files", *GREEN), after("display: Files zoomed back"), after("display: moved Files's window"),
-         # 4. the Window menu: Files in front, then Terminal (Next window), minimized; Notes zoomed and back
+         # 4. the Window menu: Files in front, then Terminal (Next window), minimized; Security zoomed and back
          *window_menu(2), after("display: focus to Terminal"),
-         *window_menu(0), after("display: Terminal minimized"), after("display: focus to alice"),
-         *window_menu(1), after("display: alice zoomed"), after("display: moved alice's window"),
+         *window_menu(0), after("display: Terminal minimized"), after("display: focus to Security"),
+         *window_menu(1), after("display: Security zoomed"), after("display: moved Security's window"),
          pause(0.3), snap("menuzoom"),
-         *window_menu(1), after("display: alice zoomed back"), after("display: moved alice's window"),
+         *window_menu(1), after("display: Security zoomed back"), after("display: moved Security's window"),
          # 5. mwin: one of three windows minimized, then brought back by run
          *click(*DOCK["Terminal"]), after("display: Terminal restored"),
          b"run mwin\r", after("mwin: opened windows"), pause(0.5), snap("mwin3"),
@@ -128,37 +128,37 @@ failed=0
 has() { echo "$out" | grep -qxF "$1" || { echo "FAIL: missing: $1"; failed=1; }; }
 # In order: what the display did, and who got each key typed to see where the focus was.
 # Files is 460 x 340 (460 x 370 with its title bar), zoomed to x (1024 - 460) / 2 and, in the
-# room from the menu bar (31 px) to the dock (y 514), y 31 + (483 - 370) / 2; Notes is 480 x
-# 350, zoomed to ((1024 - 480) / 2, 31 + (483 - 350) / 2).
-got=$(echo "$out" | grep -E "^display: (.* (minimized|restored|zoomed|zoomed back)(, its window [0-9]+)?$|focus to |key 'q' to |moved Files|moved alice|the Window menu)")
+# room from the menu bar (31 px) to the dock (y 514), y 31 + (483 - 370) / 2; Security is 420 x
+# 422, zoomed to ((1024 - 420) / 2, 31 + (483 - 422) / 2).
+got=$(echo "$out" | grep -E "^display: (.* (minimized|restored|zoomed|zoomed back)(, its window [0-9]+)?$|focus to |key 'q' to |moved Files|moved Security|the Window menu)")
 want="display: focus to Terminal
 display: key 'q' to Terminal
-display: focus to alice
-display: key 'q' to alice
+display: focus to Security
+display: key 'q' to Security
 display: focus to Files
 display: key 'q' to Files
 display: focus to Terminal
 display: Terminal minimized
-display: focus to alice
-display: key 'q' to alice
+display: focus to Security
+display: key 'q' to Security
 display: Terminal restored
 display: key 'q' to Terminal
 display: Files zoomed
 display: moved Files's window to (282, 87)
 display: key 'q' to Files
 display: Files zoomed back
-display: moved Files's window to (456, 136)
+display: moved Files's window to (436, 136)
 display: the Window menu, for Files
 display: focus to Terminal
 display: the Window menu, for Terminal
 display: Terminal minimized
-display: focus to alice
-display: the Window menu, for alice
-display: alice zoomed
-display: moved alice's window to (272, 97)
-display: the Window menu, for alice
-display: alice zoomed back
-display: moved alice's window to (8, 38)
+display: focus to Security
+display: the Window menu, for Security
+display: Security zoomed
+display: moved Security's window to (302, 61)
+display: the Window menu, for Security
+display: Security zoomed back
+display: moved Security's window to (8, 38)
 display: Terminal restored
 display: mwin minimized, its window 1
 display: mwin restored, its window 1
@@ -167,8 +167,8 @@ display: focus to mwin, its window 1
 display: clock restored
 display: mwin minimized"
 [ "$got" = "$want" ] || { echo "FAIL: what the display did, in order:"; echo "$got" | sed 's/^/  got  | /'; failed=1; }
-has "display: Files opened a 460x340 window at 456,136 from a read-only capability to 153 pages"
-has "display: alice opened a 480x320 window at 8,38 from a read-only capability to 150 pages"
+has "display: Files opened a 460x340 window at 436,136 from a read-only capability to 153 pages"
+has "display: Security opened a 420x392 window at 8,38 from a read-only capability to 161 pages"
 # mwin's other windows heard their keys while window 1 was minimized; 1 its own once back
 has "mwin: window 2: key 'k'"
 has "mwin: window 1: key 'j'"
@@ -200,7 +200,7 @@ def near(c):
 # button's color) while a window of it is minimized. Terminal's and Clock's icons, and mwin's
 # (the first after the built-in and pinned ones).
 WHITE, AMBER = (230, 232, 240), (254, 188, 46)
-TERMINAL, CLOCK, EXTRA = 347, 611, 869
+TERMINAL, CLOCK, EXTRA = 314, 644, 836
 def dot(name, x):
     return load(name)(x - 1, 584)
 for icon, shots in ((TERMINAL, ("three", "minimized", "restored")), (EXTRA, ("mwin3", "mwin2", "mwinback")),
@@ -212,13 +212,13 @@ for icon, shots in ((TERMINAL, ("three", "minimized", "restored")), (EXTRA, ("mw
 dark = lambda p: max(p) < 40
 term = {s: count(s, dark, 556, 68, 1016, 136) for s in ("three", "minimized", "restored")}
 assert term["three"] > 25000 and term["restored"] > 25000 and term["minimized"] < 100, ("Terminal's pixels", term)
-# Files zoomed to (282, 87) from (456, 136): its window where it went (light), none where it was
+# Files zoomed to (282, 87) from (436, 136): its window where it went (light), none where it was
 z, t = load("zoomed"), load("three")
-assert min(z(300, 420)) > 200 and max(t(300, 420)) < 160, ("Files at its zoomed place", z(300, 420), t(300, 420))
-assert max(z(850, 485)) < 160 and min(t(850, 485)) > 200, ("Files gone from where it was", z(850, 485), t(850, 485))
-# Notes zoomed from the Window menu to (272, 97): light where it went
+assert min(z(432, 440)) > 200 and max(t(432, 440)) < 160, ("Files at its zoomed place", z(432, 440), t(432, 440))
+assert max(z(850, 470)) < 160 and min(t(850, 470)) > 200, ("Files gone from where it was", z(850, 470), t(850, 470))
+# Security zoomed from the Window menu to (302, 61): light where it went
 m = load("menuzoom")
-assert min(m(400, 420)) > 200 and max(t(400, 420)) < 160, ("Notes at its zoomed place", m(400, 420), t(400, 420))
+assert min(m(432, 380)) > 200 and max(t(432, 380)) < 160, ("Security at its zoomed place", m(432, 380), t(432, 380))
 # mwin: red, green, blue; green (window 1) gone while minimized, the others shown; green back
 RED, GREEN, BLUE = (0xd0, 0x40, 0x40), (0x40, 0xb0, 0x40), (0x40, 0x60, 0xd0)
 cols = {s: {n: count(s, near(c), 0, 31, 1024, 514) for n, c in (("red", RED), ("green", GREEN), ("blue", BLUE))}
@@ -238,7 +238,7 @@ gone = sum(1 for p in box if a(*p) != b(*p))
 ticked = sum(1 for p in box if a(*p) != d(*p))
 assert still == 0 and gone > 20000 and ticked > 50, ("the clock minimized", still, gone, ticked)
 print(f"ok: the screen: Terminal's dark pixels {term['three']}, minimized {term['minimized']}, back {term['restored']}; "
-      f"Files and Notes zoomed to the middle; mwin minimized one window {cols['mwin2']}; the clock not drawn while "
+      f"Files and Security zoomed to the middle; mwin minimized one window {cols['mwin2']}; the clock not drawn while "
       f"minimized and ticking ({still} pixels changed in 1.5 s, {ticked} changed by the time it was back); "
       f"the dock's dots amber while minimized")
 PYS

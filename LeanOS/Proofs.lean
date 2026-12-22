@@ -15,7 +15,7 @@ endpoint B may receive from). `frame_flow`: a task can only ever hold a frame if
 such edges leads to it from the task that owned the frame at boot, and never with more
 rights than that owner had.
 
-For the demo manifest this gives: alice can share her memory with the server and nobody
+For the demo manifest this gives: an app can share its memory with the server and nobody
 else; the server can pass nothing on; mallory and carol can never hold, map or reach
 anyone's memory but their own (`mallory_confined`, `carol_confined`).
 
@@ -942,7 +942,7 @@ theorem initCaps_frame {j f : Nat} {c : Cap} (hj : j < numTasks) (hc : c ∈ ini
 
 /-- A run inside one slot's frames, or wholly outside the pool, never spans two slots. -/
 theorem runOK_of {c : Cap} {b n : Nat} (ho : c.obj = .frames b n)
-    (h : (b + n ≤ poolFrames ∧ b / 256 = (b + n - 1) / 256) ∨ poolFrames ≤ b) : RunOK c := by
+    (h : (b + n ≤ poolFrames ∧ b / 1024 = (b + n - 1) / 1024) ∨ poolFrames ≤ b) : RunOK c := by
   intro f f' ⟨b1, n1, h1, hb1, hn1⟩ ⟨b2, n2, h2, hb2, hn2⟩ hp
   rw [ho] at h1 h2; cases h1; cases h2
   simp only [poolFrames, framesPerTask, maxTasks] at h hp ⊢
@@ -954,7 +954,7 @@ theorem initCaps_run {j : Nat} {c : Cap} (hj : j < numTasks) (hc : c ∈ initCap
   have ⟨b, n, ho, _, _⟩ := hf
   apply runOK_of ho _ f f' hf hf'
   have := manifestAll_spec (p := fun _ c => match c.obj with
-    | .frames b n => (Nat.ble (b + n) poolFrames && b / 256 == (b + n - 1) / 256) || Nat.ble poolFrames b
+    | .frames b n => (Nat.ble (b + n) poolFrames && b / 1024 == (b + n - 1) / 1024) || Nat.ble poolFrames b
     | _ => true) (by decide) hj hc
   simpa [ho] using this
 
@@ -980,9 +980,9 @@ theorem mkTask_ok {fb : Bool} {j : Nat} (hj : j < numTasks) : TaskOK fb j (mkTas
   refine ⟨?_, ?_, fun c hc => initCap_ok hj hc, trivial, ?_, fun h => by simp [mkTask, Alive] at h⟩
   · intro m hm
     simp only [mkTask, initMaps] at hm
-    have hcode : runCap (256 * j) 16 Rights.rx ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
-    have hdata : runCap (256 * j + 16) 8 Rights.rw ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
-    have hstack : runCap (256 * j + 24) 4 Rights.rw ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
+    have hcode : runCap (1024 * j) 16 Rights.rx ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
+    have hdata : runCap (1024 * j + 16) 8 Rights.rw ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
+    have hstack : runCap (1024 * j + 24) 4 Rights.rw ∈ initCaps j := frameCaps_initCaps (by simp [frameCaps])
     rcases mem_app.1 hm with hm | hm
     · obtain ⟨k, hk, -, hf, hr⟩ := mem_runMaps hm
       exact ⟨_, hcode, ⟨_, _, rfl, by omega, by omega⟩, hr.symm⟩
@@ -1682,19 +1682,19 @@ theorem reply_wakes_only_caller {s : KState} {t : Task} (_ht : nth? s.tasks s.cu
 
 /-! ## The demo manifest: who can reach whom -/
 
-/-- The apps that may open windows: alice's Notes (0), Terminal (5), Settings (6),
+/-- The apps that may open windows: Terminal (5), Settings (6),
 Security (7), Files (9), the programs in the open slots (10 to 15), and Apps (16). -/
 def App (A : Nat) : Prop :=
-  A = 0 ∨ A = 5 ∨ A = 6 ∨ A = 7 ∨ A = 9 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15 ∨ A = 16
+  A = 5 ∨ A = 6 ∨ A = 7 ∨ A = 9 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15 ∨ A = 16
 
 /-- The tasks that may use the network service (endpoint 2, received by the USB driver):
 Terminal and Apps (which say which program may use it), and the open slots (10 to 15), which the USB driver answers only if Terminal
 allowed the program running there. -/
 def NetClient (A : Nat) : Prop := A = 5 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
 
-/-- The tasks that may use the file server: Notes (0), Terminal (5), Files (9), Apps (16), and
+/-- The tasks that may use the file server: Terminal (5), Files (9), Apps (16), and
 the open slots (10 to 15), which the file server lets reach only what they were given. -/
-def FsClient (A : Nat) : Prop := A = 0 ∨ A = 5 ∨ A = 9 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
+def FsClient (A : Nat) : Prop := A = 5 ∨ A = 9 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
 
 /-- `App`, `NetClient` and `FsClient` can be decided, so checks over the manifest can use
 them. -/
@@ -1735,9 +1735,7 @@ theorem edge_iff {A B : Nat} :
     have hd1 : epCap 1 true false false 0 ∈ initCaps 8 := by decide
     have hd2 : epCap 2 true false false 0 ∈ initCaps 17 := by decide
     rintro (⟨hA, rfl⟩ | ⟨hA, rfl⟩ | ⟨hA, rfl⟩)
-    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 1,
-          by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
+    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 5,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 6,
@@ -1760,9 +1758,7 @@ theorem edge_iff {A B : Nat} :
           by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 16,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
-    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 1,
-          by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
+    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 5,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 9,
@@ -1863,9 +1859,9 @@ theorem carol_confined {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.ta
     {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) : owner f = 3 := by
   exact confined h (by decide) (by decide) (by decide) ht hc hf
 
-/-- alice (task 0) is never given anyone's memory: she only ever holds her own frames. -/
-theorem alice_confined {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks 0 = some t)
-    {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) : owner f = 0 := by
+/-- Files (task 9) is never given anyone's memory: it only ever holds its own frames. -/
+theorem files_confined {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks 9 = some t)
+    {c : Cap} (hc : c ∈ t.caps) {f : Nat} (hf : Covers c f) : owner f = 9 := by
   exact confined h (by decide) (by decide) (by decide) ht hc hf
 
 /-- The display server (task 1) holds only its own frames, the framebuffer, and frames the
@@ -2038,8 +2034,7 @@ theorem launch_fixed {s : KState} (h : Reachable s) {j : Nat} {t : Task}
     ∃ c0 ∈ initCaps j, c0.obj = .launch k :=
   ((reachable_inv h).tasks j t ht).caps c hc |>.launch k hk
 
-/-- **Who starts programs.** Only the display server starts the manifest's apps (Notes,
-Terminal, Settings, Security, Files, Apps), and only Terminal and Apps start the open
+/-- **Who starts programs.** Only the display server starts the manifest's apps (Terminal, Settings, Security, Files, Apps), and only Terminal and Apps start the open
 slots. No task can
 start (or restart) the display server, the input driver, the file server, mallory or
 carol. -/
@@ -2051,6 +2046,16 @@ theorem only_display_launches {s : KState} (h : Reachable s) {j : Nat} {t : Task
     | .launch k => (j == displayTask && (decide (App k) && !openSlot k)) || ((j == 5 || j == 16) && openSlot k)
     | _ => true) (by decide) ((reachable_inv h).lt ht) hc0
   simpa [ho] using this
+
+/-- **Slot 0 stays empty.** The manifest names no program for task 0, and in no reachable state
+does any task hold the capability to start one there. -/
+theorem nobody_starts_slot0 {s : KState} (h : Reachable s) {j : Nat} {t : Task}
+    (ht : nth? s.tasks j = some t) {c : Cap} (hc : c ∈ t.caps) :
+    c.obj ≠ .launch 0 ∧ expectedHash 0 = .nil := by
+  refine ⟨fun hk => ?_, rfl⟩
+  rcases only_display_launches h ht hc hk with ⟨_, h0, _⟩ | ⟨_, h0⟩
+  · simp [App] at h0
+  · simp [openSlot] at h0
 
 /-! ## Interrupts and devices -/
 
@@ -3431,24 +3436,20 @@ theorem usb_writes_safe {s : KState} {num a0 a1 a2 a3 a4 : Nat}
 
 /-! ## The file server knows who is asking -/
 
-/-- The badge task `j` sends to the file server with: Notes sends as 1, everyone else as its
-own number. -/
-def fsBadge (j : Nat) : Nat := if j = 0 then 1 else j
-
 /-- **The file server knows who is asking.** In every reachable state, any capability to the
 file server's endpoint (endpoint 1) that task `j` holds with the send right carries `j`'s own
 badge, and the kernel delivers that badge with every message. So the file server can decide
 what each program may reach by its badge: a program from the card, in open slot `k`,
-arrives as `k` and nothing else, and cannot pass for Terminal, Files, Apps or Notes. -/
+arrives as `k` and nothing else, and cannot pass for Terminal, Files or Apps. -/
 theorem file_server_knows_the_sender {s : KState} (h : Reachable s) {j : Nat} {t : Task}
     (ht : nth? s.tasks j = some t) {c : Cap} (hc : c ∈ t.caps) (he : c.obj = .endpoint 1)
-    (hw : c.rights.w = true) : c.badge = fsBadge j := by
+    (hw : c.rights.w = true) : c.badge = j := by
   obtain ⟨c0, hc0, ho, hle, hb⟩ := endpoints_fixed h ht hc he
   have hw0 : c0.rights.w = true := by
     have := hle.2.1; simp_all
   rw [← hb]
   have := manifestAll_spec (p := fun j c => match c.obj with
-    | .endpoint e => e != 1 || !c.rights.w || c.badge == fsBadge j
+    | .endpoint e => e != 1 || !c.rights.w || c.badge == j
     | _ => true) (by decide) ((reachable_inv h).lt ht) hc0
   simpa [ho, hw0] using this
 

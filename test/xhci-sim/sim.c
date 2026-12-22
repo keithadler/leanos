@@ -14,7 +14,7 @@
  *                    must do) is used as is. The boot content is the kernel's `xhciBoot`.
  *   machine layer    arch/xhci.c, the same file the Pi kernel links: the boot checks, the
  *                    boot content's placement, the reset, and every request
- *   memory           the driver's 256 frames twice: what the controller reads and writes
+ *   memory           the driver's 1024 frames twice: what the controller reads and writes
  *                    (RAM), and what the processor sees (its cache). The driver sees RAM only
  *                    through cache maintenance (`xhci` op 5): a line it wrote and did not have
  *                    cleaned is written back over what the controller put there, as a dirty
@@ -64,9 +64,9 @@
  * The world: memory, time, the oracle
  * ====================================================================================== */
 
-#define FRAMES_PA 0x05100000UL           /* the USB driver's 256 frames (slot 17) */
-#define FRAMES_LEN (256UL * 4096)
-#define XMEM_PA 0x051C0000UL             /* its last 64: the xHCI memory */
+#define FRAMES_PA 0x08400000UL           /* the USB driver's 1024 frames (slot 17) */
+#define FRAMES_LEN (1024UL * 4096)
+#define XMEM_PA 0x087C0000UL             /* its last 64: the xHCI memory */
 #define XMEM_LEN (64UL * 4096)
 #define XOFF (XMEM_PA - FRAMES_PA)
 
@@ -1123,7 +1123,7 @@ enum { OK = 0, NO_CAP = 1, BAD_ARG = 2 };
 #define USB 6
 #define DMA_PAGE 64
 #define PAGE(n) (0x80000000UL + (n) * 4096UL)
-#define DMA_PA (0x04000000UL + (256UL * 17 + 28) * 4096)
+#define DMA_PA (0x04000000UL + (1024UL * 17 + 28) * 4096)
 #define XH_VIEW ((const volatile unsigned *)(cpu + XOFF))
 #define XH_RMB() __asm__ volatile("" ::: "memory")
 
@@ -1528,7 +1528,7 @@ int main(int argc, char **argv) {
     demo[0] = "op 3 x 0x4100000 y 0x40000000008 z 0x100";
     demo[1] = "op 1 x 0 y 0 z 0x10030";
     demo[2] = "op 1 x 0x1 y 0 z 0x10000";
-    demo[3] = "op 3 x 0x51f0000 y 0x180000000000 z 0x5";
+    demo[3] = "op 3 x 0x87f0000 y 0x180000000000 z 0x5";
     scenario(0);
     scenario(1);
     refusals();

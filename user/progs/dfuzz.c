@@ -35,7 +35,7 @@
         taken again, the rest closed. Every window it is given must have the lowest number
         it does not hold, and every event one of its own windows' numbers.
      2. Requests near the display's limits: windows of sizes at and around its bounds from
-        grants of 1 to 200 pages anywhere in the spare run, read-only or read-write, and
+        grants of 1 to 228 pages anywhere in the spare run, read-only or read-write, and
         icons with good and bad markers, sizes, names and page counts from the spare run,
         and from anywhere in the code run with and without the execute right, each checked
         against the rule (on_open, on_icon): what it must refuse, refused. They open windows until
@@ -62,6 +62,7 @@
 #define WIN_H 50
 #define WIN_PAGES 4         /* 80 x 50 x 4 = 16000 bytes, 4 pages */
 #define ICON_OFF 160        /* four scratch pages for a made-up icon grant */
+#define SLOT_PAGES 224      /* the most pages the display takes for a window: its WIN_MAX_PAGES */
 #define BIG_OFF 176         /* a run to grant when a window claims more pages than it has */
 #define SHOWN 8             /* wrong answers described, at most */
 
@@ -242,11 +243,11 @@ static void fixed(struct df *f, const char *when) {
     /* OPEN with no grant at all: the display cannot make a window from nothing. */
     want1(f, "open no grant", OP_OPEN, dcall(f, OP_OPEN, (u64)WIN_W << 16 | WIN_H, 0, 0), 1, -1);
     /* A small window, but a grant of far more pages than a window's slot holds. The display
-       maps the whole granted run at the window's slot, so a grant past WIN_MAX_PAGES (184)
+       maps the whole granted run at the window's slot, so a grant past WIN_MAX_PAGES (224)
        would overrun into the next window's slot and draw this program's pixels there. It
        must refuse a grant with more pages than a window may use. */
     want1(f, "open with an over-large grant", OP_OPEN,
-          grant_call(f, OP_OPEN, (u64)WIN_W << 16 | WIN_H, 0, 0, 200, R), 1, -1);
+          grant_call(f, OP_OPEN, (u64)WIN_W << 16 | WIN_H, 0, 0, SLOT_PAGES + 1, R), 1, -1);
     /* A window as tall as allowed (480): there is less room than that between the menu bar
        and the dock, and the display must still keep it below the menu bar (as a drag does),
        never put its title bar, with a title the program chose, over the menu bar. The screen
@@ -444,19 +445,20 @@ static int reply_ok(struct df *f, u64 op, int have_win, struct res r) {
 
 /* A window or an icon made to sit near the display's limits, with the answer the rule
    (user/display.c: on_open, on_icon) demands when it must refuse: a window needs 1 to 900 by
-   1 to 480 pixels, a grant of at least its pages and at most a window's slot (184 pages); an
+   1 to 480 pixels, a grant of at least its pages and at most a window's slot (224 pages); an
    icon exactly its four pages and the marker. When the rule allows it, the display may still
    refuse (its table of 12 windows may be full, the window may have its icon): 0 or 1. */
 static void structured(struct df *f) {
     static const u64 ws[] = {0, 1, 2, 80, 479, 480, 481, 899, 900, 901, 1024, 65535};
     u64 w = ws[next(f) % 12], h = ws[next(f) % 12];
     if (next(f) & 1) { w = next(f) % 1000; h = next(f) % 600; }
-    u64 pages = 1 + next(f) % 200;
-    u64 off = next(f) % (224 - pages + 1);        /* anywhere in the spare run below the file buffer */
+    u64 pages = 1 + next(f) % 228;
+    /* anywhere in the spare run below the file buffer; more than a window's slot, over it too */
+    u64 off = next(f) % ((pages <= SLOT_PAGES ? 224 : 228) - pages + 1);
     u64 rights = next(f) % 4 ? R : R | W;         /* read-only, as apps lend it, or read-write */
     if (next(f) % 3) {
         u64 need = (w * h * 4 + 4095) / 4096;
-        int allowed = w >= 1 && w <= 900 && h >= 1 && h <= 480 && pages >= need && pages <= 184;
+        int allowed = w >= 1 && w <= 900 && h >= 1 && h <= 480 && pages >= need && pages <= SLOT_PAGES;
         struct res r = grant_call(f, OP_OPEN, w << 16 | h, next(f), off, pages, rights);
         if (answered(f, "structured open", OP_OPEN, r) && (r.x[1] > 1 || (!allowed && r.x[1] != 1)))
             wrong(f, allowed ? "structured open, allowed" : "structured open the rule refuses", OP_OPEN, r);
@@ -689,7 +691,7 @@ __attribute__((section(".text.start"))) void _start(void) {
     /* A moment: a new window takes the focus, and the test may still be typing into
        Terminal to start the next dfuzz. Then requests made near the display's limits, which
        open windows until its table is full. */
-    sleep_ms(1500);
+    sleep_ms(narrow ? 6000 : 1500);     /* the first run: the test types into Terminal meanwhile */
     f->t0 = millis();
     for (u64 i = 0; i < rcount / 4 + 1; i++) structured(f);
     say(f, "near the limits: windows taken ", f->taken, ", checked");

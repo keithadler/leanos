@@ -318,8 +318,8 @@ def maxTasks : Nat := 20
 /-- No task: a free reply slot, or no task woken to run next. -/
 def noTask : Nat := 1000000
 
-/-- Each task owns 256 frames (1 MiB) of the pool: task `i` owns frames `256i` to `256i+255`. -/
-def framesPerTask : Nat := 256
+/-- Each task owns 1024 frames (4 MiB) of the pool: task `i` owns frames `1024i` to `1024i+1023`. -/
+def framesPerTask : Nat := 1024
 def poolFrames : Nat := framesPerTask * maxTasks
 
 def runCap (base count : Nat) (r : Rights) : Cap := ⟨.frames base count, r, 0⟩
@@ -378,15 +378,14 @@ def usbCap : Cap := ⟨.usbHost, ⟨true, true, false⟩, 0⟩
 capability 8: it asks the network (NTP), as a Pi 4 has no clock that runs while it is off. -/
 def wallCap : Cap := ⟨.wallClock, ⟨false, true, false⟩, 0⟩
 
-/-- The xHCI memory: the last 64 of the USB driver's 256 frames (256 KiB, 64 KiB aligned),
+/-- The xHCI memory: the last 64 of the USB driver's 1024 frames (256 KiB, 64 KiB aligned),
 where the kernel keeps every structure of the xHCI controller that holds a DMA address.
 The driver holds it read-only (`xhciCap`), so only the kernel writes it (`sysXhci`). -/
 def xhciPages : Nat := 64
 def xhciFirst : Nat := framesPerTask * usbTask + framesPerTask - xhciPages
 def xhciCap : Cap := runCap xhciFirst xhciPages Rights.ro
 
-/-- The pages of task `i`'s spare run: 228, but the USB driver's ends where its xHCI memory
-begins, 64 pages sooner. -/
+/-- The pages of task `i`'s spare run: 228, but 164 for the USB driver. -/
 def sparePages (i : Nat) : Nat := if i = usbTask then 228 - xhciPages else 228
 
 /-- Task `i`'s frames, as four runs: 16 pages of code (read/execute), 8 of data, 4 of
@@ -394,14 +393,24 @@ stack, and 228 spare pages (164 for the USB driver) it holds a capability to but
 mapped. The machine layer loads the task's assets (fonts, icons, pictures), if it has any,
 at the start of the spare run. -/
 def frameCaps (i : Nat) : List Cap :=
-  runCap (256 * i) 16 Rights.rx :: runCap (256 * i + 16) 8 Rights.rw ::
-    runCap (256 * i + 24) 4 Rights.rw :: runCap (256 * i + 28) (sparePages i) Rights.rw :: .nil
+  runCap (1024 * i) 16 Rights.rx :: runCap (1024 * i + 16) 8 Rights.rw ::
+    runCap (1024 * i + 24) 4 Rights.rw :: runCap (1024 * i + 28) (sparePages i) Rights.rw :: .nil
 
-/-- Endpoint 0 is the display server's inbox. Task 0 (alice's Notes) may send to it and
-grant frames, with badge 1. Task 1 (the display server) receives from it, holds the
-framebuffer as capability 5, may start Notes and the four apps (capabilities 6 to 10), and
-may switch the machine off or restart it (capability 11), and may start the Apps launcher
-(capability 12).
+/-- The pages of an open slot's second code run, for a program larger than the first holds. -/
+def moreCodePages : Nat := 112
+/-- An open slot's second code run (read/execute, the rest of the image `exec` loads): its
+capability 7. It is not mapped at the start: a program that has a second part maps it. -/
+def moreCode (i : Nat) : Cap := runCap (1024 * i + 256) moreCodePages Rights.rx
+/-- The large run, 512 pages (2 MiB) of plain memory: an open slot's heap (its capability 8),
+and where Terminal and Apps (capability 13) make the image of a program they start. -/
+def largeRun (i : Nat) : Cap := runCap (1024 * i + 512) 512 Rights.rw
+
+/-- Task 0 is empty: it holds its own frames and nothing else, the manifest names no program for
+it, and nobody may start it (`nobody_starts_slot0`).
+
+Endpoint 0 is the display server's inbox. Task 1 (the display server) receives from it, holds
+the framebuffer as capability 5, may start the four apps (capabilities 6 to 9), may switch the
+machine off or restart it (capability 10), and may start the Apps launcher (capability 11).
 Task 2 (mallory) may send to it, without grant, with badge 2. Task 3 (carol) holds no
 endpoint. Task 4 (the input driver) may send to it with badge 3, and holds the UART's
 registers (capability 5) and its interrupt (capability 6). Tasks 5 (Terminal), 6
@@ -415,45 +424,44 @@ display server with badges 10 to 15. Task 16, the Apps launcher, holds the same:
 and the open slots' launch capabilities (its capabilities 6 to 11).
 
 Endpoint 1 is the file server's inbox. Task 8 (the file server) receives from it, and
-Notes, Terminal and Files may send to it and grant (a buffer, for one request), with
-badges 1, 5 and 9, as their capability 5. The file server alone holds the SD card's first
+Terminal and Files may send to it and grant (a buffer, for one request), with badges 5 and
+9, as their capability 5. The file server alone holds the SD card's first
 `diskBlocks` blocks, as its capability 5.
 
 Task 17, the USB driver, sends to the display server (badge 17), holds the USB interrupt
 (capability 5) and the USB controllers (6), receives on endpoint 2, the network service
 (7), holds the time of day (8), and holds its xHCI memory read-only (9, `xhciCap`). -/
 def initCaps : Nat → List Cap
-  | 0 => snoc (snoc (frameCaps 0) (epCap 0 false true true 1)) (epCap 1 false true true 1)
-  | 1 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 1) (epCap 0 true false false 0))
-           (runCap poolFrames fbPages Rights.rw)) (launchCap 0)) (launchCap 5)) (launchCap 6)) (launchCap 7))
+  | 1 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 1) (epCap 0 true false false 0))
+           (runCap poolFrames fbPages Rights.rw)) (launchCap 5)) (launchCap 6)) (launchCap 7))
            (launchCap 9)) powerCap) (launchCap 16)
   | 2 => snoc (frameCaps 2) (epCap 0 false true false 2)
   | 4 => snoc (snoc (snoc (frameCaps 4) (epCap 0 false true false 3)) (runCap devBase devPages Rights.rw))
            (irqCap uartIrq)
-  | 5 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 5) (epCap 0 false true true 5))
+  | 5 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 5) (epCap 0 false true true 5))
            (epCap 1 false true true 5)) (launchCap 10)) (launchCap 11)) (launchCap 12)) (launchCap 13))
-           (launchCap 14)) (launchCap 15)) (epCap 2 false true true 5)
+           (launchCap 14)) (launchCap 15)) (epCap 2 false true true 5)) (largeRun 5)
   | 6 => snoc (snoc (frameCaps 6) (epCap 0 false true true 6)) boardCap
   | 7 => snoc (frameCaps 7) (epCap 0 false true true 7)
   | 8 => snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)
   | 9 => snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)
-  | 10 => snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))
-           (epCap 2 false true true 10)
-  | 11 => snoc (snoc (snoc (frameCaps 11) (epCap 0 false true true 11)) (epCap 1 false true true 11))
-           (epCap 2 false true true 11)
-  | 12 => snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))
-           (epCap 2 false true true 12)
-  | 13 => snoc (snoc (snoc (frameCaps 13) (epCap 0 false true true 13)) (epCap 1 false true true 13))
-           (epCap 2 false true true 13)
-  | 14 => snoc (snoc (snoc (frameCaps 14) (epCap 0 false true true 14)) (epCap 1 false true true 14))
-           (epCap 2 false true true 14)
-  | 15 => snoc (snoc (snoc (frameCaps 15) (epCap 0 false true true 15)) (epCap 1 false true true 15))
-           (epCap 2 false true true 15)
+  | 10 => snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))
+           (epCap 2 false true true 10)) (moreCode 10)) (largeRun 10)
+  | 11 => snoc (snoc (snoc (snoc (snoc (frameCaps 11) (epCap 0 false true true 11)) (epCap 1 false true true 11))
+           (epCap 2 false true true 11)) (moreCode 11)) (largeRun 11)
+  | 12 => snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))
+           (epCap 2 false true true 12)) (moreCode 12)) (largeRun 12)
+  | 13 => snoc (snoc (snoc (snoc (snoc (frameCaps 13) (epCap 0 false true true 13)) (epCap 1 false true true 13))
+           (epCap 2 false true true 13)) (moreCode 13)) (largeRun 13)
+  | 14 => snoc (snoc (snoc (snoc (snoc (frameCaps 14) (epCap 0 false true true 14)) (epCap 1 false true true 14))
+           (epCap 2 false true true 14)) (moreCode 14)) (largeRun 14)
+  | 15 => snoc (snoc (snoc (snoc (snoc (frameCaps 15) (epCap 0 false true true 15)) (epCap 1 false true true 15))
+           (epCap 2 false true true 15)) (moreCode 15)) (largeRun 15)
   | 17 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 17) (epCap 0 false true false 17)) (irqCap usbIrq)) usbCap)
            (epCap 2 true false false 0)) wallCap) xhciCap
-  | 16 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 16) (epCap 0 false true true 16))
+  | 16 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 16) (epCap 0 false true true 16))
            (epCap 1 false true true 16)) (launchCap 10)) (launchCap 11)) (launchCap 12)) (launchCap 13))
-           (launchCap 14)) (launchCap 15)) (epCap 2 false true true 16)
+           (launchCap 14)) (launchCap 15)) (epCap 2 false true true 16)) (largeRun 16)
   | i => frameCaps i
 
 /-- The open slots, 10 to 15: they run whatever program they are started with (Terminal
@@ -461,18 +469,19 @@ loads one from the SD card), not a program the manifest names. What such a progr
 is fixed here all the same: its own frames, and a window from the display server. -/
 def openSlot (i : Nat) : Bool := Nat.ble 10 i && Nat.ble i 15
 
-/-- The largest program an open slot can be started with: its code run. -/
-def maxImage : Nat := 16 * 4096
+/-- The largest program an open slot can be started with: its two code runs, 512 KiB. The
+machine layer puts the first 64 KiB of it in the first, and the rest in the second. -/
+def maxImage : Nat := (16 + moreCodePages) * 4096
 
-/-- The programs the machine layer loads and checks at boot. The apps in slots 5 (Terminal),
-6 (Settings), 7 (Security), 9 (Files) and 16 (Apps) wait until the display server launches
-them. -/
-def autostart (i : Nat) : Bool := i < 5 || i == 8 || i == 17
+/-- The programs the machine layer loads and checks at boot. The apps in slots
+5 (Terminal), 6 (Settings), 7 (Security), 9 (Files) and 16 (Apps) wait until the display
+server launches them. -/
+def autostart (i : Nat) : Bool := (0 < i && i < 5) || i == 8 || i == 17
 
 /-- Code at pages 0–15, data at 16–23, the stack in the last four pages of the window. -/
 def initMaps (i : Nat) : List Mapping :=
-  app (runMaps 0 (256 * i) Rights.rx 16)
-    (app (runMaps 16 (256 * i + 16) Rights.rw 8) (runMaps (userPages - 4) (256 * i + 24) Rights.rw 4))
+  app (runMaps 0 (1024 * i) Rights.rx 16)
+    (app (runMaps 16 (1024 * i + 16) Rights.rw 8) (runMaps (userPages - 4) (1024 * i + 24) Rights.rw 4))
 
 /-- Every task starts unverified: it cannot run until `verify` has checked it. -/
 def mkTask (i : Nat) : Task := ⟨initCaps i, initMaps i, .unverified, .nil, .nil, .nil⟩

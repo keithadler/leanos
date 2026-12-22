@@ -46,29 +46,33 @@ This is the start. The next steps, in order:
 ## What it does
 
 - **A desktop** at 1024×600: windows you can drag, minimize, zoom and go through with
-  Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Notes, Files, Terminal, Settings,
+  Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Files, Terminal, Settings,
   Security and Apps (every program on the card, ten to a page; type to find one; Running,
-  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock, Calculator, Tour and Web from the SD card. What
-  opens at startup is a list on the SD card (`startup.txt`: Apps and the tour, to begin with).
+  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock (tty-clock), Calculator (bc), Web and Editor (kilo) from the SD card. It
+  starts with a clear desktop; what opens at startup is a list on the SD card (`startup.txt`).
 - **Copy, cut and paste, by hand only**: Ctrl+C, Ctrl+X and Ctrl+V (or the Edit menu in
-  the menu bar) between Notes, Terminal and `edit`. The display server keeps the clipboard.
+  the menu bar) from Terminal, and into Terminal and the C programs. The display server keeps the clipboard.
   It asks the window in front for its text only when you press Ctrl+C or Ctrl+X, takes the
   answer only from that window, and hands the text only to the window in front when you
   press Ctrl+V. On a cut the window deletes its own selection; the display never deletes
   anything, and a program that does not know cut only copies. No program can read the
   clipboard, or put text on it, by asking.
 - **Opening files, by hand only**: Return or a double-click on a file in Files opens it in
-  its program (pictures in `view`, text in `edit`; a program's own file starts it). Files
+  its program (pictures in `view`, text in `kilo`; a program's own file starts it). Files
   cannot start programs: the display server takes its request only right after your key or
   click in Files' window, with that window in front, and passes it to Apps, which starts the
   program and hands it that file. No other program can have a program started, or a file
   handed to one, by asking.
-- **Programs from the SD card**: `web` (a text web browser), `edit` (a text editor), `paint`
-  (a paint program that saves standard BMP pictures), `view` (a picture viewer: BMP, PPM
-  and PGM), `calendar` (a month at a time, with events kept on the card), `clock`, `calc`,
-  `snake`, `life`, `tiles` (2048), `mines` (Minesweeper), `solitaire` (Klondike), `tour`,
-  `fuzz` and `hello`. Up to six run at once, each confined to its own memory, a window, its
+- **Programs from the SD card**: `web` (a text web browser), `kilo` (a text editor), `lua` (the Lua language),
+  `bc` (a calculator) and `clock` (tty-clock). All but `web` are Unix programs, built from their
+  own unchanged source. (The tests boot a card with more on it: games, a paint program, attackers.)
+  Up to six run at once, each confined to its own memory, a window, its
   own folder, the files you hand it, and the network only if you allow it.
+- **Ordinary C programs**: C written for Unix builds against musl, a standard C library, and
+  runs in a terminal window, with floating point, `malloc` and files. It is confined like
+  any other program: it can break only itself, and reach only the files it was handed. Up
+  to 448 KiB of code and 2 MiB of memory; folders, and, if started
+  with `run -net`, one TCP connection at a time; no threads or `fork` yet.
 - **A real file system** on the SD card: folders, large files, and a write-ahead journal so
   a power cut never leaves a change half done (proved for a model of the journal, and
   tested by cutting the power twelve times mid-write).
@@ -82,11 +86,6 @@ This is the start. The next steps, in order:
 - **All four cores** run tasks.
 - **Verified boot**: every program is measured with SHA-256 and runs only if it matches
   the boot manifest. Flip one bit and it is refused.
-- **The tour**: open Terminal and type `tour`. An untrusted program really tries what
-  malware does on a desktop (read your files, another program's memory, the disk, your
-  keystrokes, your clipboard; run code it wrote; switch the machine off). It shows the
-  kernel's answer next to what a typical Linux desktop allows, and ends with what Linux does
-  better.
 
 ![The leanos boot screen, checking each program's SHA-256 against the boot manifest](docs/logo.png)
 
@@ -139,7 +138,7 @@ declarations, 0 rejected). Start with
 or [`crash_atomic`](https://keithadler.github.io/leanviz/?p=leanos#/d/LeanOS.Journal.crash_atomic).
 
 Every theorem rests only on Lean's standard axioms (checked by `make test`), and
-`make mutants` breaks the kernel in 167 specific ways and checks that the proofs reject every
+`make mutants` breaks the kernel in 179 specific ways and checks that the proofs reject every
 one. [TRUST.md](TRUST.md) says exactly what is proved and what is trusted: the Lean
 compiler, a small runtime shim, the machine layer, the MMU model, and the hardware.
 
@@ -173,16 +172,16 @@ make run      # or: the same Pi 4, headless, on this terminal's serial console
 ```
 
 ```bash
-make test     # 50 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Notes and its notes, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
+make test     # 58 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
 ```
 
 ```bash
-make mutants  # break the kernel 167 ways; the proofs must reject each (a few minutes)
+make mutants  # break the kernel 179 ways; the proofs must reject each (a few minutes)
 ```
 
 Things to try once it is up:
 
-- Open **Terminal** and type `help`, then `tour`, `caps`, `ps`, `date` or `ping 10.0.2.2`.
+- Open **Terminal** and type `help`, then `caps`, `ps`, `date` or `ping 10.0.2.2`.
   Tab completes a command or file name, and Up brings back the commands you ran.
 - In Terminal, `grep -i tab guide.txt`, `head -n 5 guide.txt`, `cp guide.txt g.txt`, `find`
   and `df` (the card's size and what is free: the file server tells any program totals only).
@@ -199,30 +198,11 @@ Things to try once it is up:
 - Pick a time zone in **Settings**: the menu bar, Clock and Terminal's `date` show the time there.
   The zone and the background you pick there are kept on the card (`settings.txt`).
 - Click the **globe** in the dock and go to `info.cern.ch`.
-- In **Notes**, Ctrl+N (or +) makes a new note and the list on the left shows each one's
-  first line. The arrows, Home, End, Page Up and Page Down move the cursor (with Shift,
-  they select; Delete deletes after it), long notes wrap and scroll, Tab goes to the list (Up and Down, then Return),
-  and Ctrl+D twice deletes a note. Each note is a file: `cat notes/1.txt` in Terminal.
-- `run edit notes/1.txt` in Terminal edits that one file, and nothing else: up to 64 KiB,
-  with the mouse (click, drag and double-click to select), Shift with the arrows, Home and
-  End, Ctrl+A and a mark (Ctrl+B) to select from the keyboard, cut, copy and paste of the
-  selection, undo and redo (Ctrl+Z, Ctrl+Y), find (Ctrl+F, and F3 for the next) and go to
-  a line (Ctrl+G). A file larger than one 16 KiB request is saved
-  into `apps/edit/save.part~` and renamed over it in one step, so a power cut never leaves
-  half of it.
-- `run calendar` shows the month, today in blue once a time server has said the date. The
-  arrows, Page Up and Page Down go through the days and months; Return adds an event to the
-  day selected, kept in `apps/calendar/events.txt`, one line each.
-- `run view` shows the pictures in its folder, apps/view (Left and Right go through them, 1
-  shows one at its own size, + and - zoom); `run view FILE` shows a BMP, PPM or PGM of yours.
-- `run solitaire`: Klondike. Drag cards and runs between the piles, click the stock to draw
-  (Draw 1 or Draw 3), double-click (or right-click) a card to send it home, Ctrl+Z undoes.
-  Games played, won and the best time are kept in `apps/solitaire/stats.txt`.
-- `run paint` in Terminal: draw with the mouse, the right button in the second color (lines,
-  rectangles and ellipses show as you drag, F fills, Ctrl+Z undoes). The picture saves itself as `apps/paint/untitled.bmp`, a
-  standard 24-bit BMP; `run paint picture.bmp` edits another.
-- Type in Notes, press Ctrl+C, click Terminal and press Ctrl+V: the text is on its command
-  line, and nothing runs until you press Return.
+- Click the **pencil** in the dock, or `run kilo hi.txt` in Terminal: kilo edits that one file, and can reach nothing else but its
+  own folder: Ctrl+S saves, Ctrl+F finds, Ctrl+Q quits. kilo is an ordinary Unix program,
+  its source unchanged.
+- Run `ls` in Terminal, press Ctrl+C, click the Editor and press Ctrl+V: what `ls` printed is
+  in your file.
 - `run web` (without `-net`) and watch the network refuse it.
 - In **Apps**, click **Running** (or press Ctrl+Q): every program from the card that runs,
   its slot, how long it has run and its windows, once a second, those Terminal started

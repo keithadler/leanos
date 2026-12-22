@@ -53,7 +53,7 @@
    an OPEN_DRAG window (another window, a title bar, the dock, the menu bar, the desktop)
    does nothing at all.
 
-   It holds a launch capability for each app (capabilities 6 to 10: Notes, Terminal,
+   It holds a launch capability for each app (capabilities 6 to 9: Terminal,
    Settings, Security, Files). Clicking an app in the dock starts it if it is not running; the
    kernel first takes back everything the app's last run shared, including its window, so
    the server drops that window before it asks. SET (w0 = 3) changes the desktop, and only
@@ -125,8 +125,8 @@ __attribute__((noinline)) static void rounded(struct surface *s, int x, int y, i
 #define FRAMEBUFFER 5
 #define FB_PAGE 1024
 #define WIN_PAGE 2048   /* window k's pixels are mapped at WIN_PAGE + WIN_MAX_PAGES k */
-#define WIN_MAX_PAGES 184
-#define ASSET_PAGE 4800   /* after the windows: WIN_PAGE + WIN_MAX_PAGES * MAX_WIN = 4256 */
+#define WIN_MAX_PAGES 224     /* a C program's 80 by 24 terminal takes 221 */
+#define ASSET_PAGE 4800   /* after the windows: WIN_PAGE + WIN_MAX_PAGES * MAX_WIN = 4736 */
 /* The band (see "the band"): 32 pages of the spare run, 168 to 199, between the assets
    (read-only, pages 0 to 167) and the window table (200 to 227), mapped read-write here. */
 #define BAND_OFF 168
@@ -135,7 +135,7 @@ __attribute__((noinline)) static void rounded(struct surface *s, int x, int y, i
 #define BAND_PX (BAND_PAGES * 1024)   /* pixels */
 #define MAX_WIN 12
 #define WIN_TABLE_PAGE 5100   /* the window table: the spare run's last 28 pages, read-write */
-#define ICON_PAGE 4300        /* window k's icon, lent by its program: pages 4300 + 4 k */
+#define ICON_PAGE 5200        /* window k's icon, lent by its program: pages 5200 + 4 k */
 #define MINI 40               /* a running program's icon in the dock */
 #define MINI_GAP 8
 #define DOCK_AREA_X 0         /* the part of the screen the dock and its labels can cover */
@@ -168,21 +168,24 @@ enum { KEY_COPY = 3, KEY_PASTE = 22, KEY_CUT = 24, KEY_NEXT = 15 };   /* Ctrl+C,
 #define OPEN_WITH_PATH_MAX 200
 #define OPEN_WITH_MS 2000
 #define OPEN_WITH_WAIT_MS 10000   /* what Apps has not taken by then is forgotten */
-#define OPEN_PAGE 4400
-_Static_assert(OPEN_PAGE >= ICON_PAGE + 4 * MAX_WIN && OPEN_PAGE < ASSET_PAGE, "OPEN_WITH's page: after the icons, before the assets");
-enum { BADGE_USB = 17, BADGE_ALICE = 1, BADGE_MALLORY = 2, BADGE_INPUT = 3, BADGE_TERMINAL = 5, BADGE_SETTINGS = 6,
+#define OPEN_PAGE 5250
+/* Nothing the display maps may overlap: closing a window unmaps all of its WIN_MAX_PAGES. */
+_Static_assert(WIN_PAGE + WIN_MAX_PAGES * MAX_WIN <= ASSET_PAGE, "the windows' pixels end before the assets");
+_Static_assert(WIN_TABLE_PAGE + 28 <= ICON_PAGE, "the icons come after the window table");
+_Static_assert(ICON_PAGE + 4 * MAX_WIN <= OPEN_PAGE && OPEN_PAGE < 8192, "OPEN_WITH's page: after the icons, in the user window");
+enum { BADGE_USB = 17, BADGE_MALLORY = 2, BADGE_INPUT = 3, BADGE_TERMINAL = 5, BADGE_SETTINGS = 6,
        BADGE_SECURITY = 7, BADGE_FILES = 9 };
 enum { SET_BACKGROUND = 1, SET_ZONE = 2 };
-#define LAUNCH_FIRST 6  /* launch capabilities: Notes, Terminal, Settings, Security */
-#define POWER 11        /* the power capability: switch off, restart */
-#define APPS_LAUNCH 12  /* the launch capability for Apps (slot 16) */
+#define LAUNCH_FIRST 6  /* launch capabilities: Terminal, Settings, Security, Files */
+#define POWER 10        /* the power capability: switch off, restart */
+#define APPS_LAUNCH 11  /* the launch capability for Apps (slot 16) */
 enum { POWER_OFF = 0, POWER_RESTART = 1 };
 enum { SCENE_DESKTOP = 0, SCENE_BOOT = 1, SCENE_OFF = 2 };
 #define NPROG 6         /* the programs the boot screen shows checked */
 enum { F_UI = 1, F_UI_BOLD = 2, F_SMALL = 3, F_HUGE = 4, F_MEDIUM = 5 };
 
 /* The dock. */
-#define DOCK_N 6        /* the built-in apps */
+#define DOCK_N 5        /* the built-in apps */
 #define NPIN 4          /* programs from the card kept in the dock */
 #define DOCK_ALL (DOCK_N + NPIN)
 #define ICON 52
@@ -192,15 +195,15 @@ enum { F_UI = 1, F_UI_BOLD = 2, F_SMALL = 3, F_HUGE = 4, F_MEDIUM = 5 };
 #define DOCK_H (ICON + 2 * DOCK_PAD - 4)
 #define DOCK_X ((W - DOCK_W) / 2)
 #define DOCK_Y (H - DOCK_H - 10)
-static const char *const dock_names[DOCK_ALL] = {"Notes", "Files", "Terminal", "Settings", "Security", "Apps",
-                                                  "Clock", "Calculator", "Tour", "Web"};
+static const char *const dock_names[DOCK_ALL] = {"Files", "Terminal", "Settings", "Security", "Apps",
+                                                  "Editor", "Clock", "Calculator", "Web"};
 /* The pinned programs' files on the card. The display cannot read the card or start a
    program from it: a click asks Apps, which can, to start it (OP_PENDING, EV_LAUNCH). */
-static const char *const pin_files[NPIN] = {"clock", "calc", "tour", "web"};
-#define APPS_DOCK 5
-static const int dock_slot[DOCK_N] = {0, 9, 5, 6, 7, 16};
-static const int dock_launch[DOCK_N] = {LAUNCH_FIRST, LAUNCH_FIRST + 4, LAUNCH_FIRST + 1, LAUNCH_FIRST + 2,
-                                        LAUNCH_FIRST + 3, APPS_LAUNCH};
+static const char *const pin_files[NPIN] = {"kilo", "clock", "bc", "web"};
+#define APPS_DOCK 4
+static const int dock_slot[DOCK_N] = {9, 5, 6, 7, 16};
+static const int dock_launch[DOCK_N] = {LAUNCH_FIRST + 3, LAUNCH_FIRST, LAUNCH_FIRST + 1, LAUNCH_FIRST + 2,
+                                        APPS_LAUNCH};
 
 /* The backgrounds Settings offers: top and bottom of the gradient, and the glow's color. */
 #define NTHEME 3
@@ -320,7 +323,7 @@ _Static_assert(sizeof(struct state) <= 8 * 4096, "the server's state must fit in
 COLD static void say(struct line *l) { put_s(l, "\n"); flush(l); }
 
 COLD static const char *name_of(u64 badge) {
-    return badge == BADGE_ALICE ? "alice" : badge == BADGE_MALLORY ? "mallory"
+    return badge == BADGE_MALLORY ? "mallory"
          : badge == BADGE_TERMINAL ? "Terminal" : badge == BADGE_SETTINGS ? "Settings"
          : badge == BADGE_SECURITY ? "Security" : badge == BADGE_FILES ? "Files"
          : badge >= 10 && badge <= 15 ? "a program from the SD card" : badge == 16 ? "Apps" : "unknown";
@@ -331,10 +334,9 @@ COLD static const char *name_of(u64 badge) {
 COLD static const char *win_name(const struct win *w) { return w->prog[0] ? w->prog : name_of(w->badge); }
 
 /* The program slot a badge belongs to: the manifest gives each app its slot's number as its
-   badge, except Notes (slot 0, badge 1). */
+   badge. */
 static int slot_of(u64 badge) {
-    return badge == BADGE_ALICE ? 0
-         : (badge >= BADGE_TERMINAL && badge <= BADGE_SECURITY) || badge == BADGE_FILES ||
+    return (badge >= BADGE_TERMINAL && badge <= BADGE_SECURITY) || badge == BADGE_FILES ||
            (badge >= 10 && badge <= 16) ? (int)badge : -1;
 }
 
@@ -398,9 +400,9 @@ COLD static void splash_bar(struct state *st, int done /* 0..1000 */) {
 
 /* The boot checks: what the kernel decided about each task's code, from bootinfo. */
 /* The programs checked at boot, and their slots; the apps are checked when they start. */
-static const char *const prog_names[NPROG] = {"Notes", "Display server", "Test: mallory", "Test: carol",
-                                               "Input driver", "File server"};
-static const int prog_slot[NPROG] = {0, 1, 2, 3, 4, 8};
+static const char *const prog_names[NPROG] = {"Display server", "Input driver", "File server", "USB driver",
+                                               "Test: mallory", "Test: carol"};
+static const int prog_slot[NPROG] = {1, 4, 8, 17, 2, 3};
 
 COLD static void hex8(char *out, u64 v) {
     for (int i = 0; i < 8; i++) out[i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15];
@@ -674,6 +676,18 @@ static int running(struct state *st, int i) {
     return run_state(dock_slot[i]) == 1;
 }
 
+/* Does the dock show a program running that is not, or the other way round? */
+static int dock_stale(struct state *st) {
+    unsigned live = 0;
+    for (int i = 0; i < DOCK_ALL; i++) live |= (unsigned)running(st, i) << i;
+    return live != st->dock_live;
+}
+
+static int has_window(struct state *st, u64 badge) {
+    for (int k = 0; k < MAX_WIN; k++) if (st->win[k].used && !st->win[k].closing && st->win[k].badge == badge) return 1;
+    return 0;
+}
+
 /* Is window k shown, and the first in the table of its program's shown windows? */
 static int first_of(struct state *st, int k) {
     struct win *w = &st->win[k];
@@ -703,7 +717,7 @@ static int extra_step(int n) {
 static int extra_x_of(int i, int n) { return EXTRA_X0 + i * extra_step(n); }
 
 /* The badge of the programs in slot p (slot_of's inverse). */
-static u64 badge_in(int p) { return p == 0 ? BADGE_ALICE : (u64)p; }
+static u64 badge_in(int p) { return (u64)p; }
 
 /* The dot under a running program's icon in the dock, centered at x: white, or amber (the
    yellow button's color) while any of its windows is minimized. */
@@ -1818,8 +1832,8 @@ COLD static void on_input(struct state *st, struct line *l, u64 kind, u64 a, u64
    work area's edges and corners, a 64-pixel grid, and beside or aligned with each window's
    edges. Of the places that cover least, one in a corner of the work area is taken first,
    then one on an edge, then the topmost, then the leftmost: the same windows always go to
-   the same places, which the tests rely on. At first boot Notes takes the top left, Apps
-   the top right, and the tour the bottom left.
+   the same places, which the tests rely on. The first window takes the top
+   left, the next the top right, if they fit.
 
    When every place would cover much (more than half again the window's own area), the
    screen is full: the window cascades from the top left, 32 pixels a step, to the first
@@ -2073,7 +2087,7 @@ COLD static void on_wait(struct state *st, struct line *l, struct res *r, int po
         return;
     }
     /* Events that came before a close button still go first: keys typed just before a
-       click on close are the program's to handle (Notes saves them). */
+       click on close are the program's to handle. */
     int p = slot_of(badge);
     u64 e[3];
     if (next_event(st, badge, e)) {
@@ -2325,6 +2339,18 @@ COLD static void save_prefs(struct state *st, struct line *l) {
     launch(st, l, APPS_DOCK);   /* Apps takes it from pending (on_pending) */
 }
 
+/* Log a request the display will not do, `why`: the first two from each sender, then once that
+   the rest go unsaid, so a program that floods it cannot flood the log. */
+COLD static void ignore(struct state *st, struct line *l, u64 badge, const char *why) {
+    unsigned char *n = &st->ignored[badge & 31];
+    if (*n >= 3) return;
+    put_s(l, "display: ");
+    put_s(l, name_of(badge));
+    put_s(l, *n == 2 ? " keeps sending requests it cannot make; ignoring them quietly" : why);
+    say(l);
+    (*n)++;
+}
+
 /* ZONE: the time zone and the background, for anyone who asks. */
 COLD static void on_zone(struct state *st, struct res *r) {
     sys(SYS_REPLY, r->x[6] - 1, 0, (u64)(st->zone + ZONE_BIAS), (u64)st->theme, 0);
@@ -2340,13 +2366,7 @@ COLD static void on_set(struct state *st, struct line *l, struct res *r) {
                                 : what == SET_BACKGROUND && value < NTHEME;
     int saved = badge == 16 && (st->restore & bit);           /* Apps, at boot */
     if (!fits || !(badge == BADGE_SETTINGS || saved)) {
-        if (st->ignored[badge & 31] < 3) {
-            st->ignored[badge & 31]++;
-            put_s(l, "display: ");
-            put_s(l, name_of(badge));
-            put_s(l, " may not change the desktop; refused");
-            say(l);
-        }
+        ignore(st, l, badge, " may not change the desktop; refused");
         sys(SYS_REPLY, slot - 1, 1, 0, 0, 0);
         return;
     }
@@ -2471,6 +2491,10 @@ COLD __attribute__((section(".text.start"))) void _start(void) {
                settings wait for Apps to save them, a moment) */
             u64 left = bar_wait - (millis() - bar_at);
             if (st->unsaved && left > 100) left = 100;
+            /* Apps may run a moment with no window (at boot, or to start a program) and end
+               without a word: look again soon, so the dock's dot goes when it does */
+            if (dock_stale(st)) composite(st, DOCK_AREA_X, DOCK_Y - 44, W, DOCK_H + 44);
+            if (left > 250 && (st->dock_live >> APPS_DOCK & 1) && !has_window(st, 16)) left = 250;
             r = sys(SYS_RECVT, ENDPOINT, left ? left : 1, 0, 0, 0);
             if (r.status == FULL) park_oldest(st, &l);    /* a caller waits for a reply slot */
             if (r.status != OK) continue;
@@ -2528,15 +2552,7 @@ COLD __attribute__((section(".text.start"))) void _start(void) {
         } else {
             /* A request the display does not understand, from anyone: it answers no, and
                says so the first few times, so a program that floods it cannot flood the log. */
-            unsigned char *n = &st->ignored[badge & 31];
-            if (*n < 3) {
-                put_s(&l, "display: ");
-                put_s(&l, name_of(badge));
-                put_s(&l, *n == 2 ? " keeps sending requests it cannot make; ignoring them quietly"
-                                  : " sent a request it cannot make; ignored");
-                say(&l);
-                (*n)++;
-            }
+            ignore(st, &l, badge, " sent a request it cannot make; ignored");
             if (slot) sys(SYS_REPLY, slot - 1, 1, 0, 0, 0);
         }
         /* A grant that did not become a window is not kept. */

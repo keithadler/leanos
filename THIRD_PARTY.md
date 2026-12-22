@@ -10,6 +10,12 @@ card and keep their own licenses. Nothing GPL-licensed goes into the image.
 | Fluent Emoji 3D: Memo, File folder, Laptop, Gear, Locked, Rocket, Alarm clock, Abacus, Shield, Globe with meridians, Snake, Seedling, Game die, Waving hand, Lady beetle, Pencil, Bomb, Spiral calendar, Framed picture, Artist palette, Joker | `assets/icons/*.png` | [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji) | MIT, [`assets/icons/LICENSE`](assets/icons/LICENSE) |
 
 | BearSSL 0.6, the files `web` needs, unchanged | `third_party/bearssl/` | [bearssl.org](https://bearssl.org/) | MIT, [`LICENSE.txt`](third_party/bearssl/LICENSE.txt) |
+| musl 1.2.5, the parts programs use, unchanged | `third_party/musl/` | [musl.libc.org](https://musl.libc.org/) | MIT, [`COPYRIGHT`](third_party/musl/COPYRIGHT) |
+| Lua 5.4.8, unchanged | `third_party/lua/` | [lua.org](https://www.lua.org/) | MIT, [`LICENSE`](third_party/lua/LICENSE) |
+| kilo, unchanged | `third_party/kilo/` | [antirez/kilo](https://github.com/antirez/kilo) | BSD 2-clause, [`LICENSE`](third_party/kilo/LICENSE) |
+| bc 7.0.3, unchanged | `third_party/bc/` | [gavinhoward/bc](https://github.com/gavinhoward/bc) | BSD 2-clause, [`LICENSE.md`](third_party/bc/LICENSE.md) |
+| tty-clock, unchanged | `third_party/tty-clock/` | [xorg62/tty-clock](https://github.com/xorg62/tty-clock) | BSD 3-clause, [`LICENSE`](third_party/tty-clock/LICENSE) |
+| ncurses 6.6, the plain library, unchanged | `third_party/ncurses/` | [invisible-island.net](https://invisible-island.net/ncurses/) | MIT-style, [`COPYING`](third_party/ncurses/COPYING) |
 | Mozilla's root certificates (as `apps/web/roots.bin` on the card) | `third_party/roots/cacert.pem` | [curl.se](https://curl.se/docs/caextract.html) | MPL 2.0 |
 
 The fonts are rasterized and the icons scaled at build time by `tools/mkassets.py` and
