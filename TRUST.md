@@ -860,7 +860,7 @@ the kernel.
 - **Programs that start programs.** That a child reaches no more than its parent, that a family has
   at most four slots, and that one family cannot touch another's pipes or processes are the process
   server's C (`user/proc.c`) and the file server's (`FS_INHERIT`): trusted, and tested by
-  `test/proc.sh`, not proved. What is proved is that a program holds no right to start one, and
+  `test/proc.sh` and `test/shell.sh`, not proved. What is proved is that a program holds no right to start one, and
   that the process server knows who asks. It notices that a program stopped by asking the kernel, at
   most 50 ms later.
 - The file server is trusted with what its clients store: it can read and change any

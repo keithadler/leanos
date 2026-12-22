@@ -35,7 +35,7 @@ jobs:
       - name: The proofs rest only on Lean's standard axioms, and it boots
         run: JOBS=1 test/all.py boot
       - name: Tests in the emulated Pi, and of the drivers against model hardware
-        run: JOBS=2 test/all.py fpregs posix kilo lua bc tty-clock sockets fuzz usb xhci genet net web https files power spoof stackcheck piimage selftest
+        run: JOBS=2 test/all.py fpregs posix kilo lua bc tty-clock proc shell sockets fuzz usb xhci genet net web https files power spoof stackcheck piimage selftest
       - name: Make the card image
         run: |
           tools/fetch-firmware.sh

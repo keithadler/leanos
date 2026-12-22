@@ -23,6 +23,12 @@ int main(int argc, char **argv) {
         printf("%s %s %s\n", argv[0], argc > 2 ? argv[2] : "-", getenv("WORD") ? getenv("WORD") : "-");
         return 7;
     }
+    if (argc > 1 && !strcmp(argv[1], "twice")) {        /* a file it opens itself is read from its start, once */
+        char t[8];
+        int f = open("two.txt", O_RDONLY), k = 0;
+        while (k < 9 && read(f, t, 4) > 0) k++;
+        return k;
+    }
     if (argc > 1 && !strcmp(argv[1], "upper")) {        /* a filter */
         int c;
         while ((c = getchar()) != EOF) putchar(c >= 'a' && c <= 'z' ? c - 32 : c);
@@ -84,6 +90,12 @@ int main(int argc, char **argv) {
     close(p[0]);
     waitpid(pid, &st, 0);
     check(WEXITSTATUS(st) == 7 && !strcmp(b, "cproc an-argument from-env\n"), "exec, its arguments");
+    int two = open("two.txt", O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    write(two, "12345678", 8);
+    if (!(pid = fork())) { execl("/bin/cproc", "cproc", "twice", (char *)0); _exit(99); }
+    waitpid(pid, &st, 0);
+    close(two);
+    check(WIFEXITED(st) && WEXITSTATUS(st) == 2, "exec closes files");
 
     /* posix_spawn, which system and popen use, unchanged from musl */
     char *no[] = {"nothere", 0}, *up[] = {"cproc", "upper", 0};

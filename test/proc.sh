@@ -17,9 +17,9 @@ sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, pause, snap, DOCK
 steps = [mouse("d", *DOCK["Terminal"]), mouse("u", *DOCK["Terminal"]), wait_for("terminal: opened"),
          b"run cproc\r", wait_for("cproc: at the terminal"), pause(0.5), b"hello\r", wait_for("cproc: exit 0", 5),
-         pause(0.3), b"bye\r", wait_for("cproc: opened"), wait_for("proc: process 17 forked"), pause(0.5),
-         snap("proc"), b"x", wait_for("proc: process 17 ended")]
-sys.exit(boot(60, steps=steps, until="proc: process 17 ended", sd=sys.argv[1], settle=0.5))
+         pause(0.3), b"bye\r", wait_for("cproc: opened"), wait_for("proc: process 18 forked"), pause(0.5),
+         snap("proc"), b"x", wait_for("proc: process 18 ended")]
+sys.exit(boot(60, steps=steps, until="proc: process 18 ended", sd=sys.argv[1], settle=0.5))
 PY
 )
 status=$?

@@ -206,6 +206,7 @@ static inline u64 app_background(void) {
    - EV_COPY: the user pressed Ctrl+C (or chose Edit, Copy) with this window (event.win) in front. Answer
      with app_copy() at once. The display takes a copy only from the window it asked, once,
      within COPY_MS of asking; OP_COPY at any other time is refused.
+   - event.b is 1 if it was the keys, 0 if it was the menu: a terminal takes the keys as its own Ctrl-C.
    - EV_COPY with a = COPY_CUT: the user pressed Ctrl+X (or Edit, Cut). Answer as for a copy,
      and then, if app_copy() said OK, delete what was sent (the selection) yourself: the
      display never deletes anything. A program that does not look at `a` copies and deletes

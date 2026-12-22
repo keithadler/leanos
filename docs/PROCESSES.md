@@ -24,7 +24,8 @@ parent's into it, and both go on from the same place ([user/posix/leanos.c](../u
 
 **exec** stops the caller's slot and starts the new program in it. The arguments, the environment and
 the open files go along, 16 KiB in all. It runs programs in `bin/` on the card, which every program
-may read; `PATH` is `/bin`.
+may read; `PATH` is `/bin`. Any other file is "not a program" (`ENOEXEC`), which a shell takes for a script
+and reads itself: that is how `./script` runs.
 
 **Files.** The file server gives the child the paths the parent has (`FS_INHERIT`, for the process
 server alone). A file open in both has one position, kept by the process server.
@@ -33,14 +34,28 @@ server alone). A file open in both has one position, kept by the process server.
 ends the writer.
 
 **The terminal.** The first program has the window. The others' terminal is two pipes to it: it draws
-what they print and hands them what is typed, while it waits for them. Ctrl-C stops them.
+what they print and hands them what is typed, while it waits for them.
+
+**Groups.** Each process is in a group, and the terminal has one in front: a shell's job, or the shell.
+Ctrl-C stops the group in front, and only it may read the terminal; a job in the background goes on.
+The display server uses Ctrl-C for copying, and tells a window whether a copy came from the keys or
+the Edit menu: these windows have nothing to select, so the keys are the program's Ctrl-C and
+the menu does nothing.
+
+**Signals.** The runtime keeps a program's handlers and runs them as a system call returns. Its own
+`raise`, Ctrl-C (in the first program), a child's end (`SIGCHLD`) and a broken pipe can be caught,
+blocked or ignored. From one process to another a signal ends it, unless it ignores that signal.
 
 **Families.** What one program started, and they started, is a family: four slots at most, the first
 included, so two of the six stay free. When the first ends, the others are stopped.
+`fork` waits up to about a second for a free slot, so a longer pipeline often works, once its first programs are done.
 
 ## What it does not do
 
-- Signals end a process or do nothing: a program cannot catch one.
+- A process cannot catch a signal another sends it, and a handler does not interrupt a program that
+  computes without system calls. A shell's `while :; do :; done` ends with its window, or Force Quit.
+- Nothing stops a program and lets it go on: no Ctrl-Z.
+- A shell started inside the shell ends at Ctrl-C.
 - The first program must be waiting (for a child, a pipe, the keyboard, or time) for its children's
   output to be drawn.
 - A child has no window of its own, and no network.

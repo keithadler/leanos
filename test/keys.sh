@@ -96,8 +96,8 @@ want="1 145 0
 1 134 0
 1 147 0
 1 u 0
-7 1 0
-7 0 0
+7 1 1
+7 0 1
 1 e 0"
 [ "$got" = "$want" ] || fail "the program did not hear exactly these keys: $(diff <(echo "$want") <(echo "$got"))"
 has() { echo "$out" | grep -qxF "$1" || fail "missing: $1"; }

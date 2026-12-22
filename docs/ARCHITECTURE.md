@@ -661,7 +661,7 @@ the release and hears moves, the release and the right button.
 
 The input and USB drivers send input as plain `send`s with an `EV_` kind in `w0`; the
 display recognizes them by badge (3, 17). It also keeps the dock (Files, Terminal,
-Settings, Security, Apps, then Editor (kilo), Clock (tty-clock), Calculator (bc) and Web from the card, which it asks
+Settings, Security, Apps, then Editor (kilo), Clock (tty-clock), Calculator (bc), Web and Shell (dash) from the card, which it asks
 Apps to start), the menu bar (the leanos menu with Restart and Shut down, the Edit menu,
 the Window menu, the clock in the chosen time zone), minimize, zoom and Ctrl+O.
 
@@ -671,7 +671,7 @@ the Window menu, the clock in the chosen time zone), minimize, zoom and Ctrl+O.
 unchanged but for `long double`, which is made `double`. Where musl would ask Linux with an
 `svc`, it calls `__leanos_syscall` in [user/posix/leanos.c](../user/posix/leanos.c), linked into
 each program: files go to the file server, 0, 1 and 2 to an 80 by 24 VT100 terminal it draws in
-the program's window, and what leanos has not (threads, signal handlers) answers
+the program's window, and what leanos has not (threads) answers
 `ENOSYS`. A socket is the network service's one TCP connection per program, for a program
 allowed the network. The service looks names up itself, so `getaddrinfo` answers a stand-in
 address in 198.18.0.0/16 and `connect` sends the name: a name that does not exist fails there.
@@ -682,7 +682,10 @@ them (1 MiB for both). The first page of the first code run maps the other two: 
 to 1,984 KiB, is in the second code run, and the large run is a 256 KiB stack, with an unmapped
 page below it, the window, `.data` and `.bss`, and a heap of 3.6 MiB less those two that goes on into
 the spare run.
-[PROCESSES.md](PROCESSES.md) says how one program starts another.
+[PROCESSES.md](PROCESSES.md) says how one program starts another, and how signals and jobs work. The
+terminal edits the line being typed (arrows, Home, End, Delete, Ctrl-A, E, B, F, K, U, W) and the up
+arrow brings back the last 24. The shell is [dash](../third_party/dash) ([tools/mkdash.sh](../tools/mkdash.sh)
+makes the files its own build would), and the tools in `bin/` are [sbase](../third_party/sbase)'s.
 [tools/mkposix.sh](../tools/mkposix.sh) links one program; `chello`, `kilo` and `lua` in the Makefile
 show how. A port may set the options its program always starts with (`__leanos_options`, as
 [user/posix/bc.c](../user/posix/bc.c) does). `TZ` is the zone chosen in Settings, kept up to date.
@@ -861,7 +864,7 @@ flowchart LR
   fuzz, edit, lynx, mines, calendar, view, paint, solitaire) go on an 8 MiB image with their
   icons and `guide.txt` ([tools/mksd.py](../tools/mksd.py)): `build/sd-template.img`, which
   the tests boot. `build/sd-desktop.img` and the Pi's card hold only `CARD_PROGS` (bc, clock,
-  which there is tty-clock, kilo, lua, lynx), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
+  which there is tty-clock, kilo, lua, lynx, sh, and in `bin/` the shell again and its tools), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
 - **Pi cards.** `make pi-image` builds `build/pi/kernel8.img` (kmain.c and bootcon.c without
   `LEANOS_QEMU`: switching off is the board's own, and the LED shows the boot) and
   [tools/mkpiimage.py](../tools/mkpiimage.py) writes `build/leanos-pi4.img`: 128 MiB, a

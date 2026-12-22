@@ -54,6 +54,8 @@ struct proc {
     int state, slot, parent, root;                /* parent: -1 none; root: the first of its family */
     int start;                                    /* START_..., while STARTING */
     u64 pid, status, hash[2];
+    u64 ignores;                                  /* signals, a bit each */
+    u64 group;
 };
 struct object {
     int kind, eof;
@@ -138,7 +140,7 @@ static int new_proc(int slot, int parent) {
         if (S->p[i].state == NO) {
             struct proc *p = &S->p[i];
             *p = (struct proc){.state = RUNNING, .slot = slot, .parent = parent, .root = parent < 0 ? i : S->p[parent].root,
-                               .pid = ++S->next_pid};
+                               .pid = ++S->next_pid, .group = parent < 0 ? 1 : S->p[parent].group};
             S->now[slot - FIRST] = i + 1;
             return i;
         }
@@ -233,11 +235,11 @@ static int family(int root) {
 }
 
 /* The caller's code run `n`, copied into the image's place: from the first on, one program's. */
-static u64 do_lend(int k, u64 n, u64 grant) {
-    if (n > 1 || !run_of(grant, n ? 496 : 16, R | X)) return P_BAD;
+static u64 do_lend(int k, u64 n, u64 len, u64 grant) {
+    if (n > 1 || len > (n ? MORE_MAX : FIRST_MAX) || !run_of(grant, n ? 496 : 16, R | X)) return P_BAD;
     if (n && (S->image != FIRST + k || S->pieces != 1)) return P_AGAIN;
     if (sys2(SYS_MAP, grant - 1, LENT_AT).status != OK) return P_BAD;
-    copy((char *)IMG + (n ? FIRST_MAX : 0), (void *)PAGE(LENT_AT), n ? MORE_MAX : FIRST_MAX);
+    copy((char *)IMG + (n ? FIRST_MAX : 0), (void *)PAGE(LENT_AT), (len + 15) & ~15UL);
     sys2(SYS_UNMAP, LENT_AT, n ? 496 : 16);
     S->image = FIRST + k;
     S->pieces = n ? 2 : 1;
@@ -338,17 +340,20 @@ static int attempt(int k) {
     int i = S->now[k] - 1;
     if (w->op == P_WAIT) {
         int any = 0;
+        u64 ended = 0;
         for (int j = 0; j < NPROC; j++) {
             struct proc *c = &S->p[j];
             if (c->state == NO || c->parent != i || (w->arg && c->pid != w->arg)) continue;
             any = 1;
             if (c->state != ENDED) continue;
+            ended++;
+            if (w->arg2 == 2) continue;
             c->state = NO;
             answer(k, P_OK, c->pid, c->status);
             return 1;
         }
         if (any && !w->arg2) return 0;
-        answer(k, any ? P_OK : P_NONE, 0, 0);
+        answer(k, any ? P_OK : P_NONE, 0, ended);
         return 1;
     }
     if (w->op != P_READY) return 0;
@@ -403,7 +408,7 @@ static void serve(int k, u64 grant) {
     if (op == P_START) { do_start(k, grant); return; }
     int i = caller(k);
     if (i < 0) { answer(k, P_FULL, 0, 0); return; }
-    if (op == P_LEND) { answer(k, do_lend(k, arg, grant), 0, 0); return; }
+    if (op == P_LEND) { answer(k, do_lend(k, arg, w->arg2, grant), 0, 0); return; }
     if (op == P_FORK) {
         u64 st = do_fork(k, i, grant);
         if (st != P_OK) answer(k, st, 0, 0);
@@ -421,14 +426,27 @@ static void serve(int k, u64 grant) {
         return;
     }
     if (op == P_EXIT) { stop(i, arg); return; }
+    if (op == P_GROUP) {
+        for (int j = 0; j < NPROC; j++)
+            if (alive(j) && (arg ? S->p[j].pid == arg && (j == i || descends(j, i)) : j == i)) {
+                if (w->arg2) S->p[j].group = (unsigned)(w->arg2 - 1);
+                answer(k, P_OK, S->p[j].group, 0);
+                return;
+            }
+        answer(k, P_NONE, 0, 0);
+        return;
+    }
+    if (op == P_IGNORE) { S->p[i].ignores = arg; answer(k, P_OK, 0, 0); return; }
     if (op == P_KILL) {
         int n = 0;
         u64 status = w->arg2;
         for (int j = 0; j < NPROC; j++)
-            if (alive(j) && j != i && (!arg || S->p[j].pid == arg) && descends(j, i)) {
+            if (alive(j) && j != i && (!arg || S->p[j].pid == arg || (PROC_GROUP | S->p[j].group) == arg) && descends(j, i)) {
                 n++;
-                if (status) stop(j, status);
-                if (!arg) j = -1;                 /* it had children, perhaps: they lost their parent */
+                if (status && status != SIGKILLED && status <= 64 && (S->p[j].ignores >> (status - 1) & 1)) continue;
+                if (!status) continue;
+                stop(j, status);
+                if (!arg || arg & PROC_GROUP) j = -1;     /* it had children, perhaps: they lost their parent */
             }
         answer(k, n || !arg ? P_OK : P_NONE, 0, 0);
         return;

@@ -48,7 +48,7 @@ This is the start. The next steps, in order:
 - **A desktop** at 1024×600: windows you can drag, minimize, zoom and go through with
   Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Files, Terminal, Settings,
   Security and Apps (every program on the card, ten to a page; type to find one; Running,
-  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock (tty-clock), Calculator (bc), Web and Editor (kilo) from the SD card. It
+  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock (tty-clock), Calculator (bc), Web, Shell (dash) and Editor (kilo) from the SD card. It
   starts with a clear desktop; what opens at startup is a list on the SD card (`startup.txt`).
 - **Copy, cut and paste, by hand only**: Ctrl+C, Ctrl+X and Ctrl+V (or the Edit menu in
   the menu bar) from Terminal, and into Terminal and the C programs. The display server keeps the clipboard.
@@ -64,17 +64,20 @@ This is the start. The next steps, in order:
   program and hands it that file. No other program can have a program started, or a file
   handed to one, by asking.
 - **Programs from the SD card**: `lynx` (the web browser), `kilo` (a text editor), `lua` (the Lua language),
-  `bc` (a calculator) and `clock` (tty-clock). All are Unix programs, built from their
+  `bc` (a calculator), `clock` (tty-clock) and `sh`. All are Unix programs, built from their
   own unchanged source. (The tests boot a card with more on it: games, a paint program, attackers.)
   Up to six run at once, each confined to its own memory, a window, its
   own folder, the files you hand it, and the network only if you allow it.
+- **A Unix shell**: `sh` is dash, with 50 tools from sbase in `bin/` (`ls`, `grep`, `sed`, `sort`, `find`,
+  `ed` and more): pipes, scripts, jobs, Ctrl-C, and arrows that edit the line and bring old ones back. It is a program
+  like the others: it reaches its own folder and what you hand it, and nothing else.
 - **Ordinary C programs**: C written for Unix builds against musl, a standard C library, and
   runs in a terminal window, with floating point, `malloc` and files. It is confined like
   any other program: it can break only itself, and reach only the files it was handed. Up
   to 2 MiB of code and 4 MiB of memory; folders, and, if started
   with `run -net`, one TCP connection at a time. They can start others: `fork`,
   `exec`, `wait` and pipes, up to three at once, each with what its parent may reach and no more.
-  No threads and no signal handlers.
+  Signal handlers run when the program next makes a system call. No threads.
 - **A real file system** on the SD card: folders, large files, and a write-ahead journal so
   a power cut never leaves a change half done (proved for a model of the journal, and
   tested by cutting the power twelve times mid-write).
@@ -175,7 +178,7 @@ make run      # or: the same Pi 4, headless, on this terminal's serial console
 ```
 
 ```bash
-make test     # 58 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
+make test     # 60 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
 ```
 
 ```bash
@@ -204,6 +207,8 @@ Things to try once it is up:
 - Click the **pencil** in the dock, or `run kilo hi.txt` in Terminal: kilo edits that one file, and can reach nothing else but its
   own folder: Ctrl+S saves, Ctrl+F finds, Ctrl+Q quits. kilo is an ordinary Unix program,
   its source unchanged.
+- Click the **Shell** at the end of the dock: `ls /bin`, `seq 5 | sort -r > n; cat n`, `sleep 60 &`, `jobs`, `fg`, then
+  Ctrl+C. `cat /welcome.txt` is refused: `run sh welcome.txt` in Terminal hands it that file.
 - Run `ls` in Terminal, press Ctrl+C, click the Editor and press Ctrl+V: what `ls` printed is
   in your file.
 - `run lynx` (without `-net`) and watch the network refuse it.

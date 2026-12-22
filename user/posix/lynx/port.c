@@ -56,6 +56,3 @@ void SSL_free(SSL *s) {
     tls_free(s);
     __leanos_log("https: done", "");               /* the page is all there, or as much as came */
 }
-
-struct passwd *getpwnam(const char *name) { (void)name; return NULL; }
-struct passwd *getpwuid(uid_t u) { (void)u; return NULL; }

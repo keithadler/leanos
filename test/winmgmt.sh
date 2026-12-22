@@ -200,7 +200,7 @@ def near(c):
 # button's color) while a window of it is minimized. Terminal's and Clock's icons, and mwin's
 # (the first after the built-in and pinned ones).
 WHITE, AMBER = (230, 232, 240), (254, 188, 46)
-TERMINAL, CLOCK, EXTRA = 314, 644, 836
+TERMINAL, CLOCK, EXTRA = 281, 611, 869
 def dot(name, x):
     return load(name)(x - 1, 584)
 for icon, shots in ((TERMINAL, ("three", "minimized", "restored")), (EXTRA, ("mwin3", "mwin2", "mwinback")),

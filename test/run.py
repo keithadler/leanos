@@ -117,8 +117,8 @@ def usb_touch(x, y, down=None):
 
 
 # Where each dock icon's center is (user/display.c: DOCK_X + DOCK_PAD + ICON / 2 + 66 i).
-DOCK = {name: (248 + 66 * i, 548) for i, name in enumerate(
-    ["Files", "Terminal", "Settings", "Security", "Apps", "Editor", "Clock", "Calculator", "Web"])}
+DOCK = {name: (215 + 66 * i, 548) for i, name in enumerate(
+    ["Files", "Terminal", "Settings", "Security", "Apps", "Editor", "Clock", "Calculator", "Web", "Shell"])}
 
 
 # Where the display put each window: it logs "display: NAME opened a WxH window at X,Y from

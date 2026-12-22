@@ -45,7 +45,7 @@ check_order terminal \
 
 check_order fs \
   "fs: ready, 35 files on the SD card" \
-  "fs: checked: 35 files in 3 folders, 5184 KiB free of 6968, journal 128 KiB"
+  "fs: checked: 35 files in 3 folders, 5172 KiB free of 6968, journal 128 KiB"
 
 check_order mallory \
   "mallory: I am task 2" \
@@ -218,6 +218,6 @@ for x, y in ((144, 144), (16, 48), (976, 560)):
 # the typed word on Terminal's prompt line, light on dark, after "$ "
 light = sum(1 for y in range(my + 58, my + 78) for x in range(mx + 24, mx + 60) if min(at(x, y)) > 150)
 assert light > 20, ("typed text", light)
-assert max(at(248, 548)) > 120, ("the Files icon in the dock", at(248, 548))
+assert max(at(215, 548)) > 120, ("the Files icon in the dock", at(215, 548))
 print("ok: the boot console, the boot screen, the desktop, the dock, the typed word and the moved window are on screen; mallory's write never landed")
 PY
