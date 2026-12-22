@@ -10,14 +10,14 @@
    slowly the other side sends, and ends at once if the program that asked is stopped: until
    it ends the service answers nobody else.
 
-   A connection (OPEN, SEND, RECV, CLOSE) is for a program that does its own talking, as web
+   A connection (OPEN, SEND, RECV, CLOSE) is for a program that does its own talking, as lynx
    does for https: the service carries bytes and never sees what is in them. A program's
    connection is closed when the program is gone.
 
    A program from the card is answered only if Terminal allowed it (`run -net`): the USB
    driver keeps, per open slot, the hash of the program allowed there (the kernel measured
    it, `bootinfo`), and refuses anything else in that slot with NET_DENIED. Setting the
-   time is Terminal's alone; allowing, Terminal's (`run -net`) and Apps' (for web, started
+   time is Terminal's alone; allowing, Terminal's (`run -net`) and Apps' (for lynx, started
    from the dock or the Apps window). */
 #pragma once
 #include "lib.h"

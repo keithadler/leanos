@@ -181,7 +181,7 @@ Programs on the card
           does not save
   lua     the Lua 5.4 language: run lua FILE.lua runs a script, which keeps its files in
           apps/lua; run lua alone takes lines at a prompt (os.exit() ends it)
-  web     a text web browser, http and https: run -net web lets it use the network
+  lynx    a web browser, http and https: run -net lynx lets it use the network
 
 Every program from the card runs in an open slot: it gets its own memory and a window,
 and nothing else, whatever it was written to do. Up to six run at once.

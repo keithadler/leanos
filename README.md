@@ -12,7 +12,7 @@ about 3,100 lines of C and assembly boot the board, write page tables and switch
 but decide nothing.
 
 On top of it is a small but real desktop system: windows, a dock, a file system with a
-journal, USB, a network stack, a text web browser, and programs you run from the SD card.
+journal, USB, a network stack, the Lynx web browser, and programs you run from the SD card.
 Each of those is confined to exactly what it was given.
 
 ![The leanos desktop: Terminal, Clock and the Web browser showing info.cern.ch, with the date in the menu bar](docs/screen.png)
@@ -63,8 +63,8 @@ This is the start. The next steps, in order:
   click in Files' window, with that window in front, and passes it to Apps, which starts the
   program and hands it that file. No other program can have a program started, or a file
   handed to one, by asking.
-- **Programs from the SD card**: `web` (a text web browser), `kilo` (a text editor), `lua` (the Lua language),
-  `bc` (a calculator) and `clock` (tty-clock). All but `web` are Unix programs, built from their
+- **Programs from the SD card**: `lynx` (the web browser), `kilo` (a text editor), `lua` (the Lua language),
+  `bc` (a calculator) and `clock` (tty-clock). All are Unix programs, built from their
   own unchanged source. (The tests boot a card with more on it: games, a paint program, attackers.)
   Up to six run at once, each confined to its own memory, a window, its
   own folder, the files you hand it, and the network only if you allow it.
@@ -80,9 +80,9 @@ This is the start. The next steps, in order:
   has no IOMMU, so the kernel checks every DMA transfer against the driver's own memory.
 - **Networking**: the Pi 4's own Ethernet port, or a USB adapter; DHCP, DNS, ping, TCP; the
   time of day from an NTP server. There is no Wi-Fi.
-- **https**: `web`, a text browser, checks every server's certificate against Mozilla's
+- **https**: Lynx on leanos checks every server's certificate against Mozilla's
   roots, and refuses a page whose server cannot prove its name. The encryption (BearSSL, TLS
-  1.2) runs inside `web`, so even leanos's network driver sees only ciphertext.
+  1.2) runs inside Lynx, so even leanos's network driver sees only ciphertext.
 - **All four cores** run tasks.
 - **Verified boot**: every program is measured with SHA-256 and runs only if it matches
   the boot manifest. Flip one bit and it is refused.
@@ -165,7 +165,7 @@ python3 tools/serve.py
 
 Then open http://127.0.0.1:8796. QEMU's Pi 4 runs with no window of its own; the page shows
 its screen live and streams the serial console alongside. Click the screen to type and drag
-windows. The emulated Pi has a USB network adapter, so `web` and `ping` reach the internet.
+windows. The emulated Pi has a USB network adapter, so Lynx and `ping` reach the internet.
 
 ```bash
 make run      # or: the same Pi 4, headless, on this terminal's serial console
@@ -197,13 +197,13 @@ Things to try once it is up:
   `cal 2 2028`, `calc (2+3)*4`, `time find`, and `!!` or `!3` to run a command from history again.
 - Pick a time zone in **Settings**: the menu bar, Clock and Terminal's `date` show the time there.
   The zone and the background you pick there are kept on the card (`settings.txt`).
-- Click the **globe** in the dock and go to `info.cern.ch`.
+- Click the **globe** in the dock for Lynx, press `g`, and type an address, such as `en.wikipedia.org`.
 - Click the **pencil** in the dock, or `run kilo hi.txt` in Terminal: kilo edits that one file, and can reach nothing else but its
   own folder: Ctrl+S saves, Ctrl+F finds, Ctrl+Q quits. kilo is an ordinary Unix program,
   its source unchanged.
 - Run `ls` in Terminal, press Ctrl+C, click the Editor and press Ctrl+V: what `ls` printed is
   in your file.
-- `run web` (without `-net`) and watch the network refuse it.
+- `run lynx` (without `-net`) and watch the network refuse it.
 - In **Apps**, click **Running** (or press Ctrl+Q): every program from the card that runs,
   its slot, how long it has run and its windows, once a second, those Terminal started
   too. Select one and press Quit (or Delete); it asks "Quit NAME?", and Return (or Quit

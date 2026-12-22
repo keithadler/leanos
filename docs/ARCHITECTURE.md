@@ -687,6 +687,10 @@ the spare run.
 show how. A port may set the options its program always starts with (`__leanos_options`, as
 [user/posix/bc.c](../user/posix/bc.c) does). `TZ` is the zone chosen in Settings, kept up to date.
 
+A program that speaks https can use [user/posix/tls.h](../user/posix/tls.h), as Lynx does
+([user/posix/lynx/port.c](../user/posix/lynx/port.c)): BearSSL, with Mozilla's roots as a file in the program's folder whose
+hash is built in. `HOME` and `TMPDIR` are that folder.
+
 A program that draws all over its window can use [ncurses](../third_party/ncurses), as `tty-clock`
 does: link `build/ncurses/libncurses.a`. The terminal's description is
 [user/posix/leanos.ti](../user/posix/leanos.ti), compiled in (`TERM=leanos`); there is no terminfo
@@ -735,11 +739,11 @@ not proved (TRUST.md, Known gaps).
   `NET_ALLOW`, and `NET_OPEN`, `NET_SEND`, `NET_RECV` and `NET_CLOSE` for a program's own TCP
   connection), on a small client stack in [user/netstack.h](../user/netstack.h) over the
   Ethernet port or a USB network adapter (DHCP, DNS, ICMP, TCP, HTTP/1.0, SNTP). https is
-  `web`'s own ([user/tls.h](../user/tls.h)), over such a connection. Requests use the same 4-page
+  the program's own ([user/posix/tls.h](../user/posix/tls.h), which Lynx uses), over such a connection. Requests use the same 4-page
   buffer grant as the file server. Only a call is a request; the name or URL is copied out
   of the buffer before it is read; and a page gets 30 seconds in all, or none once the
   program that asked is gone ([test/netsafe.sh](../test/netsafe.sh)). A program in an open slot is answered only if its slot
-  was allowed for that program's hash (`run -net` in Terminal; Apps allows `web`). The stack
+  was allowed for that program's hash (`run -net` in Terminal; Apps allows `lynx`). The stack
   is being reworked, so this document stops at its interface.
 - **The input driver** ([user/input.c](../user/input.c)) holds the UART and its interrupt,
   and turns bytes into events: a plain byte is a key; `ESC m` then `d`, `u`, `D`, `U` or `v`
@@ -854,10 +858,10 @@ flowchart LR
 - **The proofs.** `proofs` runs `lake build`: every module in [LeanOS.lean](../LeanOS.lean).
   `make proofs` does only that.
 - **Cards.** The card programs (`DISK_PROGS`: hello, clock, tour, bc, snake, life, tiles,
-  fuzz, edit, web, mines, calendar, view, paint, solitaire) go on an 8 MiB image with their
+  fuzz, edit, lynx, mines, calendar, view, paint, solitaire) go on an 8 MiB image with their
   icons and `guide.txt` ([tools/mksd.py](../tools/mksd.py)): `build/sd-template.img`, which
   the tests boot. `build/sd-desktop.img` and the Pi's card hold only `CARD_PROGS` (bc, clock,
-  which there is tty-clock, kilo, lua, web), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
+  which there is tty-clock, kilo, lua, lynx), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
 - **Pi cards.** `make pi-image` builds `build/pi/kernel8.img` (kmain.c and bootcon.c without
   `LEANOS_QEMU`: switching off is the board's own, and the LED shows the boot) and
   [tools/mkpiimage.py](../tools/mkpiimage.py) writes `build/leanos-pi4.img`: 128 MiB, a

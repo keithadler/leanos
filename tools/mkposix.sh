@@ -2,13 +2,16 @@
 # Build one C program written for Unix into build/progs/NAME.elf: its sources, the runtime
 # (build/posix/leanos.o) and musl, linked by user/posix/posix.ld, which gives it writable
 # globals; then made the two pieces that go in its two code runs (user/posix/image.ld).
-# Usage: LLVM=DIR LD=LINKER [LIBS="LIBRARY.a..."] tools/mkposix.sh NAME "COMPILER FLAGS" SOURCE.c...
+# With OUT, the program goes there instead, and what it is made from beside it.
+# Usage: LLVM=DIR LD=LINKER [OUT=FILE.elf] [LIBS="LIBRARY.a..."] tools/mkposix.sh NAME "COMPILER FLAGS" SOURCE.c...
 set -eu
 cd "$(dirname "$0")/.."
 name=$1 flags=$2
 shift 2
-out=build/posix/$name
-mkdir -p "$out" build/progs
+elf=${OUT:-build/progs/$name.elf}
+out=${OUT:+$(dirname "$OUT")/parts}
+out=${out:-build/posix/$name}
+mkdir -p "$out" "$(dirname "$elf")"
 objects=()
 for f in "$@"; do
   o=$out/$(basename "$f" .c).o
@@ -23,5 +26,5 @@ pages="-z max-page-size=16 -z common-page-size=16"
 printf '.section .first,"ax"\n.global _start\n_start: .incbin "%s"\n.section .more,"ax"\n.incbin "%s"\n' \
   "$out/first.bin" "$out/more.bin" > "$out/image.s"
 "$LLVM/clang" --target=aarch64-none-elf -c "$out/image.s" -o "$out/image.o"
-"$LD" -T user/posix/image.ld $pages "$out/image.o" -o "build/progs/$name.elf"
-"$LLVM/llvm-strip" "build/progs/$name.elf"
+"$LD" -T user/posix/image.ld $pages "$out/image.o" -o "$elf"
+"$LLVM/llvm-strip" "$elf"

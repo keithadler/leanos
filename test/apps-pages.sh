@@ -8,7 +8,7 @@
 #      (maple's is hello's, the same pixels as hello's on page 1; lotus has none, and gets a
 #      tile with its initial). A click on maple starts it.
 #   2. With Apps in front again, the keys: Page Up turns back to page 2, Right selects its
-#      first program, Left goes back past the page's start, to web on page 1. Typing "zu"
+#      first program, Left goes back past the page's start, to lynx on page 1. Typing "zu"
 #      finds zulu (the last program, on page 3) and selects it; "x" finds nothing, Backspace
 #      takes it off again (the field shows "zu", with zulu selected); Return starts zulu. Escape, from the USB keyboard, clears the field.
 set -u
@@ -17,7 +17,7 @@ T=${LEANOS_TEST_DIR:-build}
 mkdir -p "$T"
 fail() { echo "FAIL: $*"; exit 1; }
 rm -f "$T"/apps-page1.* "$T"/apps-page3.* "$T"/apps-find.*
-progs="hello clock tour bc snake life tiles fuzz edit web"
+progs="hello clock tour bc snake life tiles fuzz edit lynx"
 extra="amber birch cedar dune ember fjord grove heath iris jade kelp lotus maple zulu"
 with_icon="amber cedar ember grove iris kelp maple"
 make -s $(for p in $progs; do echo "build/progs/$p.elf build/icons/$p.icon"; done) || fail "the programs did not build"
@@ -42,7 +42,7 @@ steps = [*click(*DOCK["Apps"]), wait_for("apps: opened"), pause(0.3), snap("apps
          *wclick("Apps", *MAPLE), wait_for("apps: maple started"), wait_for("hello: opened"),
          *click(*DOCK["Apps"]), pause(0.5),        # Apps in front again
          b"\x1b[5~", wait_for("apps: page 2 of 3"), b"\x1b[C", wait_for("apps: selected amber"),
-         b"\x1b[D", wait_for("apps: selected web"),
+         b"\x1b[D", wait_for("apps: selected lynx"),
          *keys("zu"), wait_for('apps: find "zu"'), b"x", wait_for('apps: find "zux"'),
          b"\x7f", wait_for('apps: find "zu"', 2), pause(0.3), snap("apps-find"), b"\r", wait_for("apps: zulu started"), wait_for("hello: opened", 2),
          *click(*DOCK["Apps"]), pause(0.5), *usb_key("esc"), wait_for("apps: find cleared")]
@@ -67,7 +67,7 @@ expected=$(printf '%s\n' \
   "apps: page 2 of 3" \
   "apps: selected amber" \
   "apps: page 1 of 3" \
-  "apps: selected web" \
+  "apps: selected lynx" \
   'apps: find "z": 2 of 24 programs' \
   "apps: selected zulu" \
   'apps: find "zu": 1 of 24 programs' \

@@ -13,7 +13,7 @@
 #      every two seconds, for ever. Terminal's `get` used to wait as long as the server
 #      liked (ten seconds after each byte), and nothing else was answered meanwhile. It
 #      must give up within NET_REQUEST_MS (30 s) and say so.
-#   3. The same server, asked by `web` in an open slot, and web killed while it waits. The
+#   3. The same server, asked by netrace in an open slot, and netrace killed while it waits. The
 #      service must drop the request at once, so the next `run` (which asks the service)
 #      starts its program right away, and a ping is answered.
 set -u
@@ -23,10 +23,11 @@ mkdir -p "$T"
 fail() { echo "FAIL: $*"; exit 1; }
 make -s build/progs/netrace.elf || fail "netrace did not build"
 card=$T/sd-netsafe.img
-python3 tools/mksd.py "$card" netrace=build/progs/netrace.elf web=build/progs/web.elf hello=build/progs/hello.elf >/dev/null \
+port=$((20000 + RANDOM % 20000))
+printf 'http://10.0.2.2:%s/slow\n' $port > "$T/url.txt"
+python3 tools/mksd.py "$card" netrace=build/progs/netrace.elf url.txt="$T/url.txt" hello=build/progs/hello.elf >/dev/null \
   || fail "no card"
 
-port=$((20000 + RANDOM % 20000))
 python3 - $port <<'SLOW' &
 import socket, sys, threading, time
 s = socket.socket()
@@ -82,8 +83,8 @@ steps = [wait_for("usb: network: address"), *front, wait_for("terminal: opened")
          *keys("ping 10.0.2.2\r"), wait_for("terminal: ping"),
          # 2. the hostile server, asked by Terminal
          *keys(f"get {url}\r"), wait_for("terminal: get"),
-         # 3. asked by web, which is then killed while it waits
-         *keys("run -net web\r"), wait_for("web: opened"), *keys(url.replace("http://", "") + "\r"), pause(3),
+         # 3. asked by netrace, which is then killed while it waits
+         *keys("run -net netrace url.txt\r"), wait_for("netrace: asks"), pause(3),
          *front, *keys("kill 10\r"), wait_for("terminal: kill 10"),
          *keys("run hello\r"), wait_for("hello: opened"), *front,
          *keys("ping 10.0.2.2\r"), wait_for("terminal: ping", 2), pause(1),
@@ -93,7 +94,7 @@ PY
 )
 status=$?
 echo "$out" > "$T/serial.txt"
-echo "$out" | grep -E "^(netrace|netsafe|usb: network: (gave|slot)|terminal: (run|get|ping|kill)|web: |hello: opened|leanos: [a-z]+ stopped)" \
+echo "$out" | grep -E "^(netrace|netsafe|usb: network: (gave|slot)|terminal: (run|get|ping|kill)|hello: opened|leanos: [a-z]+ stopped)" \
   | sed "s/:$port/:PORT/g; s/^/  | /"
 [ $status -eq 0 ] || fail "the run did not finish (status $status): the network service waits for good, or stopped?"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"

@@ -827,7 +827,7 @@ the kernel.
   What `test/netsafe.sh` does: a program from the card (`user/progs/netrace.c`) sends 200
   plain sends with the buffer changing under each, and must then be answered; a server
   that sends a byte every 2 seconds for ever is asked by Terminal, which must hear "no
-  answer" after about 30 seconds, and by `web`, which is then killed, after which the next
+  answer" after about 30 seconds, and by a program from the card, which is then killed, after which the next
   program must start within seconds. With the service as it was, the first part stops the
   USB driver. What is proved is where its memory can go: the adapter's DMA only into the driver's
   own frames (`usb_dma_own_memory`, now over `dmaOk`'s own-frames check), and what
@@ -841,11 +841,11 @@ the kernel.
   tested on. It has not run on a Pi.
 - Random numbers (`arch/rng.c`): the BCM2711's generator, mixed with SHA-256. Their quality is
   the hardware's; nothing about it is proved. Without them there is no https.
-- https (`user/tls.h`): `web` trusts BearSSL, the clock (set by NTP, which is not
+- https (`user/posix/tls.c`): Lynx trusts BearSSL, the clock (set by NTP, which is not
   authenticated: someone on your network could turn it back to when a stolen certificate was
   still good), and Mozilla's list, whose hash is built in. None of it is proved, and
-  revocation is not checked. It runs in `web`'s own task, so a mistake there reaches what
-  `web` holds and no more. `get` in Terminal is still plain http.
+  revocation is not checked. It runs in Lynx's own task, so a mistake there reaches what
+  Lynx holds and no more. `get` in Terminal is still plain http.
 - Floating point: every trap saves the program's 32 SIMD registers, FPSR, FPCR and TPIDR_EL0,
   and every return loads the next program's (`trap_common` and `restore` in `arch/boot.S`),
   so none is a way for one program to see or tell another anything. That is assembly,

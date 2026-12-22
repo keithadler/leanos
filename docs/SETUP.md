@@ -129,7 +129,7 @@ spaces: `apps` is the Apps window, anything else is a program on the card, and t
 ends up in front. To change it, in Terminal:
 
 ```
-write startup.txt apps web
+write startup.txt apps clock
 ```
 
 ## 4. Other ways to run it

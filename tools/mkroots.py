@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Turns a list of root certificates (PEM) into the file web reads them from, and a header with
-its SHA-256, which web checks before it trusts a byte of it (user/tls.h).
+"""Turns a list of root certificates (PEM) into the file a program reads them from, and a header with
+its SHA-256, which it checks before it trusts a byte of it (user/posix/tls.c).
 
 roots.bin, all numbers little-endian: "LEANROOT", the count, 0; an index, sorted, of the count's
 entries (the SHA-256 of a root's subject name as DER, where its record starts, its length);
@@ -17,7 +17,7 @@ import sys
 
 CURVES = {bytes.fromhex("2a8648ce3d030107"): 23, bytes.fromhex("2b81040022"): 24, bytes.fromhex("2b81040023"): 25}
 RSA, EC = bytes.fromhex("2a864886f70d010101"), bytes.fromhex("2a8648ce3d0201")
-NAME_MAX, KEY_MAX = 256, 512          # what user/tls.h has room for
+NAME_MAX, KEY_MAX = 256, 512          # what user/posix/tls.c has room for
 
 
 def der(b, at):
@@ -63,7 +63,7 @@ def main():
     records = []
     for m in re.finditer(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", pem, re.S):
         name, kind, curve, a, b = root(base64.b64decode(m.group(1)))
-        assert len(name) <= NAME_MAX and len(a) <= KEY_MAX and len(b) <= 8, "a root too large for user/tls.h"
+        assert len(name) <= NAME_MAX and len(a) <= KEY_MAX and len(b) <= 8, "a root too large for user/posix/tls.c"
         records.append((hashlib.sha256(name).digest(), struct.pack("<HBBHH", len(name), kind, curve, len(a), len(b)) + name + a + b))
     records.sort()
     assert records, "no certificates"

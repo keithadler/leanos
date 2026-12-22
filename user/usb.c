@@ -561,7 +561,7 @@ static int net_send(const unsigned char *frame, unsigned len) {
 static u64 net_now(void) { return millis(); }
 
 /* A number nobody can guess. If the hardware gives the kernel none, the clock's low bits,
-   stirred: the network still works, and a page over https does not (web asks the kernel
+   stirred: the network still works, and a page over https does not (lynx asks the kernel
    itself, and will not do without). */
 static unsigned net_random(void) {
     struct usb *u = U;

@@ -1,7 +1,8 @@
 # Third-party assets
 
 leanos's code is MIT (see [LICENSE](LICENSE)). These are built into the system image or its
-card and keep their own licenses. Nothing GPL-licensed goes into the image.
+card and keep their own licenses. The system itself has
+nothing GPL-licensed in it. One program on the card is: Lynx, a program of its own, whose whole source is here.
 
 | Asset | Files | Source | License |
 |---|---|---|---|
@@ -9,14 +10,15 @@ card and keep their own licenses. Nothing GPL-licensed goes into the image.
 | JetBrains Mono 2.304 (Regular), Terminal's font | `assets/fonts/JetBrainsMono-Regular.ttf` | [JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono) tag v2.304 | SIL Open Font License 1.1, [`assets/fonts/JetBrainsMono-OFL.txt`](assets/fonts/JetBrainsMono-OFL.txt) |
 | Fluent Emoji 3D: Memo, File folder, Laptop, Gear, Locked, Rocket, Alarm clock, Abacus, Shield, Globe with meridians, Snake, Seedling, Game die, Waving hand, Lady beetle, Pencil, Bomb, Spiral calendar, Framed picture, Artist palette, Joker | `assets/icons/*.png` | [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji) | MIT, [`assets/icons/LICENSE`](assets/icons/LICENSE) |
 
-| BearSSL 0.6, the files `web` needs, unchanged | `third_party/bearssl/` | [bearssl.org](https://bearssl.org/) | MIT, [`LICENSE.txt`](third_party/bearssl/LICENSE.txt) |
+| BearSSL 0.6, the files Lynx's https needs, unchanged | `third_party/bearssl/` | [bearssl.org](https://bearssl.org/) | MIT, [`LICENSE.txt`](third_party/bearssl/LICENSE.txt) |
 | musl 1.2.5, the parts programs use, unchanged | `third_party/musl/` | [musl.libc.org](https://musl.libc.org/) | MIT, [`COPYRIGHT`](third_party/musl/COPYRIGHT) |
 | Lua 5.4.8, unchanged | `third_party/lua/` | [lua.org](https://www.lua.org/) | MIT, [`LICENSE`](third_party/lua/LICENSE) |
 | kilo, unchanged | `third_party/kilo/` | [antirez/kilo](https://github.com/antirez/kilo) | BSD 2-clause, [`LICENSE`](third_party/kilo/LICENSE) |
 | bc 7.0.3, unchanged | `third_party/bc/` | [gavinhoward/bc](https://github.com/gavinhoward/bc) | BSD 2-clause, [`LICENSE.md`](third_party/bc/LICENSE.md) |
 | tty-clock, unchanged | `third_party/tty-clock/` | [xorg62/tty-clock](https://github.com/xorg62/tty-clock) | BSD 3-clause, [`LICENSE`](third_party/tty-clock/LICENSE) |
+| Lynx 2.9.3, the files leanos builds, unchanged | `third_party/lynx/` | [invisible-island.net](https://lynx.invisible-island.net/) | GPL 2.0, [`COPYING`](third_party/lynx/COPYING), [`COPYHEADER`](third_party/lynx/COPYHEADER) |
 | ncurses 6.6, the plain library, unchanged | `third_party/ncurses/` | [invisible-island.net](https://invisible-island.net/ncurses/) | MIT-style, [`COPYING`](third_party/ncurses/COPYING) |
-| Mozilla's root certificates (as `apps/web/roots.bin` on the card) | `third_party/roots/cacert.pem` | [curl.se](https://curl.se/docs/caextract.html) | MPL 2.0 |
+| Mozilla's root certificates (as `apps/lynx/roots.bin` on the card) | `third_party/roots/cacert.pem` | [curl.se](https://curl.se/docs/caextract.html) | MPL 2.0 |
 
 The fonts are rasterized and the icons scaled at build time by `tools/mkassets.py` and
 `tools/mkicon.py`, which have their own TrueType reader and PNG decoder; the build downloads

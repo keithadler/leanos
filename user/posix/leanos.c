@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/random.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -122,6 +123,8 @@ static void say(const char *a, const char *b) {
     put_s(&l, "\n");
     flush(&l);
 }
+/* For a port that has something to say in the log. */
+void __leanos_log(const char *a, const char *b) { say(a, b); }
 
 /* ---- the terminal's screen ---- */
 
@@ -598,7 +601,7 @@ static long sock_read(struct file *f, char *b, u64 n, long flags) {
     while (n) {
         while (!net_fill()) {
             if ((f->flags & O_NONBLOCK) || (flags & MSG_DONTWAIT)) return done ? (long)done : -EAGAIN;
-            breathe(5);
+            breathe(1);
         }
         if (!S.netlen) return done ? (long)done : S.conn_end == 2 ? -ECONNRESET : 0;
         u64 k = (u64)S.netlen < n - done ? (u64)S.netlen : n - done;
@@ -1016,7 +1019,7 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
                 p[tty].revents |= POLLIN;
             }
             if (hits || left == 0 || (tty >= 0 && !net)) return hits;
-            if (tty < 0) breathe(net && (left < 0 || left > 5) ? 5 : left < 0 || left > 50 ? 50 : (u64)left);
+            if (tty < 0) breathe(net && (left < 0 || left > 1) ? 1 : left < 0 || left > 50 ? 50 : (u64)left);
         }
     }
     case SYS_getcwd:
@@ -1065,6 +1068,14 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
     }
 }
 
+/* musl's is among the Linux-only calls, which are not here (tools/mkmusl.sh). */
+ssize_t getrandom(void *b, size_t n, unsigned flags) {
+    long r = __leanos_syscall(SYS_getrandom, (long)b, (long)n, flags, 0, 0, 0);
+    if (r >= 0) return r;
+    errno = (int)-r;
+    return -1;
+}
+
 /* ---- the start ---- */
 
 int main();
@@ -1091,7 +1102,7 @@ __attribute__((noreturn, used)) static void begin(void) {
     S.tio.c_cc[VMIN] = 1;
 
     static char names[NARGS][FS_PATH_MAX + 2];
-    static u64 args[NARGS + NOPTS + 16];                /* argv, 0, environment, 0, the auxiliary vector */
+    static u64 args[NARGS + NOPTS + 17];                /* argv, 0, environment, 0, the auxiliary vector */
     int argc = 1, files;
     const char *argv[NARGS + NOPTS];
     if (__leanos_options) while (argc <= NOPTS && __leanos_options[argc - 1]) { argv[argc] = __leanos_options[argc - 1]; argc++; }
@@ -1117,7 +1128,9 @@ __attribute__((noreturn, used)) static void begin(void) {
     for (; k < argc; k++) args[k] = (u64)argv[k];
     set_zone();
     args[++k] = (u64)"TERM=leanos";             /* user/posix/leanos.ti */
-    args[++k] = (u64)"HOME=.";
+    static char home[8 + FS_PATH_MAX] = "HOME=/", tmp[8 + FS_PATH_MAX + 1] = "TMPDIR=/";
+    args[++k] = (u64)strcat(home, S.own);       /* the one folder it may write in */
+    args[++k] = (u64)strcat(tmp, S.own);
     args[++k] = (u64)S.tz;
     ++k;
     static u64 seed[2];

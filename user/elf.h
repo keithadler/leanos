@@ -57,7 +57,7 @@ enum { PT_LOAD = 1, PF_W = 2, EM_AARCH64 = 183, ET_EXEC = 2 };
 #define ICON_NAME_AT (4 * 4096UL - 16)  /* the name: 15 bytes and a 0 */
 #define ICON_MAX (ICON_NAME_AT - 8)
 
-/* A program of 48 to 60 KiB (web, with its TLS) leaves no room for that. It gets its name
+/* A program whose first run is 48 to 60 KiB full leaves no room for that. It gets its name
    alone, in the last page: another marker, and the name at the very end. The display shows
    the dock's own icon for a program pinned there. */
 #define NAME_IMAGE_PAGE 15
