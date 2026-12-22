@@ -10,6 +10,10 @@
    slowly the other side sends, and ends at once if the program that asked is stopped: until
    it ends the service answers nobody else.
 
+   A connection (OPEN, SEND, RECV, CLOSE) is for a program that does its own talking, as web
+   does for https: the service carries bytes and never sees what is in them. A program's
+   connection is closed when the program is gone.
+
    A program from the card is answered only if Terminal allowed it (`run -net`): the USB
    driver keeps, per open slot, the hash of the program allowed there (the kernel measured
    it, `bootinfo`), and refuses anything else in that slot with NET_DENIED. Setting the
@@ -24,11 +28,18 @@ enum {
     NET_GET = 3,      /* fetch the http:// URL at byte 0: x2 = the body's size, x3 = the HTTP status */
     NET_READ = 4,     /* the body of the last GET, from offset `arg`, into the data area: x2 = bytes */
     NET_ALLOW = 6,    /* Terminal: allow (arg >> 8 & 1) the program now in open slot (arg & 255) */
+    NET_OPEN = 8,     /* connect over TCP to host:port at byte 0: x2 = the connection. A program has
+                         one: opening another closes it */
+    NET_SEND = 9,     /* send (arg >> 8) bytes, at most NET_SEND_MAX, of the data area on connection
+                         (arg & 255), and wait until the other side has them */
+    NET_RECV = 10,    /* what came on connection `arg`, into the data area, without waiting: x2 = bytes;
+                         x3 = 1 once the other side has closed and all of it was read, 2 if it broke */
+    NET_CLOSE = 11,   /* done with connection `arg` */
     NET_TIME = 5,     /* ask the time server at byte 0 (host[:port]) and set the kernel's time of
                          day from it: x2 = Unix seconds */
 };
 enum { NET_OK = 0, NET_NO_DEVICE = 1, NET_NO_ADDRESS = 2, NET_NO_HOST = 3, NET_NO_ANSWER = 4,
-       NET_UNSUPPORTED = 5, NET_BAD = 6, NET_NO_SERVICE = 7, NET_DENIED = 8 };
+       NET_UNSUPPORTED = 5, NET_BAD = 6, NET_NO_SERVICE = 7, NET_DENIED = 8, NET_BUSY = 9, NET_NO_CABLE = 10 };
 
 struct net_info {
     unsigned ip, mask, gateway, dns;
@@ -42,6 +53,7 @@ struct net_info {
 #define NET_DATA_OFF 256
 #define NET_CHUNK (NET_BUF_PAGES * 4096 - NET_DATA_OFF)
 #define NET_BODY_MAX (512 * 1024)
+#define NET_SEND_MAX 4096
 
 #ifndef NET_SERVER
 #define NET_ENDPOINT 12     /* Terminal's and Apps' capability to endpoint 2 */

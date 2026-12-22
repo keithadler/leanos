@@ -720,10 +720,17 @@ structure Reply where
   the cache over `usbB` bytes at `usbA`. See `sysXhci`, and ROADMAP.md (stage 7, USB part
   2) for exactly what the machine layer does with each. -/
   xhciOp : Nat
+  /-- the Pi 4's Ethernet controller, for the holder of the USB capability, or random
+  numbers, for anyone (0 = nothing), with operands `usbA` and `usbB` (`usbOp` and `xhciOp`
+  are 0): 1 read Ethernet register `usbA` · 2 write `usbB` to Ethernet register `usbA` ·
+  3 send `usbB` bytes of transmit buffer `usbA` · 4 make receive buffer `usbA` consistent
+  between the cache and memory · 5 reset the controller and point its rings at the packet
+  buffers (`ethBuf`) · 6 five random numbers. See `sysEth` and `sysRandom`. -/
+  devOp : Nat
 
 /-- The call returns to the caller with result registers `r`. -/
 def ret (s : KState) (t : Task) (r : List Nat) : Reply :=
-  ⟨setTask s s.cur { t with result := r }, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+  ⟨setTask s s.cur { t with result := r }, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
 
 /-- Where the frame pool starts: frame `f < poolFrames` is at `frameBase + f * pageSize`. -/
 def frameBase : Nat := 0x04000000
@@ -756,13 +763,13 @@ def sysMap (s : KState) (t : Task) (ci vpn : Nat) : Reply :=
       if vpn + count ≤ userPages && c.rights.r && validRun s base count then
         ⟨setTask s s.cur { t with maps := app (runMaps vpn base c.rights count)
                                                (dropRange vpn count t.maps),
-                                  result := 0 :: .nil }, 0, 0, true, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+                                  result := 0 :: .nil }, 0, 0, true, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
       else ret s t (eBadArg :: .nil)
     | _ => ret s t (eBadArg :: .nil)
 
 /-- Unmap pages `vpn` to `vpn + count - 1`. -/
 def sysUnmap (s : KState) (t : Task) (vpn count : Nat) : Reply :=
-  ⟨setTask s s.cur { t with maps := dropRange vpn count t.maps, result := 0 :: .nil }, 0, 0, true, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+  ⟨setTask s s.cur { t with maps := dropRange vpn count t.maps, result := 0 :: .nil }, 0, 0, true, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
 
 /-- The object a derived capability names: for a run of frames, the `count` frames from
 `offset` on (`count = 0`: all of them from `offset` on), if they lie inside the run. -/
@@ -822,7 +829,7 @@ def sysWrite (s : KState) (t : Task) (va n : Nat) : Reply :=
   else if n ≤ maxWrite ∧ userBase ≤ va ∧
       allReadable t.maps ((va - userBase) / pageSize)
         ((va + n - 1 - userBase) / pageSize + 1 - (va - userBase) / pageSize) = true then
-    ⟨setTask s s.cur { t with result := 0 :: n :: .nil }, va, n, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+    ⟨setTask s s.cur { t with result := 0 :: n :: .nil }, va, n, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
   else ret s t (eBadArg :: .nil)
 
 /-- The capability a send carries: none if `gi = 0`, else capability `gi - 1`, which must be
@@ -862,12 +869,12 @@ def sysSend (s : KState) (t : Task) (ci w0 w1 w2 gi : Nat) (call : Bool) : Reply
               | some u' =>
                 if call then
                   ⟨schedule (wake (setTask (setTask s j u') s.cur { t with status := .awaiting j, result := .nil }) j),
-                    0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+                    0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
                 else ret (wake (setTask s j u') j) t (0 :: .nil)
               | none => ret s t (eFull :: .nil)
             | none => ret s t (eBadArg :: .nil)
           | none =>
-            ⟨schedule (setTask s s.cur { t with status := .sending e m, result := .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+            ⟨schedule (setTask s s.cur { t with status := .sending e m, result := .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
       else ret s t (eBadArg :: .nil)
     | _ => ret s t (eBadArg :: .nil)
 
@@ -896,12 +903,12 @@ def sysRecv (s : KState) (t : Task) (ci : Nat) (block : Bool) (deadline : Nat) :
             | some t' =>
               let u' : Task := if m.call then { u with status := .awaiting s.cur, result := .nil }
                                else { u with status := .ready, result := 0 :: .nil }
-              ⟨serve (wakeSender m.call (setTask (setTask s j u') s.cur t') j) e j, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+              ⟨serve (wakeSender m.call (setTask (setTask s j u') s.cur t') j) e j, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
             | none => ret s t (eFull :: .nil)
           | none => ret s t (eBadArg :: .nil)
         | none =>
           if block then
-            ⟨schedule (setTask s s.cur { t with status := .receiving e deadline, result := .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+            ⟨schedule (setTask s s.cur { t with status := .receiving e deadline, result := .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
           else ret s t (eTimeout :: .nil)
       else ret s t (eBadArg :: .nil)
     | _ => ret s t (eBadArg :: .nil)
@@ -939,7 +946,7 @@ def sysIrqWait (s : KState) (t : Task) (ci : Nat) : Reply :=
     match c.obj with
     | .irq n =>
       if hasLine n s.pending then ret { s with pending := dropLine n s.pending } t (0 :: .nil)
-      else ⟨schedule (setTask s s.cur { t with status := .waitingIrq n, result := .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+      else ⟨schedule (setTask s s.cur { t with status := .waitingIrq n, result := .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
     | _ => ret s t (eBadArg :: .nil)
 
 /-- The holder of an interrupt has dealt with it: let it fire again. -/
@@ -1014,7 +1021,7 @@ def sysBlock (s : KState) (t : Task) (ci idx va count : Nat) (write : Bool) : Re
     match c.obj with
     | .blocks b n =>
       if runFits (runLen count) idx n && capRightFor write c.rights && runPageOk t.maps va (runLen count) write then
-        ⟨setTask s s.cur { t with result := 0 :: .nil }, va, 0, false, 0, 0, ioRun write (runLen count), b + idx, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+        ⟨setTask s s.cur { t with result := 0 :: .nil }, va, 0, false, 0, 0, ioRun write (runLen count), b + idx, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
       else ret s t (eBadArg :: .nil)
     | _ => ret s t (eBadArg :: .nil)
 
@@ -1037,7 +1044,7 @@ def sysPower (s : KState) (t : Task) (ci action : Nat) : Reply :=
     match c.obj with
     | .power =>
       if c.rights.w && Nat.ble action 1 then
-        ⟨setTask s s.cur { t with result := 0 :: .nil }, 0, 0, false, 0, 0, 0, 0, 0, action + 1, 0, 0, 0, 0, 0, 0, 0⟩
+        ⟨setTask s s.cur { t with result := 0 :: .nil }, 0, 0, false, 0, 0, 0, 0, 0, action + 1, 0, 0, 0, 0, 0, 0, 0, 0⟩
       else ret s t (eBadArg :: .nil)
     | _ => ret s t (eBadArg :: .nil)
 
@@ -1077,7 +1084,7 @@ def sysBoard (s : KState) (t : Task) (ci what value : Nat) : Reply :=
     | .board =>
       let req := boardRequest what value
       if !(req == 0) && (if boardChanges req then c.rights.w else c.rights.r) then
-        ⟨setTask s s.cur { t with result := 0 :: .nil }, 0, 0, false, 0, 0, 0, 0, 0, 0, req, 0, 0, 0, 0, 0, 0⟩
+        ⟨setTask s s.cur { t with result := 0 :: .nil }, 0, 0, false, 0, 0, 0, 0, 0, 0, req, 0, 0, 0, 0, 0, 0, 0⟩
       else ret s t (eBadArg :: .nil)
     | _ => ret s t (eBadArg :: .nil)
 
@@ -1137,7 +1144,7 @@ def nthD (l : List Nat) (i : Nat) : Nat := match nth? l i with | some v => v | n
 
 /-- A reply that asks the machine layer for something on the USB controller. -/
 def usbReply (s : KState) (t : Task) (op a b c d : Nat) : Reply :=
-  ⟨setTask s s.cur { t with result := 0 :: .nil }, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, op, a, b, c, d, 0⟩
+  ⟨setTask s s.cur { t with result := 0 :: .nil }, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, op, a, b, c, d, 0, 0⟩
 
 /-- `usb(cap, op, reg, value)`: op 0 reads register `reg`, op 1 writes `value` to it. -/
 def sysUsb (s : KState) (t : Task) (ci op reg value : Nat) : Reply :=
@@ -1407,6 +1414,72 @@ def sysXhci (s : KState) (t : Task) (ci op x y z : Nat) : Reply :=
       else ret s t (eBadArg :: .nil)
     | _ => ret s t (eBadArg :: .nil)
 
+/-! ## The Ethernet port
+
+The Pi 4's own Ethernet port is a GENET v5 controller. It moves packets by DMA, with no
+IOMMU to stop it, but keeps its descriptors (a buffer's address and length) in its own
+registers, not in memory. So the only addresses it ever holds are the ones written to
+those registers, and the driver never writes them: the kernel fixes where each packet
+buffer is (`ethBuf`: 24 buffers of 2 KiB in the driver's own frames), the machine layer
+writes just those addresses, and `eth` lets the driver write four other registers, none of
+which holds an address or says where a ring is. `eth_dma_own_memory` in `LeanOS/Eth.lean`
+is the theorem. -/
+
+/-- Where the packet buffers are: 12 pages of the driver's spare run, from its page 148. -/
+def ethPage : Nat := 148
+def ethBase : Nat := frameBase + (framesPerTask * usbTask + 28 + ethPage) * pageSize
+/-- Buffers 0 to 15 receive, 16 to 23 send; each is 2 KiB. -/
+def ethRx : Nat := 16
+def ethTx : Nat := 8
+def ethBufBytes : Nat := 2048
+def ethBuf (k : Nat) : Nat := ethBase + ethBufBytes * (k % (ethRx + ethTx))
+/-- The longest frame sent: 1514 bytes, and room for a VLAN tag. -/
+def ethMaxFrame : Nat := 1518
+
+/-- The registers the driver may write: EXT_RGMII_OOB_CTRL (0x8C, the link to the PHY),
+UMAC_CMD (0x808, speed, send and receive on), MDIO_CMD (0xE14, the PHY's registers), and how
+far it has read the receive ring (0x300C), which is a count of packets, not a place. -/
+def ethWriteOk (reg v : Nat) : Bool :=
+  if reg == 0x8C || reg == 0x808 || reg == 0xE14 then ltB v 4294967296
+  else if reg == 0x300C then ltB v 65536
+  else false
+
+/-- A reply that asks the machine layer for something on the Ethernet controller. -/
+def ethReply (s : KState) (t : Task) (op a b : Nat) : Reply :=
+  { usbReply s t 0 a b 0 0 with devOp := op }
+
+/-- `eth(cap, op, x, y)`, through a USB capability (read right to read, write right for the
+rest): op 0 read register `x` · 1 write `y` to register `x` · 2 send the first `y` bytes of
+transmit buffer `x` · 3 make receive buffer `x` consistent, before reading what came in or
+giving it back · 4 reset the controller and set up its rings. -/
+def sysEth (s : KState) (t : Task) (ci op x y : Nat) : Reply :=
+  match nth? t.caps ci with
+  | none => ret s t (eNoCap :: .nil)
+  | some c =>
+    match c.obj with
+    | .usbHost =>
+      if op = 0 then
+        if c.rights.r && x % 4 == 0 && ltB x 65536 then ethReply s t 1 x 0 else ret s t (eBadArg :: .nil)
+      else if !c.rights.w then ret s t (eBadArg :: .nil)
+      else if op = 1 then
+        if ethWriteOk x y then ethReply s t 2 x y else ret s t (eBadArg :: .nil)
+      else if op = 2 then
+        if ltB x ethTx && Nat.ble 14 y && Nat.ble y ethMaxFrame then ethReply s t 3 x y
+        else ret s t (eBadArg :: .nil)
+      else if op = 3 then
+        if ltB x ethRx then ethReply s t 4 x 0 else ret s t (eBadArg :: .nil)
+      else if op = 4 then ethReply s t 5 0 0
+      else ret s t (eBadArg :: .nil)
+    | _ => ret s t (eBadArg :: .nil)
+
+/-! ## Random numbers -/
+
+/-- `random`: five numbers from the hardware's random number generator, for any task (keys,
+and sequence numbers nobody can guess). The machine layer hands them back as `boardDone`
+does, or an I/O error if the hardware gives none: never a weaker substitute. -/
+def sysRandom (s : KState) (t : Task) : Reply :=
+  { usbReply s t 0 0 0 0 0 with devOp := 6 }
+
 /-- What the xHCI memory holds from boot, as 64-bit words (word `i` at byte `8i`; in the
 input contexts, at the byte it would have if each context took 64 bytes): the DCBAA (the
 scratchpad array, then each slot's device context, slots past the sixteenth sharing
@@ -1465,9 +1538,9 @@ def sysSetWall (s : KState) (t : Task) (ci secs : Nat) : Reply :=
 run; 0 just lets the next ready task run. -/
 def sysSleep (s : KState) (t : Task) (ms : Nat) : Reply :=
   let ticks := (ms + tickMs - 1) / tickMs
-  if ticks = 0 then ⟨schedule (setTask s s.cur { t with result := 0 :: .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+  if ticks = 0 then ⟨schedule (setTask s s.cur { t with result := 0 :: .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
   else ⟨schedule (setTask s s.cur { t with status := .sleeping (s.now + ticks), result := .nil }),
-        0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+        0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
 
 /-! ## Dropping a capability -/
 
@@ -1544,7 +1617,7 @@ def sysDrop (s : KState) (t : Task) (ci : Nat) : Reply :=
   | some _ =>
     let cs := removeNth t.caps ci
     ⟨setTask s s.cur { t with caps := cs, maps := keepBacked cs t.maps, result := 0 :: .nil },
-      0, 0, true, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+      0, 0, true, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
 
 /-! ## Starting programs, and taking back what they shared -/
 
@@ -1666,7 +1739,7 @@ def sysStart (s : KState) (t : Task) (ci src len : Nat) : Reply :=
         if startable u.status && !(k == s.cur) && imageOk (dropMaps k t.maps) k src len then
           let s1 : KState := setTask { s with tasks := revokeAll k s.tasks } k (mkTask k)
           match nth? s1.tasks s.cur with
-          | some t1 => ⟨setTask s1 s.cur { t1 with result := 0 :: .nil }, src, 0, true, 0, k + 1, 0, 0, len, 0, 0, 0, 0, 0, 0, 0, 0⟩
+          | some t1 => ⟨setTask s1 s.cur { t1 with result := 0 :: .nil }, src, 0, true, 0, k + 1, 0, 0, len, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
           | none => ret s t (eBadArg :: .nil)
         else ret s t (eBadArg :: .nil)
       | none => ret s t (eBadArg :: .nil)
@@ -1744,11 +1817,11 @@ def sysBootInfo (s : KState) (t : Task) (i : Nat) : Reply :=
 def runCall (s : KState) (t : Task) (num a0 a1 a2 a3 a4 : Nat) : Reply :=
   match num with
   | 0 => sysWrite s t a0 a1
-  | 1 => ⟨schedule (setTask s s.cur { t with result := 0 :: .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+  | 1 => ⟨schedule (setTask s s.cur { t with result := 0 :: .nil }), 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
   | 2 => sysMap s t a0 a1
   | 3 => sysUnmap s t a0 a1
   | 4 => sysDerive s t a0 a1 a2 a3
-  | 5 => ⟨killCurrent s, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+  | 5 => ⟨killCurrent s, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
   | 6 => sysCapInfo s t a0
   | 7 => ret s t (0 :: s.cur :: .nil)
   | 8 => sysSend s t a0 a1 a2 a3 a4 false
@@ -1772,6 +1845,8 @@ def runCall (s : KState) (t : Task) (num a0 a1 a2 a3 a4 : Nat) : Reply :=
   | 26 => sysStop s t a0
   | 27 => sysSetWall s t a0 a1
   | 28 => sysXhci s t a0 a1 a2 a3 a4
+  | 29 => sysEth s t a0 a1 a2 a3
+  | 30 => sysRandom s t
   | _ => ret s t (eNoCall :: .nil)
 
 /-- System call `num` from the current task with arguments `a0` to `a4`:
@@ -1789,14 +1864,16 @@ def runCall (s : KState) (t : Task) (num a0 a1 a2 a3 a4 : Nat) : Reply :=
   26 stop(cap): stop the program in the slot a launch capability names
   27 setwall(cap, secs): say what time of day it is (the time capability's holder)
   28 xhci(cap, op, x, y, z): the xHCI controller's registers and memory (`sysXhci`)
+  29 eth(cap, op, x, y): the Ethernet controller's registers and packet buffers (`sysEth`)
+  30 random: five random numbers from the hardware
 Only a running (ready) task makes system calls; anything else is ignored. -/
 def syscall (s : KState) (num a0 a1 a2 a3 a4 : Nat) : Reply :=
   match nth? s.tasks s.cur with
-  | none => ⟨s, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
+  | none => ⟨s, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
   | some t =>
     match t.status with
     | .ready => runCall s t num a0 a1 a2 a3 a4
-    | _ => ⟨s, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩  -- only a running task makes system calls
+    | _ => ⟨s, 0, 0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩  -- only a running task makes system calls
 
 /-- The machine layer has loaded task `j`'s result registers; forget them. -/
 def clearResult (s : KState) (j : Nat) : KState :=
@@ -1845,6 +1922,9 @@ def enter (s : KState) (c b0 b1 b2 : Nat) : KState := { s with cur := c, busy :=
 @[export leanos_reply_usb_c] def exRUsbC (r : Reply) : Nat := r.usbC
 @[export leanos_reply_usb_d] def exRUsbD (r : Reply) : Nat := r.usbD
 @[export leanos_reply_xhci_op] def exRXhciOp (r : Reply) : Nat := r.xhciOp
+@[export leanos_reply_dev_op] def exRDevOp (r : Reply) : Nat := r.devOp
+/-- Where packet buffer `k` is, physically. -/
+@[export leanos_eth_buf] def exEthBuf (k : Nat) : Nat := ethBuf k
 /-- Word `i` of what the xHCI memory holds from boot (`xhciBoot`), and where it starts. -/
 @[export leanos_xhci_boot] def exXhciBoot (i : Nat) : Nat := xhciBoot i
 @[export leanos_xhci_base] def exXhciBase (u : Nat) : Nat := xhciBase + u * 0

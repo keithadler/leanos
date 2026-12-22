@@ -374,6 +374,28 @@ mutant "a call ignores the limit of 8 reply slots" \
   "  if len callers ≤ maxCallers then" "  if true then"
 mutant "an interrupt that is already pending is queued again" \
   "  | none => if hasLine n s.pending then s else { s with pending := snoc s.pending n }" "  | none => { s with pending := snoc s.pending n }"
+# the Ethernet port (LeanOS/Eth.lean)
+mutant "eth lets the driver write a descriptor's address" \
+  "  else if reg == 0x300C then ltB v 65536" "  else if reg == 0x2004 then ltB v 4294967296
+  else if reg == 0x300C then ltB v 65536"
+mutant "eth lets the driver move the receive ring" \
+  "  else if reg == 0x300C then ltB v 65536" "  else if reg == 0x300C || reg == 0x3014 then ltB v 65536"
+mutant "eth sends a frame longer than a packet buffer" \
+  "def ethMaxFrame : Nat := 1518" "def ethMaxFrame : Nat := 4096"
+mutant "eth sends from a buffer that is not there" \
+  "        if ltB x ethTx && Nat.ble 14 y" "        if Nat.ble 14 y"
+mutant "eth ignores the write check" \
+  "        if ethWriteOk x y then ethReply s t 2 x y else" "        if ltB x 65536 then ethReply s t 2 x y else"
+mutant "the packet buffers start two pages later, in the xHCI memory" \
+  "def ethPage : Nat := 148" "def ethPage : Nat := 153"
+mutant "the packet buffers run on without end" \
+  "ethBase + ethBufBytes * (k % (ethRx + ethTx))" "ethBase + ethBufBytes * k"
+mutant "the board's capability drives the Ethernet port" \
+  "    | .usbHost =>
+      if op = 0 then
+        if c.rights.r && x % 4 == 0 && ltB x 65536" "    | .usbHost | .board =>
+      if op = 0 then
+        if c.rights.r && x % 4 == 0 && ltB x 65536"
 mutant_journal "the journal writes home before the commit" \
   "  jw J 0 (t.map Prod.snd) ++
     (J, .header t.length (t.map Prod.fst) (csum (t.map Prod.snd))) :: (t ++ (J, clean) :: .nil)" "  jw J 0 (t.map Prod.snd) ++ t ++

@@ -569,6 +569,7 @@ theorem runCall_xhci {s : KState} {t : Task} {num a0 a1 a2 a3 a4 : Nat}
             | unfold sysIrqWait | unfold sysIrqAck | unfold sysBootInfo | unfold sysStart
             | unfold sysDrop | unfold sysBlock | unfold sysSleep | unfold sysPower
             | unfold sysBoard | unfold sysStop | unfold sysSetWall | unfold sysTime
+            | unfold sysEth ethReply usbReply | unfold sysRandom
            repeat' (first | split | dsimp only)
            all_goals rfl)
         | (unfold sysUsb usbReply

@@ -1334,6 +1334,47 @@ theorem inv_sysXhci {s : KState} {t : Task} {ci op x y z : Nat} (hs : Inv s)
   obtain ⟨r, -, h⟩ := sysXhci_state s t ci op x y z
   rw [h]; exact inv_setTask hs (ht.result _)
 
+/-! ### The Ethernet controller and random numbers
+
+As with `xhci`: only the caller's result registers change, and at most one request goes to
+the machine layer. What it may ask for is proved in `LeanOS/Eth.lean`. -/
+
+theorem sysEth_shape (s : KState) (t : Task) (ci op x y : Nat) :
+    ∃ r a b o, len r ≤ 1 ∧ sysEth s t ci op x y = { ret s t r with usbA := a, usbB := b, devOp := o } := by
+  have hr : ∀ r a b o, len r ≤ 1 → ∃ r' a' b' o', len r' ≤ 1 ∧
+      ({ ret s t r with usbA := a, usbB := b, devOp := o } : Reply) =
+        { ret s t r' with usbA := a', usbB := b', devOp := o' } :=
+    fun r a b o h => ⟨r, a, b, o, h, rfl⟩
+  have he : ∀ r, len r ≤ 1 → ∃ r' a' b' o', len r' ≤ 1 ∧
+      ret s t r = { ret s t r' with usbA := a', usbB := b', devOp := o' } :=
+    fun r h => ⟨r, 0, 0, 0, h, rfl⟩
+  unfold sysEth
+  split
+  · exact he _ (Nat.le_of_ble_eq_true rfl)
+  split
+  · repeat' (first
+      | apply of_ite (P := fun r : Reply => ∃ r' a' b' o', len r' ≤ 1 ∧
+          r = { ret s t r' with usbA := a', usbB := b', devOp := o' })
+      | dsimp only)
+    all_goals first
+      | exact he _ (Nat.le_of_ble_eq_true rfl)
+      | exact hr _ _ _ _ (Nat.le_of_ble_eq_true rfl)
+  · exact he _ (Nat.le_of_ble_eq_true rfl)
+
+theorem sysEth_state (s : KState) (t : Task) (ci op x y : Nat) :
+    ∃ r, len r ≤ 1 ∧ (sysEth s t ci op x y).state = setTask s s.cur { t with result := r } := by
+  obtain ⟨r, _, _, _, hr, h⟩ := sysEth_shape s t ci op x y
+  exact ⟨r, hr, by rw [h]; rfl⟩
+
+theorem inv_sysEth {s : KState} {t : Task} {ci op x y : Nat} (hs : Inv s)
+    (ht : TaskOK (fbSane s.fbBase) s.cur t) : Inv (sysEth s t ci op x y).state := by
+  obtain ⟨r, -, h⟩ := sysEth_state s t ci op x y
+  rw [h]; exact inv_setTask hs (ht.result _)
+
+theorem inv_sysRandom {s : KState} {t : Task} (hs : Inv s)
+    (ht : TaskOK (fbSane s.fbBase) s.cur t) : Inv (sysRandom s t).state :=
+  inv_setTask hs (ht.result _)
+
 /-! ### Time -/
 
 theorem TaskOK.wake {fb : Bool} {j : Nat} {t : Task} (h : TaskOK fb j t) (now : Nat) :
@@ -1422,6 +1463,8 @@ theorem inv_syscall {s : KState} (hs : Inv s) (num a0 a1 a2 a3 a4 : Nat) :
       · exact inv_sysStop hs hto
       · exact inv_sysSetWall hs hto
       · exact inv_sysXhci hs hto
+      · exact inv_sysEth hs hto
+      · exact inv_sysRandom hs hto
       · exact inv_ret hs hto _
     · exact hs
 
@@ -2187,6 +2230,14 @@ with their own theorems (`LeanOS/Xhci.lean`). -/
     Calm s (sysXhci s t ci op x y z) := by
   obtain ⟨r, a, b, c, d, o, -, h⟩ := sysXhci_shape s t ci op x y z
   rw [h]; calm_leaf
+
+/-- Nor does `eth`, whose requests are in `Reply.devOp` (`LeanOS/Eth.lean`). -/
+@[simp] theorem sysEth_calm (s : KState) (t : Task) (ci op x y : Nat) : Calm s (sysEth s t ci op x y) := by
+  obtain ⟨r, a, b, o, -, h⟩ := sysEth_shape s t ci op x y
+  rw [h]; calm_leaf
+
+@[simp] theorem sysRandom_calm (s : KState) (t : Task) : Calm s (sysRandom s t) := by
+  unfold sysRandom; calm_leaf
 
 /-- `write` asks only to print. -/
 @[simp] theorem sysWrite_asks (s : KState) (t : Task) (va n : Nat) :

@@ -12,6 +12,7 @@
 #include "arch.h"
 #include "bootcon.h"
 #include "xhci.h"
+#include "genet.h"
 
 /* ---- the Lean kernel (LeanOS/Kernel.lean) ---- */
 lean_object *initialize_leanos_LeanOS_Kernel(uint8_t builtin);
@@ -50,6 +51,8 @@ lean_object *leanos_reply_usb_b(lean_object *r);
 lean_object *leanos_reply_usb_c(lean_object *r);
 lean_object *leanos_reply_usb_d(lean_object *r);
 lean_object *leanos_reply_xhci_op(lean_object *r);
+lean_object *leanos_reply_dev_op(lean_object *r);
+lean_object *leanos_eth_buf(lean_object *k);
 lean_object *leanos_xhci_boot(lean_object *i);
 lean_object *leanos_xhci_base(lean_object *u);
 lean_object *leanos_usb_done(lean_object *s, lean_object *v);
@@ -211,6 +214,19 @@ void kputdec(uint64_t v) {
     kputs(b + i);
 }
 
+/* Restart the whole machine through the power-management block's watchdog: a full reset
+   in a few ticks. The same on a Pi 4 and on QEMU's model of it. */
+#define PM_BASE (PERIPHERAL_BASE + 0x100000)
+#define PM_RSTC (PM_BASE + 0x1c)
+#define PM_RSTS (PM_BASE + 0x20)
+#define PM_WDOG (PM_BASE + 0x24)
+#define PM_PASSWORD 0x5a000000u
+static __attribute__((noreturn)) void restart(void) {
+    mmio_w32(PM_WDOG, PM_PASSWORD | 10);
+    mmio_w32(PM_RSTC, PM_PASSWORD | (mmio_r32(PM_RSTC) & 0xffffcfu) | 0x20u);
+    for (;;) __asm__ volatile("wfi");
+}
+
 void poweroff(void) {
 #ifdef LEANOS_QEMU
     /* Semihosting SYS_EXIT, so a test run under QEMU ends with a status. */
@@ -219,20 +235,13 @@ void poweroff(void) {
     register const uint64_t *x1 __asm__("x1") = block;
     __asm__ volatile("hlt #0xf000" :: "r"(x0), "r"(x1) : "memory");
 #endif
-    /* A Pi has no power switch the kernel can reach; stop here. */
-    for (;;) __asm__ volatile("wfi");
-}
-
-/* Restart the whole machine through the power-management block's watchdog: a full reset
-   in a few ticks. The same on a Pi 4 and on QEMU's model of it. */
-#define PM_BASE (PERIPHERAL_BASE + 0x100000)
-#define PM_RSTC (PM_BASE + 0x1c)
-#define PM_WDOG (PM_BASE + 0x24)
-#define PM_PASSWORD 0x5a000000u
-static void restart(void) {
-    mmio_w32(PM_WDOG, PM_PASSWORD | 10);
-    mmio_w32(PM_RSTC, PM_PASSWORD | (mmio_r32(PM_RSTC) & ~0x30u) | 0x20u);
-    for (;;) __asm__ volatile("wfi");
+    /* The way Linux switches a Pi off: tell the firmware, through the power-management
+       block's partition number (63, "halt"), not to boot again, then reset. The firmware
+       starts, sees it, and turns off everything it can: the red light stays on, and the Pi
+       draws little until it is unplugged and plugged in again. */
+    DSB(sy);
+    mmio_w32(PM_RSTS, PM_PASSWORD | (mmio_r32(PM_RSTS) & ~0x555u & 0xffffffu) | 0x555u);
+    restart();
 }
 
 /* ---- the panic screen ----
@@ -496,6 +505,38 @@ static void usb_a_ports(void) {
     if (pcie_start(&bar, &id, &rev)) pcie_up = xhci_probe(bar, id, rev);
 }
 
+/* ---- the Ethernet port and random numbers ----
+ * The Pi 4's own Ethernet port (arch/genet.c) and its random number generator (arch/rng.c),
+ * neither of which QEMU's raspi4b has. The controller is found, and its DMA stopped, at boot;
+ * the USB driver, which is also the network's, sets it going (`eth`, op 4). */
+#define GENET_BASE 0xFD580000UL
+uint32_t genet_r32(uint32_t off) { return mmio_r32(GENET_BASE + off); }
+void genet_w32(uint32_t off, uint32_t v) { mmio_w32(GENET_BASE + off, v); }
+void genet_clean(uint64_t pa, uint64_t len) {
+    for (uint64_t a = pa & ~63UL; a < pa + len; a += 64) __asm__ volatile("dc cvac, %0" :: "r"(a) : "memory");
+    DSB(sy);
+}
+void genet_invalidate(uint64_t pa, uint64_t len) {
+    for (uint64_t a = pa & ~63UL; a < pa + len; a += 64) __asm__ volatile("dc ivac, %0" :: "r"(a) : "memory");
+    DSB(sy);
+}
+void genet_udelay(uint64_t us) { delay_us(us); }
+uint64_t genet_buf(uint64_t k) { return nat(leanos_eth_buf(lean_box(k))); }
+int genet_mac(uint8_t mac[6]) {
+    uint32_t o[2] = {0, 0};
+    if (!mbox_tag(0x00010003, 0, 0, o, 2) || !(o[0] | o[1])) return 0;
+    for (int i = 0; i < 6; i++) mac[i] = (uint8_t)(o[i / 4] >> (8 * (i % 4)));
+    return 1;
+}
+void rng_start(int qemu);
+int rng_numbers(uint64_t v[5], int qemu);
+
+static void ethernet_port(void) {
+    if (on_qemu) kputs("leanos: no Ethernet port (QEMU)\n");
+    else genet_probe();
+    rng_start(on_qemu);
+}
+
 uint64_t xhci_boot_word(uint64_t i) { return nat(leanos_xhci_boot(lean_box(i))); }
 
 /* ---- the board, checked at boot ----
@@ -543,6 +584,7 @@ static void board_check(void) {
     if (mbox_tag(0x00028001, usb_on, 2, o, 2) && (o[1] & 3) == 1) kputs("leanos: USB controller powered on\n");
     else kputs("leanos: the firmware did not power the USB controller on; USB will not work\n");
     usb_a_ports();
+    ethernet_port();
 }
 
 /* ---- the board's settings ----
@@ -964,6 +1006,7 @@ static void load_program(uint64_t i) {
         was = pcie_open();
         xhci_before_load();
     }
+    if (genet_buf(0) >= base && genet_buf(0) < base + FRAMES_PER_TASK * PAGE_SIZE) genet_stop();
     memset((void *)base, 0, FRAMES_PER_TASK * PAGE_SIZE);
     uint64_t len = user_prog_ends[i] - user_progs[i];
     code_len[i] = len;
@@ -1071,6 +1114,7 @@ static void do_syscall(uint64_t cur) {
     uint64_t usb_c = nat(leanos_reply_usb_c((lean_inc(r), r)));
     uint64_t usb_d = nat(leanos_reply_usb_d((lean_inc(r), r)));
     uint64_t xhci_op = nat(leanos_reply_xhci_op((lean_inc(r), r)));
+    uint64_t dev_op = nat(leanos_reply_dev_op((lean_inc(r), r)));
     K = leanos_reply_state(r);
     if (unmask) gic_enable((uint32_t)(unmask - 1));
 
@@ -1110,6 +1154,18 @@ static void do_syscall(uint64_t cur) {
         pcie_close(was);
         if (!done) K = leanos_io_failed(K);
         else if (xhci_op == 1) K = leanos_usb_done(K, lean_box(v));
+    }
+    /* Random numbers, for anyone (6), or the Ethernet port (only the USB driver can:
+       `only_usb_driver_drives_eth`), which QEMU does not have: an I/O error there. */
+    if (dev_op == 6) {
+        uint64_t v[5];
+        if (rng_numbers(v, on_qemu))
+            K = leanos_board_done(K, lean_box(v[0]), lean_box(v[1]), lean_box(v[2]), lean_box(v[3]), lean_box(v[4]));
+        else K = leanos_io_failed(K);
+    } else if (dev_op) {
+        uint32_t v = 0;
+        if (!genet_request(dev_op, usb_a, usb_b, &v)) K = leanos_io_failed(K);
+        else if (dev_op == 1) K = leanos_usb_done(K, lean_box(v));
     }
     /* The display server asked (only it can: `only_display_powers`). Every file is already
        on the card: the file server writes each change through before it answers. */

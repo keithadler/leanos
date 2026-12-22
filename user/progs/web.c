@@ -410,6 +410,8 @@ static const char *net_why(u64 code) {
          : code == NET_NO_DEVICE ? "no network adapter" : code == NET_NO_ADDRESS ? "no address from the network"
          : code == NET_NO_HOST ? "no such host" : code == NET_NO_ANSWER ? "no answer"
          : code == NET_UNSUPPORTED ? "only http:// pages (no https yet)"
+         : code == NET_NO_CABLE ? "the network cable is not plugged in"
+         : code == NET_BUSY ? "the network is busy: try again"
          : code == NET_NO_SERVICE ? "the network service did not answer" : "could not load";
 }
 

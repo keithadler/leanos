@@ -117,3 +117,9 @@ open LeanOS
 #print axioms xhci_sync_own_memory
 #print axioms xhci_guard_safe
 #print axioms xhci_boot_ok
+-- the Ethernet controller's DMA, and random numbers (Eth.lean)
+#print axioms only_usb_driver_drives_eth
+#print axioms eth_dma_own_memory
+#print axioms eth_no_address_writes
+#print axioms ethBuf_apart
+#print axioms random_only_results
