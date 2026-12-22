@@ -577,6 +577,9 @@ static void go(struct web *w, struct line *l, const char *to) {
     } else copy(url, to, URL_MAX);
     const char *why = 0;
     int secure = 0;
+    /* whoever started us allows us the network just after: an address typed at once must not
+       lose to that. Not allowed for 2 s: not allowed */
+    for (int i = 0; i < 20 && net_call(&w->net, NET_INFO, 0, 0).x[1] == NET_DENIED; i++) sleep_ms(100);
     for (int hops = 0;; hops++) {
         for (int i = 0; url[i]; i++) if (url[i] == '#') { url[i] = 0; break; }    /* a place in the page: ours */
         put_s(l, "web: ");
