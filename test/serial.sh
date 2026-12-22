@@ -33,20 +33,24 @@ try:
     kb_m, kb_s = pty.openpty()           # the keyboard: a terminal serial.py reads keys from
     fcntl.ioctl(kb_s, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     log = os.path.join(T, "serial.log")
-    tool = subprocess.Popen([sys.executable, "tools/serial.py", "--device", m.group(1), "--keys", "--summary",
+    tool = subprocess.Popen([sys.executable, "tools/serial.py", "--device", m.group(1), "--keys", "--mouse", "--summary",
                              "--until", "display: key 'i' to alice", "--timeout", "60", "--log", log],
                             stdin=kb_s, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     assert "listening on" in tool.stderr.readline(), "serial.py did not start"
     time.sleep(1.5)                      # QEMU looks for a reader on the terminal once a second
     qmp.cmd("cont")
-    out, typed = [], False
+    out, opened, typed = [], False, False
     end = time.monotonic() + 60
     while time.monotonic() < end:
         line = tool.stdout.readline()
         if not line:
             break
+        line = re.sub(r"\x1b\[\?\d+[hl]", "", line)     # --mouse switches mouse reports on and off
         out.append(line.rstrip("\n"))
-        if not typed and "  leanos: idle" in line:
+        if not opened and "  leanos: idle" in line:
+            os.write(kb_m, b"\x1b[<0;25;28M\x1b[<0;25;28m")   # a click on Notes in the dock
+            opened = True
+        if not typed and "  alice: opened" in line:
             os.write(kb_m, b"Hi")        # typed at the terminal, sent down the serial line
             typed = True
     tool.wait(timeout=10)

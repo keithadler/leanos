@@ -183,7 +183,7 @@ enum { F_UI = 1, F_UI_BOLD = 2, F_SMALL = 3, F_HUGE = 4, F_MEDIUM = 5 };
 
 /* The dock. */
 #define DOCK_N 6        /* the built-in apps */
-#define NPIN 4          /* programs from the card kept in the dock */
+#define NPIN 3          /* programs from the card kept in the dock */
 #define DOCK_ALL (DOCK_N + NPIN)
 #define ICON 52
 #define ICON_GAP 14
@@ -193,10 +193,10 @@ enum { F_UI = 1, F_UI_BOLD = 2, F_SMALL = 3, F_HUGE = 4, F_MEDIUM = 5 };
 #define DOCK_X ((W - DOCK_W) / 2)
 #define DOCK_Y (H - DOCK_H - 10)
 static const char *const dock_names[DOCK_ALL] = {"Notes", "Files", "Terminal", "Settings", "Security", "Apps",
-                                                  "Clock", "Calculator", "Tour", "Web"};
+                                                  "Clock", "Calculator", "Web"};
 /* The pinned programs' files on the card. The display cannot read the card or start a
    program from it: a click asks Apps, which can, to start it (OP_PENDING, EV_LAUNCH). */
-static const char *const pin_files[NPIN] = {"clock", "calc", "tour", "web"};
+static const char *const pin_files[NPIN] = {"clock", "calc", "web"};
 #define APPS_DOCK 5
 static const int dock_slot[DOCK_N] = {0, 9, 5, 6, 7, 16};
 static const int dock_launch[DOCK_N] = {LAUNCH_FIRST, LAUNCH_FIRST + 4, LAUNCH_FIRST + 1, LAUNCH_FIRST + 2,
@@ -398,9 +398,9 @@ COLD static void splash_bar(struct state *st, int done /* 0..1000 */) {
 
 /* The boot checks: what the kernel decided about each task's code, from bootinfo. */
 /* The programs checked at boot, and their slots; the apps are checked when they start. */
-static const char *const prog_names[NPROG] = {"Notes", "Display server", "Test: mallory", "Test: carol",
-                                               "Input driver", "File server"};
-static const int prog_slot[NPROG] = {0, 1, 2, 3, 4, 8};
+static const char *const prog_names[NPROG] = {"Display server", "Input driver", "File server", "USB driver",
+                                               "Test: mallory", "Test: carol"};
+static const int prog_slot[NPROG] = {1, 4, 8, 17, 2, 3};
 
 COLD static void hex8(char *out, u64 v) {
     for (int i = 0; i < 8; i++) out[i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15];
@@ -672,6 +672,18 @@ static int pinned(const struct win *w) {
 static int running(struct state *st, int i) {
     if (i >= DOCK_N) return window_of(st, pin_files[i - DOCK_N]) >= 0;
     return run_state(dock_slot[i]) == 1;
+}
+
+/* Does the dock show a program running that is not, or the other way round? */
+static int dock_stale(struct state *st) {
+    unsigned live = 0;
+    for (int i = 0; i < DOCK_ALL; i++) live |= (unsigned)running(st, i) << i;
+    return live != st->dock_live;
+}
+
+static int has_window(struct state *st, u64 badge) {
+    for (int k = 0; k < MAX_WIN; k++) if (st->win[k].used && !st->win[k].closing && st->win[k].badge == badge) return 1;
+    return 0;
 }
 
 /* Is window k shown, and the first in the table of its program's shown windows? */
@@ -2471,6 +2483,10 @@ COLD __attribute__((section(".text.start"))) void _start(void) {
                settings wait for Apps to save them, a moment) */
             u64 left = bar_wait - (millis() - bar_at);
             if (st->unsaved && left > 100) left = 100;
+            /* Apps may run a moment with no window (at boot, or to start a program) and end
+               without a word: look again soon, so the dock's dot goes when it does */
+            if (dock_stale(st)) composite(st, DOCK_AREA_X, DOCK_Y - 44, W, DOCK_H + 44);
+            if (left > 250 && (st->dock_live >> APPS_DOCK & 1) && !has_window(st, 16)) left = 250;
             r = sys(SYS_RECVT, ENDPOINT, left ? left : 1, 0, 0, 0);
             if (r.status == FULL) park_oldest(st, &l);    /* a caller waits for a reply slot */
             if (r.status != OK) continue;

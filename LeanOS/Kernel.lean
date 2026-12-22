@@ -464,10 +464,10 @@ def openSlot (i : Nat) : Bool := Nat.ble 10 i && Nat.ble i 15
 /-- The largest program an open slot can be started with: its code run. -/
 def maxImage : Nat := 16 * 4096
 
-/-- The programs the machine layer loads and checks at boot. The apps in slots 5 (Terminal),
-6 (Settings), 7 (Security), 9 (Files) and 16 (Apps) wait until the display server launches
-them. -/
-def autostart (i : Nat) : Bool := i < 5 || i == 8 || i == 17
+/-- The programs the machine layer loads and checks at boot. The apps in slots 0 (Notes),
+5 (Terminal), 6 (Settings), 7 (Security), 9 (Files) and 16 (Apps) wait until the display
+server launches them. -/
+def autostart (i : Nat) : Bool := (0 < i && i < 5) || i == 8 || i == 17
 
 /-- Code at pages 0–15, data at 16–23, the stack in the last four pages of the window. -/
 def initMaps (i : Nat) : List Mapping :=

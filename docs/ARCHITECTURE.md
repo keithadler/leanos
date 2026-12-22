@@ -159,9 +159,9 @@ and hands the eight words to Lean. `verify` compares them with `expectedHash`, t
 makes it `dead` for good (`verify_refuses_mismatch`). An open slot has no entry: its program
 is measured, recorded and runs (`only_verified_runs` covers both cases).
 
-**The first tasks.** `autostart` in `Kernel.lean` names tasks 0 to 4 (Notes, the display
+**The first tasks.** `autostart` in `Kernel.lean` names tasks 1 to 4 (the display
 server, the two test tasks mallory and carol, the input driver), 8 (the file server) and
-17 (the USB driver). The apps (Terminal, Settings, Security, Files, Apps) wait unloaded until
+17 (the USB driver). The apps (Notes, Terminal, Settings, Security, Files, Apps) wait unloaded until
 the display server starts them with `start`; at boot it starts Apps with `@startup`, which
 opens what the card's `startup.txt` lists.
 
@@ -654,7 +654,7 @@ the release and hears moves, the release and the right button.
 
 The input and USB drivers send input as plain `send`s with an `EV_` kind in `w0`; the
 display recognizes them by badge (3, 17). It also keeps the dock (Notes, Files, Terminal,
-Settings, Security, Apps, then Clock, Calculator, Tour and Web from the card, which it asks
+Settings, Security, Apps, then Clock, Calculator and Web from the card, which it asks
 Apps to start), the menu bar (the leanos menu with Restart and Shut down, the Edit menu,
 the Window menu, the clock in the chosen time zone), minimize, zoom and Ctrl+O.
 
@@ -822,8 +822,8 @@ flowchart LR
 - **Cards.** The card programs (`DISK_PROGS`: hello, clock, tour, calc, snake, life, tiles,
   fuzz, edit, web, mines, calendar, view, paint, solitaire) go on an 8 MiB image with their
   icons and `guide.txt` ([tools/mksd.py](../tools/mksd.py)): `build/sd-template.img`, which
-  the tests boot, and `build/sd-desktop.img`, which adds `startup.txt` and view's sample
-  pictures. `make run` copies the latter to `build/sd.img` once and keeps it.
+  the tests boot. `build/sd-desktop.img` and the Pi's card hold only `CARD_PROGS` (clock,
+  calc, edit, web), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
 - **Pi cards.** `make pi-image` builds `build/pi/kernel8.img` (kmain.c and bootcon.c without
   `LEANOS_QEMU`: switching off is the board's own, and the LED shows the boot) and
   [tools/mkpiimage.py](../tools/mkpiimage.py) writes `build/leanos-pi4.img`: 128 MiB, a

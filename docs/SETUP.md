@@ -100,14 +100,15 @@ Pi 4 starts with no window of its own; the page shows its screen live and the se
 console below it. The page loads its VNC viewer (noVNC) from a CDN, so the browser needs to
 be online the first time.
 
-After a few seconds you see the desktop, with the **Tour** in front and **Apps** behind it.
+After a few seconds you see the desktop, clear, with the dock at the bottom. Refresh the page
+to build and boot again: that is all it takes to see a change to the source.
 
 - **Click the screen** first, then type: keys go to the window in front.
 - **Drag** a window by its title bar; the red dot closes it.
 - The **dock** at the bottom starts apps: Notes, Files, Terminal, Settings, Security,
-  Apps, Clock, Calculator, Tour, and the globe, which is **Web**.
+  Apps, Clock, Calculator, and the globe, which is **Web**.
 - In **Terminal**, type `help`. Try `ps`, `caps`, `date`, `ls`, `ping 10.0.2.2`,
-  `run snake`, or `run edit notes/1.txt` (a note from Notes).
+  or `run edit notes/1.txt` (a note from Notes).
 - In **Web**, type `en.wikipedia.org` and press Enter. It shows pages as text. An address
   typed without `http://` is opened over https, so for a site without it type `http://` too;
   Backspace goes back.

@@ -114,7 +114,7 @@ steps = [wait_for("alice: opened"),
          *line("ls notes"), wait_for("terminal: ls notes")]
 first = boot(210, steps=steps, until="terminal: ls notes", sd=card, settle=0.3, usb=True)
 print("---- boot 2", flush=True)
-sys.exit(first or boot(40, sd=card))
+sys.exit(first or boot(40, sd=card, steps=[pause(0.1)], until="alice: opened"))
 PY
 )
 status=$?

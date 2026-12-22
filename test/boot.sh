@@ -48,7 +48,7 @@ check_order alice \
 
 check_order fs \
   "fs: ready, 33 files on the SD card" \
-  "fs: checked: 33 files in 3 folders, 6312 KiB free of 6968, journal 128 KiB"
+  "fs: checked: 33 files in 3 folders, 6316 KiB free of 6968, journal 128 KiB"
 
 check_order mallory \
   "mallory: I am task 2" \
@@ -85,6 +85,7 @@ expected_head=$(printf '%s\n' "display: boot checks shown: 6 verified, 0 refused
 [ "$(echo "$display" | head -3)" = "$expected_head" ] || fail "display did not show the boot checks, logo and desktop"
 for line in \
   "display: start Apps -> ok" \
+  "display: start Notes -> ok" \
   "display: alice opened a 480x320 window at 8,38 from a read-only capability to 150 pages" \
   "display: mallory sent a copy nobody asked for; refused"; do
   [ "$(echo "$display" | grep -cxF "$line")" = 1 ] || fail "display line missing or repeated: $line"
@@ -97,7 +98,7 @@ done
 expected_tail=$(printf '%s\n' "display: key 'H' to alice" "display: key 'i' to alice" "display: key '!' to alice" \
   "display: moved alice's window to (188, 170)")
 [ "$(echo "$display" | tail -4)" = "$expected_tail" ] || fail "keys or drag not handled"
-[ "$(echo "$display" | wc -l | tr -d ' ')" = 12 ] || fail "display printed unexpected lines"
+[ "$(echo "$display" | wc -l | tr -d ' ')" = 13 ] || fail "display printed unexpected lines"
 # Startup items: the display starts Apps, which finds no startup.txt on this card and leaves.
 echo "$out" | grep -q "^apps: opened a window" && fail "Apps opened a window with no startup.txt"
 for who in alice display mallory carol input fs; do
@@ -106,7 +107,7 @@ done
 
 echo "$out" | grep -q "^leanos: framebuffer 1024x600 at 0x3c100000$" || fail "no framebuffer"
 echo "$out" | grep -qx "leanos: SD card ready, data partition of 7 MiB" || fail "no SD card data partition"
-echo "$out" | grep -q "^leanos: idle, 5 tasks waiting" || fail "did not settle with five tasks waiting"
+echo "$out" | grep -q "^leanos: idle, 4 tasks waiting" || fail "did not settle with four tasks waiting"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 echo "$out" | grep -qE "SHOULD NOT|CHANGED" && fail "a protection failed"
 echo "ok: boot transcript matches"
@@ -149,7 +150,7 @@ expected_boot=$(printf '%s\n' "leanos © 2026 Keith Adler" \
   "leanos: Lean kernel initialized, 18 tasks" \
   "leanos: [8/13] memory: clearing the task frames; SHA-256 self-test" \
   "leanos: [9/13] programs: loading each, checking it against the manifest" \
-  "leanos: alice verified, sha256 ..." "leanos: display verified, sha256 ..." "leanos: mallory verified, sha256 ..." \
+  "leanos: display verified, sha256 ..." "leanos: mallory verified, sha256 ..." \
   "leanos: carol verified, sha256 ..." "leanos: input verified, sha256 ..." "leanos: fs verified, sha256 ..." \
   "leanos: usb verified, sha256 ..." \
   "leanos: [10/13] page tables: every task's address space" \
@@ -223,6 +224,6 @@ dark = sum(1 for y in range(my + 42, my + 62) for x in range(mx + 160, mx + 200)
 assert dark > 20, ("typed text", dark)
 dark = sum(1 for y in range(my + 84, my + 106) for x in range(mx + 14, mx + 54) if max(at(x, y)) < 100)
 assert dark > 20, ("the note's title in the list", dark)
-assert max(at(215, 548)) > 120, ("the Notes icon in the dock", at(215, 548))
+assert max(at(248, 548)) > 120, ("the Notes icon in the dock", at(248, 548))
 print("ok: the boot console, the boot screen, the desktop, the dock, the typed note and the moved window are on screen; mallory's write never landed")
 PY

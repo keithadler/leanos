@@ -14,7 +14,7 @@ keys = lambda s: [c.encode() for c in s]
 UP, DOWN, RIGHT, LEFT = b"\x1b[A", b"\x1b[B", b"\x1b[C", b"\x1b[D"
 term = wclick("Terminal", 40, 60)       # Terminal's window, where no program window covers it
 steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         *keys("tour\r"), wait_for("tour: opened"),
+         *keys("run tour\r"), wait_for("tour: opened"),
          *[b"\r" for _ in range(11)], wait_for("tour: The difference"),
          *click(*DOCK["Calculator"]), wait_for("calc: opened"),
          *keys("2+3*4\r"), *keys("(7-2)*3\r"), *keys("1/0\r"), wait_for("calc: 1/0"),

@@ -94,7 +94,7 @@ check_order security \
 # The kernel loads and checks an app each time it is started, and only then.
 [ "$(echo "$out" | grep -c "^leanos: terminal started$")" = 2 ] || fail "Terminal was not started twice"
 [ "$(echo "$out" | grep -c "^leanos: terminal verified, sha256 ")" = 2 ] || fail "Terminal was not checked on each start"
-[ "$(echo "$out" | grep -c "^leanos: alice started$")" = 1 ] || fail "Notes was not started again"
+[ "$(echo "$out" | grep -c "^leanos: alice started$")" = 2 ] || fail "Notes was not started twice"
 for app in settings security files; do
   [ "$(echo "$out" | grep -c "^leanos: $app verified, sha256 ")" = 1 ] || fail "$app was not checked once"
 done
@@ -103,7 +103,7 @@ for app in terminal settings security files; do
 done
 
 display=$(echo "$out" | grep -E "^display: (start|closed|background)")
-expected=$(printf '%s\n' "display: start Apps -> ok" "display: closed alice's window" "display: start Notes -> ok" \
+expected=$(printf '%s\n' "display: start Apps -> ok" "display: start Notes -> ok" "display: closed alice's window" "display: start Notes -> ok" \
   "display: start Terminal -> ok" "display: start Settings -> ok" \
   "display: background 1, as Settings asked" "display: start Apps -> ok" "display: closed Terminal's window" \
   "display: start Terminal -> ok" "display: start Files -> ok" "display: start Security -> ok")
@@ -161,7 +161,7 @@ print("ok: the Graphite background, Security's ten checks, Terminal and the save
 PY
 
 # Restart the Pi with the same SD card: the files are still there.
-again=$(python3 test/run.py 40 --keep-sd)
+again=$(python3 test/run.py 40 --keep-sd --open-notes)
 [ $? -eq 0 ] || fail "the second boot did not reach idle"
 echo "$again" | grep -E "^(fs: |alice: |apps: time zone|display: background)" | sed 's/^/  | /'
 echo "$again" | grep -qx "fs: ready, 37 files on the SD card" || fail "the files did not survive a restart"

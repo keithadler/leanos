@@ -117,8 +117,8 @@ def usb_touch(x, y, down=None):
 
 
 # Where each dock icon's center is (user/display.c: DOCK_X + DOCK_PAD + ICON / 2 + 66 i).
-DOCK = {name: (215 + 66 * i, 548) for i, name in enumerate(
-    ["Notes", "Files", "Terminal", "Settings", "Security", "Apps", "Clock", "Calculator", "Tour", "Web"])}
+DOCK = {name: (248 + 66 * i, 548) for i, name in enumerate(
+    ["Notes", "Files", "Terminal", "Settings", "Security", "Apps", "Clock", "Calculator", "Web"])}
 
 
 # Where the display put each window: it logs "display: NAME opened a WxH window at X,Y from
@@ -237,7 +237,9 @@ def fresh_card(path=TEST_CARD):
 
 
 def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=None, image=None,
-         settle=0.3, sd=None, usb=False, cut=False, net=False, touch=False, clock_from=None):
+         settle=0.3, sd=None, usb=False, cut=False, net=False, touch=False, clock_from=None, notes=True):
+    if notes and steps and sd != "":      # most tests start from a desktop with Notes on it
+        steps = [mouse("d", *DOCK["Notes"]), mouse("u", *DOCK["Notes"]), wait_for("alice: opened"), *steps]
     """sd: the SD card image to boot with (a fresh copy of the programs card if None; ""
     for no card). cut: at the timeout, kill QEMU at once (a power cut), not after a grace.
     clock_from: count the timeout from the first serial line starting with this, not from
@@ -470,6 +472,8 @@ if __name__ == "__main__":
     # --keep-sd: boot with the card the last run left (sd-test.img); --no-sd: no card
     sd = (TEST_CARD if "--keep-sd" in sys.argv else "" if "--no-sd" in sys.argv
           else blank_card() if "--blank-sd" in sys.argv else raw_card() if "--raw-sd" in sys.argv else None)
-    until = "display: the drag drew" if demo else "security: 13" if apps else None
+    if "--open-notes" in sys.argv:      # Notes, opened from the dock
+        steps = [pause(0.1)]
+    until = "alice: opened" if "--open-notes" in sys.argv else "display: the drag drew" if demo else "security: 13" if apps else None
     sys.exit(boot(float(args[0]) if args else 30, steps=steps, until=until,
                   snaps={"leanos: [13/13]": "console", "display: boot logo drawn": "logo"}, image=image, settle=2 if apps else 0.3, sd=sd))

@@ -7,9 +7,15 @@ localhost-only WebSocket and drawn live in the page by noVNC, while the serial c
 streams alongside. Keys and mouse on the screen are sent into the Pi's serial line, where
 leanos's input driver reads them (the emulated Pi 4 has no USB). QEMU keeps running until
 "Stop", the next "Boot", or the page going away.
+
+Each boot runs `make` first, so after a change to the source, refreshing the page is all it
+takes to see it; if it does not build, the page says why. --no-build boots what is there.
 """
+import hashlib
 import http.server
 import json
+import shutil
+import sys
 import os
 import secrets
 import signal
@@ -33,7 +39,43 @@ QEMU = ["qemu-system-aarch64", "-M", "raspi4b", "-display", "none",
         "-device", "usb-net,netdev=n0", "-netdev", "user,id=n0"]
 
 lock = threading.Lock()
+building = threading.Lock()  # one make at a time
 current = {"proc": None, "id": ""}
+
+
+def build():
+    """What `make` said if it failed, or None. Quick when nothing changed."""
+    if "--no-build" in sys.argv:
+        return None
+    jobs = max(1, (os.cpu_count() or 2) // 3)
+    r = subprocess.run(["nice", "-n", "10", "make", "-s", f"-j{jobs}"], cwd=ROOT, text=True, errors="replace",
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return None if r.returncode == 0 else r.stdout
+
+
+def ready_card():
+    """The card to boot: the one there, files and all, unless the programs changed. Then a fresh
+    one, and the old one is kept beside it (build/sd-old-TIME.img). A line about it, or None."""
+    template = os.path.join(ROOT, "build", "sd-desktop.img")
+    made_from = SD_IMAGE + ".from"           # the hash of the template it was copied from
+    with open(template, "rb") as f:
+        now = hashlib.sha256(f.read()).hexdigest()
+    try:
+        with open(made_from) as f:
+            same = f.read() == now
+    except OSError:
+        same = False
+    said = None
+    if os.path.exists(SD_IMAGE):
+        if same:
+            return None
+        old = os.path.join(ROOT, "build", time.strftime("sd-old-%Y%m%d-%H%M%S.img"))
+        shutil.move(SD_IMAGE, old)
+        said = f"the programs changed: a fresh SD card; the old one is build/{os.path.basename(old)}"
+    shutil.copyfile(template, SD_IMAGE)
+    with open(made_from, "w") as f:
+        f.write(now)
+    return said
 
 
 def log(*parts):
@@ -91,7 +133,7 @@ pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8p
 <body><main>
 <h1>leanos</h1>
 <p class="sub">QEMU's Raspberry Pi 4 running build/kernel8.img on this Mac, with no window of its own.
-The screen is live: click it, then type or drag windows. The serial console streams alongside.</p>
+The screen is live: click it, then type or drag windows. Refresh the page to build and boot the newest leanos.</p>
 <div class="bar"><button id="boot">Boot</button><button id="stop" disabled>Stop</button><span id="status">Ready</span></div>
 <div class="panes">
   <div class="screen"><div id="vnc"></div><textarea id="input" aria-label="The Pi's screen: click it to type" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><div class="off" id="off">Not running</div></div>
@@ -136,12 +178,13 @@ function boot() {
   es = new EventSource('/boot');
   es.onmessage = (e) => {
     const d = JSON.parse(e.data);
+    if (d.building) { status.textContent = 'Building…'; return; }
     if (d.started) { bootId = d.id; status.textContent = 'Running'; setTimeout(() => connectScreen(20), 200); return; }
-    if (d.done) { finish(d.code === 0 ? 'The machine powered itself off' : 'Stopped'); return; }
+    if (d.done) { finish(d.why ? d.why : d.code === 0 ? 'The machine powered itself off' : 'Stopped'); return; }
     const row = document.createElement('div');
     const t = document.createElement('span'); t.className = 't';
     t.textContent = (d.t * 1000).toFixed(0).padStart(5) + ' ms  ';
-    const s = document.createElement('span'); s.className = cls(d.line); s.textContent = d.line;
+    const s = document.createElement('span'); s.className = d.bad ? 'bad' : cls(d.line); s.textContent = d.line;
     row.append(t, s); out.append(row); out.scrollTop = out.scrollHeight;
     if (d.line.startsWith('leanos: idle')) status.textContent = 'Running, idle';
   };
@@ -263,8 +306,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def stream_boot(self):
+        try:
+            self.send_event({"building": True})
+            with building:
+                failed = build()
+            for line in (failed or "").splitlines()[-60:]:
+                self.send_event({"t": 0, "line": line, "bad": True})
+            if failed is not None:
+                self.send_event({"done": True, "code": 1, "why": "It does not build: see below"})
+                return
+        except (BrokenPipeError, ConnectionResetError):
+            return
         with lock:
             stop_qemu("a new boot")
+            said = ready_card()
+            if said:
+                log(said)
             proc = subprocess.Popen(QEMU, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT)
             current["proc"] = proc
@@ -294,18 +351,6 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 if __name__ == "__main__":
-    if not os.path.exists(IMAGE):
-        raise SystemExit("build/kernel8.img is missing: run `make` first")
-    template = os.path.join(ROOT, "build", "sd-desktop.img")
-    import shutil
-    if os.path.exists(SD_IMAGE) and os.path.getmtime(template) > os.path.getmtime(SD_IMAGE):
-        # `make` built newer programs than the card has: start from a fresh card, and keep the
-        # old one beside it (build/sd-old.img), files and all
-        shutil.move(SD_IMAGE, os.path.join(ROOT, "build", "sd-old.img"))
-        print("the programs changed: a fresh SD card; the old one is build/sd-old.img", flush=True)
-    if not os.path.exists(SD_IMAGE):
-        # the card `make` builds: the programs, the guide, and startup.txt
-        shutil.copyfile(template, SD_IMAGE)
     try:
         server = Server(("127.0.0.1", PORT), Handler)
     except OSError as e:

@@ -83,7 +83,7 @@ for k, name in enumerate(NAMES):
 # buttons of the window in front (found on the screen), the fuzzers' dock icons (which bring
 # back their minimized windows) and Terminal's, then Terminal's again.
 rnd = random.Random(seed)
-EXTRAS = [(869, 548), (917, 548)]      # the two fuzzers' dock icons, after the built-in apps
+EXTRAS = [(836, 548), (884, 548)]      # the two fuzzers' dock icons, after the built-in apps
 for i in range(30):
     a = rnd.choice("nnnyyggddt")
     steps += ([b"\x0f"] if a == "n" else [front_button("yellow")] if a == "y" else [front_button("green")] if a == "g"
@@ -222,7 +222,7 @@ bar = changed(400, 0, 1024, 30)
 assert bar == 0, ("a window was drawn over the menu bar", bar)
 # (the dock's panel is translucent, and so are parts of its icons: a window may show through
 # them, as a window dragged down does. Its icons' opaque pixels, from the display's assets
-# (tools/mkassets.py), are drawn over every window: at x 189 + 66 i, y 522, 52 px square.)
+# (tools/mkassets.py), are drawn over every window: at x 222 + 66 i, y 522, 52 px square.)
 import struct
 blob = open("build/assets/display.bin", "rb").read()
 opaque = []
@@ -233,7 +233,7 @@ for n in range(struct.unpack_from("<I", blob, 8)[0]):
         for j in range(size):
             for i in range(size):
                 if struct.unpack_from("<I", blob, off + 8 + 4 * (j * size + i))[0] >> 24 == 255:
-                    opaque.append((189 + 66 * (ident - 10) + i, 522 + j))
+                    opaque.append((222 + 66 * (ident - 10) + i, 522 + j))
 assert len(opaque) > 10000, ("the dock's icons were not found in the assets", len(opaque))
 icons = sum(1 for x, y in opaque if fz[(y * w + x) * 3:(y * w + x) * 3 + 3] != px[(y * w + x) * 3:(y * w + x) * 3 + 3])
 assert icons == 0, ("a window was drawn over the dock's icons", icons)

@@ -162,9 +162,9 @@ assert two["red"] > 2000 and two["blue"] > 2000, ("two", "red and blue must be s
 assert two["green"] < 50 and two["yellow"] < 50, ("two", "the closed windows are still drawn", two)
 end = {c: count("screen", COLORS[c]) for c in COLORS}
 assert max(end.values()) < 50, ("the end", "a closed window is still drawn", end)
-# the dock's extras start at x 849, one 40 px square each, 48 apart
-first = count("three", MINI, 849, 520, 889, 590)
-more = count("three", MINI, 893, 520, 1024, 590)
+# the dock's extras start at x 816, one 40 px square each, 48 apart
+first = count("three", MINI, 816, 520, 856, 590)
+more = count("three", MINI, 860, 520, 1024, 590)
 assert first > 500 and more < 20, ("the dock shows one icon for mwin", first, more)
 print(f"ok: the screen: each window's color where only it can be seen, with three up and after Terminal covered them "
       f"and run raised them; after the green one closed, red {two['red']} and blue {two['blue']} pixels, no green, no yellow; "

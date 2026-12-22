@@ -1767,7 +1767,6 @@ COLD static void exec(struct term *t, struct line *l, const char *c) {
         say(t, "find [DIR] [NAME], time CMD, !! and !N: history");
         say(t, "run [-net] PROGRAM [FILE...], kill SLOT, date, ntp");
         say(t, "fill FILE KB CHAR, verify FILE, ip, ping, get URL");
-        say(t, "tour: why leanos is harder to attack than Linux");
         say(t, "Up, Down: earlier commands; Tab completes names");
     } else if (starts(c, "whoami")) {
         u64 me = sys0(SYS_WHOAMI).x[1];
@@ -1785,8 +1784,6 @@ COLD static void exec(struct term *t, struct line *l, const char *c) {
         cmd_ps(t, l);
     } else if (starts(c, "run")) {
         cmd_run(t, l, c + 3);
-    } else if (starts(c, "tour")) {
-        cmd_run(t, l, " tour");
     } else if (starts(c, "ls")) {
         cmd_ls(t, l, c + 2);
     } else if (starts(c, "mkdir")) {
@@ -1897,10 +1894,10 @@ COLD static void exec(struct term *t, struct line *l, const char *c) {
 /* The commands Tab completes: every one help lists. */
 static const char COMMANDS[] = "boot cal calc caps cat cd clear cp cut date df du echo exit fill find get "
                                "grep head help history ip kill ls mkdir mv nl ntp ping ps pwd rev rm run "
-                               "seq sleep sort stat tail tee time touch tour tr tree uniq uptime verify "
+                               "seq sleep sort stat tail tee time touch tr tree uniq uptime verify "
                                "wc whoami write";
 /* What > and | refuse: commands that start or stop programs, or change Terminal itself. */
-static const char UNPIPED[] = "cd clear exit kill run tour";
+static const char UNPIPED[] = "cd clear exit kill run";
 
 /* Whether `w` is one of the words in `list`. */
 COLD static int listed(const char *list, const char *w) {
@@ -2207,7 +2204,7 @@ __attribute__((section(".text.start"))) void _start(void) {
     t->cwd[0] = 0;
     t->n = t->len = t->cur = t->hn = t->hpos = t->tabbed = 0;
     t->paste_from = -1;
-    say(t, "leanos terminal. Type help, or tour.");
+    say(t, "leanos terminal. Type help.");
     draw(t);
     u64 opened = app_open(TW, TH, "Terminal");
     put_s(&l, "terminal: opened a window");

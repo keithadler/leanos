@@ -19,7 +19,7 @@
 #       the old file as it was.
 #   Refused, with nothing run and nothing written: > with no file, | at the start or the
 #       end, > before a |, a file that is a folder, a command that is not one, and run,
-#       tour, cd and kill.
+#       cd and kill.
 set -u
 cd "$(dirname "$0")/.."
 T=${LEANOS_TEST_DIR:-build}
@@ -99,7 +99,7 @@ steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          *cmd("ls |", "terminal: ls | -> "), *cmd("ls > x | wc", "terminal: ls > x | wc -> "),
          *cmd("mkdir sub"), *cmd("ls > sub", "terminal: ls > sub -> "),
          *cmd("ls | nosuch", "terminal: ls | nosuch -> "),
-         *cmd("run hello > x", "terminal: run hello > x -> "), *cmd("tour | wc", "terminal: tour | wc -> "),
+         *cmd("run hello > x", "terminal: run hello > x -> "),
          *cmd("cd .. > x", "terminal: cd .. > x -> "), *cmd("kill 10 | wc", "terminal: kill 10 | wc -> "),
          *cmd("> x", "terminal: > x -> "),
          *cmd("cat x"), *cmd("ls -a", "terminal: ls -a -> ")]
@@ -204,13 +204,12 @@ has "terminal: ls > x | wc -> > FILE goes at the end, once"
 has "terminal: ls > sub -> a folder, not a file"
 has "terminal: ls | nosuch -> not a command: nosuch"
 has "terminal: run hello > x -> run cannot be piped or redirected"
-has "terminal: tour | wc -> tour cannot be piped or redirected"
 has "terminal: cd .. > x -> cd cannot be piped or redirected"
 has "terminal: kill 10 | wc -> kill cannot be piped or redirected"
 has "terminal: > x -> > needs a command before it"
 has "terminal: cat x -> no such file"
 [ "$(echo "$out" | grep -c "^terminal: ls -> ")" = 2 ] || fail "an ls that was refused ran"
-echo "$out" | grep -qE "^terminal: (run hello|run tour|kill 10|cd \.\.) -> " && fail "a refused command ran"
+echo "$out" | grep -qE "^terminal: (run hello|kill 10|cd \.\.) -> " && fail "a refused command ran"
 # every file the card has now: no FILE.part~ left behind, no x, no huge output written
 # (13 as before, and k.txt and k2.txt)
 has "terminal: ls -a -> 15 files"

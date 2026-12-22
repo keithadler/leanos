@@ -115,8 +115,7 @@ DISPLAY_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-Sem
   icon:10:assets/icons/memo_3d.png:52 icon:11:assets/icons/file_folder_3d.png:52 \
   icon:12:assets/icons/laptop_3d.png:52 icon:13:assets/icons/gear_3d.png:52 \
   icon:14:assets/icons/locked_3d.png:52 icon:15:assets/icons/rocket_3d.png:52 \
-  icon:16:assets/icons/alarm_clock_3d.png:52 icon:17:assets/icons/abacus_3d.png:52 icon:18:assets/icons/shield_3d.png:52 \
-  icon:19:assets/icons/globe_with_meridians_3d.png:52
+  icon:16:assets/icons/alarm_clock_3d.png:52 icon:17:assets/icons/abacus_3d.png:52 icon:18:assets/icons/globe_with_meridians_3d.png:52
 ALICE_ASSETS := font:5:$(FONTS)/Inter-SemiBold.ttf:20 font:6:$(FONTS)/Inter-Regular.ttf:15 \
   font:3:$(FONTS)/Inter-Regular.ttf:12 font:7:$(FONTS)/Inter-SemiBold.ttf:15
 
@@ -191,6 +190,9 @@ build/user/usb.elf: user/xhci.c user/genet.c user/netstack.h user/net.h
 build/user/terminal.elf build/user/launcher.elf: user/net.h
 
 # Programs that live on the SD card, not in the kernel image: stripped ELF files.
+# What is on the card people use (sd-desktop.img and the Pi's), then what is on the card the
+# tests boot: those, and programs only the tests have a use for.
+CARD_PROGS := clock calc edit web
 DISK_PROGS := hello clock tour calc snake life tiles fuzz edit web mines calendar view paint solitaire
 DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS))
 build/progs/%.elf: user/progs/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/ui.h user/date.h user/zone.h \
@@ -261,30 +263,23 @@ DISK_ICONS := $(patsubst %,build/icons/%.icon,$(DISK_PROGS))
 build/icons/%.icon: tools/mkicon.py tools/mkassets.py
 	@mkdir -p build/icons
 	python3 tools/mkicon.py $@ assets/icons/$(ICON_SRC_$*).png 56
-# Pictures for view to show at first, in its own folder (tools/mksamples.py makes them).
-VIEW_SAMPLES := colors.bmp sunset.ppm
-SAMPLE_FILES := $(patsubst %,build/samples/%,$(VIEW_SAMPLES))
-SAMPLE_SPECS := $(foreach f,$(VIEW_SAMPLES),apps/view/$(f)=build/samples/$(f))
-build/samples/%: tools/mksamples.py
-	python3 tools/mksamples.py $@
-# The card people use: the same, and startup.txt (Apps and the tour open at boot) and view's
-# pictures. The tests boot the plain card, so they see the system as it starts with nothing
+# The card people use: CARD_PROGS, and startup.txt. The tests boot the plain card, so they see the system as it starts with nothing
 # asked of it.
 build/sd-desktop.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) docs/card/startup.txt \
-  $(SAMPLE_FILES) $(WEB_DIR)/roots.bin
-	python3 tools/mksd.py $@ $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) \
-	  $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
-	  startup.txt=docs/card/startup.txt $(SAMPLE_SPECS) $(ROOTS_SPEC)
+  $(WEB_DIR)/roots.bin
+	python3 tools/mksd.py $@ $(foreach p,$(CARD_PROGS),$(p)=build/progs/$(p).elf) \
+	  $(foreach p,$(CARD_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
+	  startup.txt=docs/card/startup.txt $(ROOTS_SPEC)
 build/sd-template.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) $(WEB_DIR)/roots.bin
 	python3 tools/mksd.py $@ $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) \
 	  $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) $(ROOTS_SPEC)
 
 # An SD card image a Raspberry Pi 4 boots (tools/mkpiimage.py); the firmware files come from
 # tools/fetch-firmware.sh, which you run once.
-pi-image: build/pi/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(SAMPLE_FILES) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
+pi-image: build/pi/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4.img --kernel build/pi/kernel8.img \
-	  $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) \
-	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(SAMPLE_SPECS) $(ROOTS_SPEC)
+	  $(foreach p,$(CARD_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(CARD_PROGS),$(p).icon=build/icons/$(p).icon) \
+	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(ROOTS_SPEC)
 
 # The kernel for a real Pi: the same, except that switching off halts instead of ending the
 # emulator through semihosting (a Pi has no debugger to take that call), and the green LED
@@ -313,10 +308,10 @@ build/pi-bringup/kernel8.img: $(BRINGUP_ARCH_O) $(INIT_O) arch/kernel.ld
 	$(LD) -T arch/kernel.ld --gc-sections $(BRINGUP_ARCH_O) $(INIT_O) -o build/pi-bringup/leanos.elf
 	$(OBJCOPY) -O binary build/pi-bringup/leanos.elf $@
 
-pi-bringup: build/pi-bringup/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(SAMPLE_FILES) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
+pi-bringup: build/pi-bringup/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4-bringup.img --kernel build/pi-bringup/kernel8.img --bringup \
-	  $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) \
-	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(SAMPLE_SPECS) $(ROOTS_SPEC)
+	  $(foreach p,$(CARD_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(CARD_PROGS),$(p).icon=build/icons/$(p).icon) \
+	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(ROOTS_SPEC)
 
 # The self-test card: the bring-up card (its kernel and config.txt: the firmware's log, LED
 # codes, step times, more of the board), with selftest first on the data partition (the first
@@ -327,11 +322,11 @@ SELFTEST_IMG ?= build/leanos-pi4-selftest.img
 SELFTEST_KERNEL ?= build/pi-bringup/kernel8.img
 SELFTEST_FIRMWARE ?= build/firmware
 pi-selftest: $(SELFTEST_KERNEL) $(SELFTEST_ELF) build/icons/selftest.icon $(DISK_ELFS) $(DISK_ICONS) \
-  $(SAMPLE_FILES) $(WEB_DIR)/roots.bin docs/card/startup-selftest.txt tools/mkpiimage.py tools/mksd.py
+  $(WEB_DIR)/roots.bin docs/card/startup-selftest.txt tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py $(SELFTEST_IMG) --kernel $(SELFTEST_KERNEL) --firmware $(SELFTEST_FIRMWARE) --selftest \
 	  selftest=$(SELFTEST_ELF) selftest.icon=build/icons/selftest.icon \
-	  $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) \
-	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup-selftest.txt $(SAMPLE_SPECS) $(ROOTS_SPEC)
+	  $(foreach p,$(CARD_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(CARD_PROGS),$(p).icon=build/icons/$(p).icon) \
+	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup-selftest.txt $(ROOTS_SPEC)
 
 build/user/%.bin: build/user/%.elf
 	$(OBJCOPY) -O binary $< $@
