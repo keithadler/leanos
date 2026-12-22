@@ -150,25 +150,31 @@ shutil.copy(os.environ["CARD"], card)
 steps = [wait_for("usb: network: address"), *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          *keys(f"ntp 10.0.2.2:{P}\r"), wait_for("terminal: ntp"),
          *keys("run -net lynx\r"), wait_for("lynx: opened"), pause(2)]
-seen = 0
+# A page is there once Lynx says it is done with the connection; one refused, once it says why.
+done = bad = 0
+def loaded(path, port):
+    global done, bad
+    if port in "234567" or path == "changed":
+        bad += 1
+        return [wait_for("lynx: https: 10.0.2.2:", bad), pause(2.5)]
+    done += 1
+    return [wait_for("lynx: https: done", done), pause(1)]
 for page in os.environ["PAGES"].split():
     follow = page.endswith("+")
     port, path = page.rstrip("+").split("/")
     scheme = "http" if port == "9" else "https"
-    seen += 1
-    steps += [*keys(f"g{scheme}://10.0.2.2:{P + int(port)}/{path}\r"), wait_for("lynx: https: ", seen), pause(3.5 if path == "long" else 2.5)]
+    steps += [*keys(f"g{scheme}://10.0.2.2:{P + int(port)}/{path}\r"), *loaded(path, port)]
     if follow:
-        seen += 1
-        steps += [b"\r", wait_for("lynx: https: ", seen), pause(1.5)]
+        steps += [b"\r", *loaded("", port)]
     if path == "cut": steps += [snap("cut")]
-sys.exit(boot(75, net=True, sd=card, steps=[*steps, b"q", b"y"], until="lynx: exit", settle=0.5))
+sys.exit(boot(150, net=True, sd=card, steps=[*steps, b"q", b"y"], until="lynx: exit", settle=0.5))
 PY
 }
 run roots loads "0/ok+ 1/ok+ 8/ok 0/chunks+ 0/long+ 9/go+" & a=$!
 run roots refuses "2/ok 3/ok 4/ok 5/ok 6/ok 7/ok 0/after+ 0/cut" & b=$!
 run bad changed "0/changed" & c=$!
 wait $a; a=$?; wait $b; b=$?; wait $c; c=$?
-sed -n 's/^lynx: https: /  | /p' "$T/loads.txt" "$T/refuses.txt" "$T/changed.txt" | sed "s/10.0.2.2:/port /"
+sed -n '/https: done/d; s/^lynx: https: /  | /p' "$T/loads.txt" "$T/refuses.txt" "$T/changed.txt" | sed "s/10.0.2.2:/port /"
 sed 's/^/  | the servers: /' "$T/server.log" | grep asked
 for r in "$a loads" "$b refuses" "$c changed"; do
   [ "${r% *}" = 0 ] || { tail -5 "$T/${r#* }.txt"; fail "the run \"${r#* }\" did not finish"; }
