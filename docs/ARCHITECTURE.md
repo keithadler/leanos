@@ -354,6 +354,8 @@ dispatch.
 | 26 | `stop(cap)` | stops the running program in a slot, not the caller | holders of its launch capability |
 | 27 | `setwall(cap, secs)` | says what time of day it is, in Unix seconds (more than the seconds since boot) | USB driver |
 | 28 | `xhci(cap, op, x, y, z)` | xHCI registers, TRBs and input contexts, checked (3.9) | USB driver |
+| 29 | `eth(cap, op, x, y)` | the Ethernet port: registers, and frames in the driver's own memory (3.9) | USB driver |
+| 30 | `random()` | five random numbers from the board's generator | any |
 
 The machine layer turns each register into a Lean number with `arg`, which clamps it to
 2^40 (every call refuses that), except the message words of `send`, `call`, `reply` and
@@ -398,8 +400,8 @@ served before its server takes 18 other messages (`recv_bounded_wait`).
   task in `waitingIrq` for it or records it in `pending`; the line is unmasked only when the
   holder's `irqack` returns `Reply.unmask`. Interrupts stay masked while the kernel runs.
   (The USB driver polls its controllers every 8 ms rather than waiting on its line.)
-- **Power.** `power` returns `Reply.power`; the machine layer halts (semihosting exit under
-  QEMU) or resets through the watchdog (`restart`). Only the display server can
+- **Power.** `power` returns `Reply.power`; the machine layer switches off (semihosting exit under
+  QEMU; on a Pi, a reset the firmware is told to stay off after) or resets through the watchdog (`restart`). Only the display server can
   (`only_display_powers`); it does so from its menu, Restart or Shut down.
 - **The board.** `boardRequest` turns `what` and `value` into one of `boardRequests`;
   `board_request` in kmain.c carries it out through the mailbox or GPIO 42
@@ -415,6 +417,11 @@ The Pi 4 has no IOMMU, so the kernel keeps USB DMA inside the USB driver's own f
   `dmaOk` finds the whole range, plus one packet of slack, in one of the driver's own frame
   runs with the right the direction needs. Registers that could aim DMA elsewhere are refused
   (`usbForbidden`). Theorem: `usb_dma_own_memory`.
+- **GENET** (the Ethernet port). Its DMA descriptors are registers, so the driver never writes
+  them: it asks for a buffer by number (`eth`), and the kernel answers with the address, always
+  in the driver's own spare run; `ethWriteOk` lists the few registers it may write, none of
+  them an address. Theorems: `eth_dma_own_memory`, `eth_no_address_writes` and
+  `only_usb_driver_drives_eth` in [LeanOS/Eth.lean](../LeanOS/Eth.lean).
 - **xHCI** (the VL805 behind PCIe, the USB-A ports). Its rings, contexts and tables live in
   the driver's xHCI memory, which the driver holds read-only; only the kernel writes there,
   one TRB (`xTrbOk`, with a guard word written first, `xGuard`) or 16 bytes of an input
@@ -555,6 +562,7 @@ The proof files, and their headline theorems:
 | | `turn_only_by_round_robin`, `timer_bounded_wait` | a ready task runs within 18 timer interrupts |
 | [Xhci.lean](../LeanOS/Xhci.lean) | `xhci_dma_own_memory` | whatever the driver asks, the controller (as modelled) touches only the driver's own frames or the right part of the xHCI memory |
 | | `xhci_region_readonly`, `xhci_boot_ok`, `xhci_guard_safe`, `xhci_layout` | the xHCI memory is the driver's read-only; its boot content, half-written TRBs and layout are safe |
+| [Eth.lean](../LeanOS/Eth.lean) | `eth_dma_own_memory`, `eth_no_address_writes`, `only_usb_driver_drives_eth` | the Ethernet port's DMA only ever reaches the USB driver's own frames, and only that driver drives it |
 | [JournalModel.lean](../LeanOS/JournalModel.lean), [Journal.lean](../LeanOS/Journal.lean) | `crash_atomic` | for the model of the file server's journal (`protocol`, `recover`), a power cut after any number of block writes leaves every block as before the change or as after it |
 
 TRUST.md has the full table, statement by statement ([Proved](../TRUST.md#proved)), and
@@ -690,8 +698,10 @@ not proved (TRUST.md, Known gaps).
   wrong one is refused, not followed.
 - **The network.** The same task serves endpoint 2, the network service
   ([user/net.h](../user/net.h): `NET_INFO`, `NET_PING`, `NET_GET`, `NET_READ`, `NET_TIME`,
-  `NET_ALLOW`), on a small client stack in [user/netstack.h](../user/netstack.h) over the USB
-  network adapter (DHCP, DNS, ICMP, TCP, HTTP/1.0, SNTP). Requests use the same 4-page
+  `NET_ALLOW`, and `NET_OPEN`, `NET_SEND`, `NET_RECV` and `NET_CLOSE` for a program's own TCP
+  connection), on a small client stack in [user/netstack.h](../user/netstack.h) over the
+  Ethernet port or a USB network adapter (DHCP, DNS, ICMP, TCP, HTTP/1.0, SNTP). https is
+  `web`'s own ([user/tls.h](../user/tls.h)), over such a connection. Requests use the same 4-page
   buffer grant as the file server. Only a call is a request; the name or URL is copied out
   of the buffer before it is read; and a page gets 30 seconds in all, or none once the
   program that asked is gone ([test/netsafe.sh](../test/netsafe.sh)). A program in an open slot is answered only if its slot
@@ -815,7 +825,7 @@ flowchart LR
   the tests boot, and `build/sd-desktop.img`, which adds `startup.txt` and view's sample
   pictures. `make run` copies the latter to `build/sd.img` once and keeps it.
 - **Pi cards.** `make pi-image` builds `build/pi/kernel8.img` (kmain.c and bootcon.c without
-  `LEANOS_QEMU`: switching off halts, and the LED shows the boot) and
+  `LEANOS_QEMU`: switching off is the board's own, and the LED shows the boot) and
   [tools/mkpiimage.py](../tools/mkpiimage.py) writes `build/leanos-pi4.img`: 128 MiB, a
   64 MiB FAT16 boot partition with the firmware (from
   [tools/fetch-firmware.sh](../tools/fetch-firmware.sh)), `config.txt` and the kernel, then

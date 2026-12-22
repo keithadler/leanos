@@ -90,9 +90,11 @@ static inline u64 app_open_as(u64 offset, int w, int h, u64 drag, const char *ti
     /* If the loader put this program's icon and name in its image (pages 12-15 of the code
        run, see elf.h), lend the display those pages, for the title bar and the dock, with the
        code run's read and execute rights: the display takes a name only from pages that can
-       execute, and those are only ever a program's own code run, which nothing can write. */
-    if (*(const volatile unsigned *)PAGE(12) == 0x43494e4cu) {
-        struct res ic = sys(SYS_DERIVE, 0, R | X, 12, 4, 0);
+       execute, and those are only ever a program's own code run, which nothing can write. A
+       large program has its name alone, in the last page. */
+    int icon = *(const volatile unsigned *)PAGE(12) == 0x43494e4cu;
+    if (icon || *(const volatile unsigned *)PAGE(15) == 0x4d4e4e4cu) {
+        struct res ic = sys(SYS_DERIVE, 0, R | X, icon ? 12 : 15, icon ? 4 : 1, 0);
         if (ic.status == OK) sys(SYS_CALL, ENDPOINT, OP_ICON, 0, 0, ic.x[1] + 1);
     }
     return OK;

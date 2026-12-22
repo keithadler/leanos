@@ -10,6 +10,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 head -c 2300000 /dev/urandom > "$tmp/start4.elf"
 head -c 5400 /dev/urandom > "$tmp/fixup4.dat"
+echo "a stand-in license" > "$tmp/LICENCE.broadcom"
 python3 tools/mkpiimage.py "$tmp/card.img" --firmware "$tmp" --kernel build/kernel8.img hello=build/progs/hello.elf clock=build/progs/clock.elf >/dev/null \
   || fail "the image was not built"
 python3 - "$tmp/card.img" "$tmp/boot.img" <<'PY' || fail "the partition table is wrong"
@@ -22,7 +23,7 @@ assert (t1, s1) == (0x0E, 2048) and t2 == 0xDA and s2 == s1 + n1 and s2 + n2 == 
 open(sys.argv[2], "wb").write(card[s1 * 512:(s1 + n1) * 512])
 PY
 fsck_msdos -n "$tmp/boot.img" > "$tmp/fsck.txt" 2>&1 || { cat "$tmp/fsck.txt"; fail "the boot partition is not a clean FAT file system"; }
-grep -q "4 files" "$tmp/fsck.txt" || { cat "$tmp/fsck.txt"; fail "the boot partition does not hold the four boot files"; }
+grep -q "5 files" "$tmp/fsck.txt" || { cat "$tmp/fsck.txt"; fail "the boot partition does not hold the four boot files and the licenses"; }
 cp "$tmp/boot.img" "$tmp/boot-before.img"
 
 out=$(python3 - "$tmp/card.img" <<'PY'

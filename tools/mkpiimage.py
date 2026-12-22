@@ -3,7 +3,8 @@
 
   block 0            the partition table
   partition 1        FAT16, 64 MiB, the boot partition: the Pi's firmware (start4.elf,
-                     fixup4.dat), config.txt, and kernel8.img
+                     fixup4.dat), config.txt, kernel8.img, and licenses.txt: the
+                     notices of everything in the image
   partition 2        type 0xDA, the rest of 128 MiB, the file server's data
                      (tools/mksd.py): welcome.txt and the programs Terminal can run
 
@@ -176,6 +177,22 @@ def fat16(files):
     return image
 
 
+def licenses(firmware):
+    """The notices that must go with what is in the image (THIRD_PARTY.md), in one file."""
+    parts = [("leanos", "LICENSE"), ("BearSSL, in web", "third_party/bearssl/LICENSE.txt"),
+             ("The fonts Inter", "assets/fonts/OFL.txt"), ("and JetBrains Mono", "assets/fonts/JetBrainsMono-OFL.txt"),
+             ("The icons, Fluent Emoji", "assets/icons/LICENSE")]
+    parts = [(what, os.path.join(ROOT, path)) for what, path in parts]
+    parts.append(("The Raspberry Pi's boot firmware, start4.elf and fixup4.dat", os.path.join(firmware, "LICENCE.broadcom")))
+    text = b"What is on this card, and whose it is. The source: https://github.com/keithadler/leanos\n"
+    for what, path in parts:
+        text += b"\n==== " + what.encode() + b"\n\n" + open(path, "rb").read().strip() + b"\n"
+    text += (b"\n==== The root certificates, apps/web/roots.bin\n\nMade by tools/mkroots.py from Mozilla's list, "
+             b"under the Mozilla Public License 2.0\n(https://www.mozilla.org/MPL/2.0/); the list itself is "
+             b"third_party/roots/cacert.pem in the source.\n")
+    return text.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+
+
 def main():
     args = sys.argv[1:]
     out = args.pop(0)
@@ -196,12 +213,12 @@ def main():
         args.remove("--bringup")
     specs = args
     needed = ["start4.elf", "fixup4.dat"]
-    missing = [f for f in needed if not os.path.exists(os.path.join(firmware, f))]
+    missing = [f for f in needed + ["LICENCE.broadcom"] if not os.path.exists(os.path.join(firmware, f))]
     if missing:
         sys.exit(f"missing {', '.join(missing)} in build/firmware/: run tools/fetch-firmware.sh first")
     boot_files = [(f, open(os.path.join(firmware, f), "rb").read()) for f in needed]
     boot_files += [("config.txt", bringup_config(selftest) if bringup else CONFIG),
-                   ("kernel8.img", open(kernel, "rb").read())]
+                   ("kernel8.img", open(kernel, "rb").read()), ("licenses.txt", licenses(firmware))]
     data_start = BOOT_START + BOOT_SECTORS
     total = CARD_SECTORS
     card = bytearray(total * SECTOR)

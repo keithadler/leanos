@@ -8,7 +8,7 @@ and proved correct.**
 Who may touch which memory, which device, which file, which task runs next: every one of
 those decisions is Lean code, compiled into the kernel image. The theorems are about that
 same code, not about a separate specification that could drift from what runs. Underneath,
-about 2,700 lines of C and assembly boot the board, write page tables and switch tasks,
+about 3,100 lines of C and assembly boot the board, write page tables and switch tasks,
 but decide nothing.
 
 On top of it is a small but real desktop system: windows, a dock, a file system with a
@@ -33,12 +33,12 @@ but a system you can boot, click around in and try to break.
 This is the start. The next steps, in order:
 
 1. **Real hardware.** Boot the image on a physical Raspberry Pi 4 and fix what the emulator
-   does not model: the SD controller, the screen, timing, the USB-A ports (the xHCI driver
-   over PCIe is written and tested against a model, not yet on a Pi) and the Pi's own
-   Ethernet.
+   does not model: the SD controller, the screen, timing, the USB-A ports and the Pi's own
+   Ethernet (both drivers are written and tested against models of the hardware, not yet on
+   a Pi).
 2. **Newer Pis.** The Raspberry Pi 5, whose peripherals sit behind its RP1 chip, and later
    boards. The Lean kernel carries over unchanged; the machine layer and drivers are the work.
-3. **Wider.** `https`, more programs, and the proofs pushed further down into the machine
+3. **Wider.** TLS 1.3, more programs, and the proofs pushed further down into the machine
    layer.
 
 [ROADMAP.md](ROADMAP.md) has the details, and what each stage proved.
@@ -74,8 +74,11 @@ This is the start. The next steps, in order:
   tested by cutting the power twelve times mid-write).
 - **USB**: keyboards, mice and touchscreens, and a USB network adapter. The USB controller
   has no IOMMU, so the kernel checks every DMA transfer against the driver's own memory.
-- **Networking**: DHCP, DNS, ping, TCP and HTTP/1.0; the time of day from an NTP server;
-  `web` for plain `http://` pages.
+- **Networking**: the Pi 4's own Ethernet port, or a USB adapter; DHCP, DNS, ping, TCP; the
+  time of day from an NTP server. There is no Wi-Fi.
+- **https**: `web`, a text browser, checks every server's certificate against Mozilla's
+  roots, and refuses a page whose server cannot prove its name. The encryption (BearSSL, TLS
+  1.2) runs inside `web`, so even leanos's network driver sees only ciphertext.
 - **All four cores** run tasks.
 - **Verified boot**: every program is measured with SHA-256 and runs only if it matches
   the boot manifest. Flip one bit and it is refused.
@@ -89,8 +92,8 @@ This is the start. The next steps, in order:
 
 ## What is proved
 
-100 theorems in [`LeanOS/Proofs.lean`](LeanOS/Proofs.lean), [`LeanOS/Tables.lean`](LeanOS/Tables.lean),
-[`LeanOS/Bounds.lean`](LeanOS/Bounds.lean), [`LeanOS/Fair.lean`](LeanOS/Fair.lean), [`LeanOS/Xhci.lean`](LeanOS/Xhci.lean) and [`LeanOS/Journal.lean`](LeanOS/Journal.lean), for every state the kernel can reach,
+114 theorems in [`LeanOS/Proofs.lean`](LeanOS/Proofs.lean), [`LeanOS/Tables.lean`](LeanOS/Tables.lean),
+[`LeanOS/Bounds.lean`](LeanOS/Bounds.lean), [`LeanOS/Fair.lean`](LeanOS/Fair.lean), [`LeanOS/Xhci.lean`](LeanOS/Xhci.lean), [`LeanOS/Eth.lean`](LeanOS/Eth.lean) and [`LeanOS/Journal.lean`](LeanOS/Journal.lean), for every state the kernel can reach,
 under any sequence of system calls with any arguments. Among them:
 
 - **Authority flows only along grants.** A task holds a frame of memory only if a chain of
@@ -249,7 +252,10 @@ make pi-selftest             # or: the self-test card, which checks the board in
 ```
 
 Write `build/leanos-pi4.img` to a microSD card (Raspberry Pi Imager, "Use custom", or
-`dd`) and boot a Pi 4 with an HDMI screen. leanos draws at 1024×600, so a 7-inch
+`dd`) and boot a **Raspberry Pi 4 Model B** (not a Pi 5: it is a different machine) with an
+HDMI screen and an Ethernet cable. [What to buy](docs/SETUP.md#what-you-need). Every change is
+also built by GitHub Actions, which keeps the finished card image with each run (Actions, the
+latest build, `leanos-pi4`). leanos draws at 1024×600, so a 7-inch
 1024×600 screen matches exactly.
 
 What you need to know first:
@@ -336,6 +342,8 @@ core is running.
 | 26 | `stop(cap)` | stops the program in the slot a launch capability names |
 | 27 | `setwall(cap, secs)` | through the time capability: says what time of day it is |
 | 28 | `xhci(cap, op, x, y, z)` | the xHCI controller: reads or writes a register, runs it, or writes a TRB or 16 bytes of an input context into memory only the kernel writes, after checking every address in it |
+| 29 | `eth(cap, op, x, y)` | the Pi 4's Ethernet port: a few checked registers, and frames only in the driver's own memory |
+| 30 | `random()` | five random numbers from the board's generator |
 
 Capabilities name a run of physical frames (read, write, execute), an endpoint (receive,
 send, grant, and a badge), an interrupt line, a program slot, a run of SD card blocks, or

@@ -194,6 +194,34 @@ build/progs/%.elf: user/progs/%.c user/lib.h user/gfx.h user/assets.h user/app.h
 	$(LD) -T user/user.ld --gc-sections -z max-page-size=16 -z common-page-size=16 build/progs/$*.o -o $@
 	$(LLVM)/llvm-strip $@
 
+# web speaks https with BearSSL (third_party/bearssl, unchanged, the files it needs), all of it
+# built for size, as one piece (-flto), to fit a program's 64 KiB less the page its name is
+# in, and checks servers against Mozilla's roots
+# (third_party/roots): a file on the card, whose hash is built into web (tools/mkroots.py).
+# test/https.sh builds a web of its own, with a root it made, by setting WEB_ROOTS and WEB_DIR.
+WEB_ROOTS ?= third_party/roots/cacert.pem
+WEB_DIR ?= build/web
+BEAR := third_party/bearssl
+BEAR_O := $(patsubst $(BEAR)/src/%.c,build/bearssl/%.o,$(shell find $(BEAR)/src -name '*.c'))
+WEB_CFLAGS := $(filter-out -O2,$(UCFLAGS)) -Oz -flto -mcpu=cortex-a72 -fomit-frame-pointer -fmerge-all-constants \
+  -ffunction-sections -fdata-sections -Ithird_party/port -I$(BEAR)/inc
+build/bearssl/%.o: $(BEAR)/src/%.c Makefile $(wildcard $(BEAR)/inc/*.h) $(wildcard $(BEAR)/src/*.h) third_party/port/string.h
+	@mkdir -p $(dir $@)
+	$(CC) $(WEB_CFLAGS) -I$(BEAR)/src -c $< -o $@
+$(WEB_DIR)/roots.h: $(WEB_DIR)/roots.bin
+$(WEB_DIR)/roots.bin: tools/mkroots.py $(WEB_ROOTS)
+	@mkdir -p $(WEB_DIR)
+	python3 tools/mkroots.py $(WEB_ROOTS) $@ $(WEB_DIR)/roots.h
+$(WEB_DIR)/web.elf: user/progs/web.c Makefile user/tls.h user/net.h user/fs.h user/lib.h user/gfx.h user/assets.h user/app.h user/ui.h \
+  user/user.ld build/user/font.h $(WEB_DIR)/roots.h $(BEAR_O)
+	$(CC) $(WEB_CFLAGS) -Ibuild/user -I$(WEB_DIR) -c $< -o $(WEB_DIR)/web.o
+	$(LD) -T user/user.ld --gc-sections --icf=all -z max-page-size=16 -z common-page-size=16 $(WEB_DIR)/web.o $(BEAR_O) -o $@
+	$(LLVM)/llvm-strip $@
+build/progs/web.elf: $(WEB_DIR)/web.elf
+	@mkdir -p build/progs
+	cp $< $@
+ROOTS_SPEC := apps/web/roots.bin=$(WEB_DIR)/roots.bin
+
 # The self-test (user/progs/selftest.c): on the self-test card only (make pi-selftest), but
 # built and measured with the rest, so it is always known to build and to fit.
 SELFTEST_ELF := build/progs/selftest.elf
@@ -237,20 +265,20 @@ build/samples/%: tools/mksamples.py
 # pictures. The tests boot the plain card, so they see the system as it starts with nothing
 # asked of it.
 build/sd-desktop.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) docs/card/startup.txt \
-  $(SAMPLE_FILES)
+  $(SAMPLE_FILES) $(WEB_DIR)/roots.bin
 	python3 tools/mksd.py $@ $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) \
 	  $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
-	  startup.txt=docs/card/startup.txt $(SAMPLE_SPECS)
-build/sd-template.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS))
+	  startup.txt=docs/card/startup.txt $(SAMPLE_SPECS) $(ROOTS_SPEC)
+build/sd-template.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) $(WEB_DIR)/roots.bin
 	python3 tools/mksd.py $@ $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) \
-	  $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d))
+	  $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) $(ROOTS_SPEC)
 
 # An SD card image a Raspberry Pi 4 boots (tools/mkpiimage.py); the firmware files come from
 # tools/fetch-firmware.sh, which you run once.
-pi-image: build/pi/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(SAMPLE_FILES) tools/mkpiimage.py tools/mksd.py
+pi-image: build/pi/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(SAMPLE_FILES) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4.img --kernel build/pi/kernel8.img \
 	  $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) \
-	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(SAMPLE_SPECS)
+	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(SAMPLE_SPECS) $(ROOTS_SPEC)
 
 # The kernel for a real Pi: the same, except that switching off halts instead of ending the
 # emulator through semihosting (a Pi has no debugger to take that call), and the green LED
@@ -279,10 +307,10 @@ build/pi-bringup/kernel8.img: $(BRINGUP_ARCH_O) $(INIT_O) arch/kernel.ld
 	$(LD) -T arch/kernel.ld --gc-sections $(BRINGUP_ARCH_O) $(INIT_O) -o build/pi-bringup/leanos.elf
 	$(OBJCOPY) -O binary build/pi-bringup/leanos.elf $@
 
-pi-bringup: build/pi-bringup/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(SAMPLE_FILES) tools/mkpiimage.py tools/mksd.py
+pi-bringup: build/pi-bringup/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(SAMPLE_FILES) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4-bringup.img --kernel build/pi-bringup/kernel8.img --bringup \
 	  $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) \
-	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(SAMPLE_SPECS)
+	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(SAMPLE_SPECS) $(ROOTS_SPEC)
 
 # The self-test card: the bring-up card (its kernel and config.txt: the firmware's log, LED
 # codes, step times, more of the board), with selftest first on the data partition (the first
@@ -293,11 +321,11 @@ SELFTEST_IMG ?= build/leanos-pi4-selftest.img
 SELFTEST_KERNEL ?= build/pi-bringup/kernel8.img
 SELFTEST_FIRMWARE ?= build/firmware
 pi-selftest: $(SELFTEST_KERNEL) $(SELFTEST_ELF) build/icons/selftest.icon $(DISK_ELFS) $(DISK_ICONS) \
-  $(SAMPLE_FILES) docs/card/startup-selftest.txt tools/mkpiimage.py tools/mksd.py
+  $(SAMPLE_FILES) $(WEB_DIR)/roots.bin docs/card/startup-selftest.txt tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py $(SELFTEST_IMG) --kernel $(SELFTEST_KERNEL) --firmware $(SELFTEST_FIRMWARE) --selftest \
 	  selftest=$(SELFTEST_ELF) selftest.icon=build/icons/selftest.icon \
 	  $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) \
-	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup-selftest.txt $(SAMPLE_SPECS)
+	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup-selftest.txt $(SAMPLE_SPECS) $(ROOTS_SPEC)
 
 build/user/%.bin: build/user/%.elf
 	$(OBJCOPY) -O binary $< $@

@@ -95,6 +95,7 @@ struct usb {
     struct dev netdev;
     u64 body_len;
     int body_status;
+    char where[NET_TEXT_MAX];    /* where it was sent on to, if it was */
     u64 body_owner;              /* the badge that fetched it: only it may read it */
     struct { u64 h0, h1; int on; } allow[6];   /* the program allowed in each open slot */
     /* the request being answered: when to give it up (0: no request, never), for whom, the
@@ -717,7 +718,13 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         say(u);
         return NET_OK;
     }
-    if (op == NET_READ && badge != u->body_owner) return NET_DENIED;
+    if ((op == NET_READ || op == NET_WHERE) && badge != u->body_owner) return NET_DENIED;
+    if (op == NET_WHERE) {
+        u64 n = 0;
+        for (; u->where[n]; n++) buf[NET_DATA_OFF + n] = u->where[n];
+        *v2 = n;
+        return NET_OK;
+    }
     if (op == NET_INFO) {
         struct net_info *i = (struct net_info *)(buf + NET_DATA_OFF);
         i->ip = u->net.ip; i->mask = u->net.mask; i->gateway = u->net.gw; i->dns = u->net.dns;
@@ -735,9 +742,10 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         return NET_OK;
     }
     if (op == NET_RECV) {
-        struct tcp *c = conn(u, badge, arg);
-        if (!c) return NET_BAD;
-        *v2 = tcp_read(&u->net, c, (unsigned char *)buf + NET_DATA_OFF, NET_CHUNK);
+        struct tcp *c = conn(u, badge, arg & 255);
+        u64 most = arg >> 8;
+        if (!c || most > NET_CHUNK) return NET_BAD;
+        *v2 = tcp_read(&u->net, c, (unsigned char *)buf + NET_DATA_OFF, most);
         *v3 = c->len ? 0 : c->state == 3 ? 1 : c->state == 2 ? 0 : 2;
         return NET_OK;
     }
@@ -780,6 +788,7 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         int http_status = 0;
         u64 body = 0;
         u->body_len = 0;
+        u->where[0] = 0;
         /* the whole exchange gets NET_REQUEST_MS, and ends early if the caller is gone */
         begin(u, badge);
         long n = http_get(&u->net, text, u->dma + BODY_OFF, NET_BODY_MAX, &http_status, &body);
@@ -795,6 +804,7 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         if (n == -2) return NET_UNSUPPORTED;
         if (n == -3) return NET_NO_HOST;
         if (n < 0) return NET_NO_ANSWER;
+        find_header(u->dma + BODY_OFF, body, "\r\nlocation:", u->where, sizeof u->where);
         /* the body to the start of the area */
         for (long k = 0; k < n; k++) u->dma[BODY_OFF + k] = u->dma[BODY_OFF + body + (u64)k];
         u->body_len = (u64)n;
@@ -902,6 +912,7 @@ __attribute__((section(".text.start"))) void _start(void) {
     u->has_net = u->net_armed = 0;
     u->body_len = 0;
     u->body_owner = 0;
+    u->where[0] = 0;
     u->req_until = 0;
     for (int k = 0; k < 6; k++) u->allow[k].on = 0;
     u->net.up = 0;

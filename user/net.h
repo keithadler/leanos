@@ -32,9 +32,11 @@ enum {
                          one: opening another closes it */
     NET_SEND = 9,     /* send (arg >> 8) bytes, at most NET_SEND_MAX, of the data area on connection
                          (arg & 255), and wait until the other side has them */
-    NET_RECV = 10,    /* what came on connection `arg`, into the data area, without waiting: x2 = bytes;
-                         x3 = 1 once the other side has closed and all of it was read, 2 if it broke */
+    NET_RECV = 10,    /* what came on connection (arg & 255), at most (arg >> 8) bytes of it, into
+                         the data area, without waiting: x2 = bytes; x3 = 1 once the other side has closed and all of it was read, 2 if it broke */
     NET_CLOSE = 11,   /* done with connection `arg` */
+    NET_WHERE = 12,   /* where the last GET was sent on to (its Location header), into the data
+                         area: x2 = its length, 0 if nowhere */
     NET_TIME = 5,     /* ask the time server at byte 0 (host[:port]) and set the kernel's time of
                          day from it: x2 = Unix seconds */
 };

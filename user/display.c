@@ -501,12 +501,17 @@ static void traffic_lights(struct surface *s, int x, int y, int focus) {
     }
 }
 
-/* The icon for window k: the one its program lent, or the dock's for a built-in app. */
+static int same_name(const char *a, const char *b);
+
+/* The icon for window k: the one its program lent, or the dock's for a built-in app or a
+   pinned program that came without one. */
 static const struct picture *win_icon(struct state *st, int k) {
     struct win *w = &st->win[k];
     if (w->icon.px) return &w->icon;
     for (int i = 0; i < DOCK_N; i++)
         if (dock_slot[i] >= 0 && slot_of(w->badge) == dock_slot[i]) return &st->icons[i];
+    for (int p = 0; p < NPIN; p++)
+        if (w->prog[0] && same_name(w->prog, pin_files[p])) return &st->icons[DOCK_N + p];
     return 0;
 }
 
@@ -2125,7 +2130,9 @@ COLD static void on_close(struct state *st, struct line *l, struct res *r) {
    its own, with no more rights than the manifest gave: `confined`, `frame_flow`, and
    `derive_never_amplifies`), and the loader puts the marker at the start of no page of it
    but its icon's (image_marked in elf.h). So the grant must carry the execute right, be
-   exactly four pages and start with the marker. It is mapped read-only: a copy without the
+   exactly four pages and start with the marker. A program too large for an icon has its name
+   alone, in one page that starts with a marker of its own, so that no one page of the four
+   passes for it. It is mapped read-only: a copy without the
    execute right takes the grant's place, so nothing a program lends ever runs here. */
 COLD static void on_icon(struct state *st, struct line *l, struct res *r) {
     u64 badge = r->x[1], cap = r->x[5], slot = r->x[6];
@@ -2136,17 +2143,18 @@ COLD static void on_icon(struct state *st, struct line *l, struct res *r) {
         struct res info = sys1(SYS_CAPINFO, cap - 1);
         /* exactly its four pages (a longer run would be mapped over the next window's icon),
            of a code run; then the read-only copy, at the grant's place (the grant is last) */
-        if (info.status != OK || !(info.x[1] & X) || info.x[2] != 0 || info.x[3] != 4) break;
+        if (info.status != OK || !(info.x[1] & X) || info.x[2] != 0 || (info.x[3] != 4 && info.x[3] != 1)) break;
+        int whole = info.x[3] == 4;
         struct res ro = sys(SYS_DERIVE, cap - 1, R, 0, 0, 0);
         if (ro.status != OK) break;
         sys1(SYS_DROP, ro.x[1] == cap ? cap - 1 : ro.x[1]);
         if (ro.x[1] != cap) break;
         if (sys2(SYS_MAP, cap - 1, ICON_PAGE + 4 * (u64)k).status != OK) break;
         const unsigned *m = (const unsigned *)PAGE(ICON_PAGE + 4 * (u64)k);
-        unsigned wd = m[2], ht = m[3];
-        if (m[0] != 0x43494e4cu) break;
+        unsigned wd = whole ? m[2] : 0, ht = whole ? m[3] : 0;
+        if (m[0] != (whole ? 0x43494e4cu : 0x4d4e4e4cu)) break;
         /* the name the loader wrote at the end: printable, or none */
-        const unsigned char *name = (const unsigned char *)m + 4 * 4096 - 16;
+        const unsigned char *name = (const unsigned char *)m + (whole ? 4 : 1) * 4096 - 16;
         int n = 0;
         while (n < 15 && name[n] > 32 && name[n] < 127) n++;
         for (int i = 0; i < 16; i++) w->prog[i] = i < n && !name[n] ? (char)name[i] : 0;

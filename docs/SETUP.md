@@ -108,8 +108,9 @@ After a few seconds you see the desktop, with the **Tour** in front and **Apps**
   Apps, Clock, Calculator, Tour, and the globe, which is **Web**.
 - In **Terminal**, type `help`. Try `ps`, `caps`, `date`, `ls`, `ping 10.0.2.2`,
   `run snake`, or `run edit notes/1.txt` (a note from Notes).
-- In **Web**, type `info.cern.ch` and press Enter. It shows plain `http://` pages as text;
-  most sites are `https://`, which it cannot open yet.
+- In **Web**, type `en.wikipedia.org` and press Enter. It shows pages as text. An address
+  typed without `http://` is opened over https, so for a site without it type `http://` too;
+  Backspace goes back.
 
 The emulated Pi has a USB network adapter on QEMU's user network, so it gets an address,
 sets its clock from the internet, and reaches the web through your computer.
@@ -163,17 +164,20 @@ make mutants
 
 ### What you need
 
-- A **Raspberry Pi 4 Model B** (any memory size) and its **USB-C power supply**
+- A **Raspberry Pi 4 Model B** (any memory size) and its **USB-C power supply**. Not a Pi 5,
+  3 or Zero: they are different machines, and leanos does not start on them. The Pi 400 has
+  the Pi 4's chip, but nobody has tried it.
+- An **Ethernet cable** to your router. leanos has no Wi-Fi.
 - A **microSD card** (any size; leanos uses the first 128 MiB, and everything on it is
   erased) and a card reader
 - An **HDMI screen** and a **micro-HDMI to HDMI** cable. leanos draws at 1024×600, so a
   7-inch 1024×600 screen matches exactly; others scale it.
-- A **3.3 V USB-to-serial cable** (for example Adafruit 954, or FTDI TTL-232R-3V3). This is
+- Strongly advised for a first boot, a **3.3 V USB-to-serial cable** (for example Adafruit 954, or FTDI TTL-232R-3V3). This is
   how you see leanos's boot log, and how you type into it if a USB keyboard does not work
   (leanos drives the USB-A ports, but that has not run on a Pi yet: see
   [USB keyboards and mice on the USB-A ports](#usb-keyboards-and-mice-on-the-usb-a-ports)).
   Never use a 5 V cable.
-- Optionally a **USB keyboard and mouse**, wired or with a receiver, for the USB-A ports.
+- A **USB keyboard and mouse**, wired or with a receiver, for the USB-A ports.
 
 ### Build the card image
 
@@ -182,7 +186,7 @@ tools/fetch-firmware.sh
 ```
 
 This downloads the Pi's boot firmware (`start4.elf`, `fixup4.dat`) from the Raspberry Pi
-Foundation's GitHub, once. leanos does not include it.
+Foundation's GitHub, once, and checks their SHA-256.
 
 ```bash
 make pi-image
@@ -190,6 +194,11 @@ make pi-image
 
 This writes `build/leanos-pi4.img`: a FAT boot partition with the firmware, `config.txt`
 and the kernel, then leanos's data partition with the programs.
+
+Or let GitHub build it: every run of the **build** workflow on
+[the Actions page](https://github.com/keithadler/leanos/actions) keeps the finished image
+(open the latest one, then `leanos-pi4` under Artifacts; you must be signed in to GitHub).
+Unzip it until you have `leanos-pi4.img`.
 
 ### Write it to the card
 
@@ -382,6 +391,7 @@ the firmware prints its own log first, on the same pins: it names the files it r
 | `leanos: SD: read of block N failed, interrupt status 0x...` | A block failed after the card was set up. Report it, with the card's make and size. |
 | `serial: the UART takes no characters; serial output is dropped` (on the screen) | The UART never took a character, so the kernel stopped waiting for it and boots on; the screen and the LED still report. |
 | `PANIC: exception in the kernel: ...` | The kernel faulted: the line names the class (a data abort, say), the fault, ELR (the instruction), FAR (the address) and ESR; the line after it names the step. Report both. |
+| `leanos: Ethernet: ...` saying the port is off, or no address while the cable is in | The rest of leanos goes on without the network. Report the line, with the ones that start `usb: network:`. The port's driver has run only against a model of it (`test/genet.sh`). |
 | `usb: nothing plugged in` | Expected: that is the USB-C port, the Pi's power input, which gives a device plugged into it no power. The USB-A ports have lines of their own, `usb: xHCI: ...` (below). |
 | `PCIe: ...; the USB-A ports are off`, or `xHCI: refused: ...; the USB-A ports are off` | The kernel kept the USB-A ports off, and says why; everything else goes on. See [USB keyboards and mice on the USB-A ports](#usb-keyboards-and-mice-on-the-usb-a-ports). |
 

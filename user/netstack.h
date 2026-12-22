@@ -593,6 +593,27 @@ static unsigned ntp_time(struct net *n, unsigned ip, unsigned port) {
 
 /* ---- HTTP ---- */
 
+/* The value of the header `name` (in small letters, with the line end before it and its colon)
+   in the `n` bytes at `h`, into `out`: empty if it is not there or does not fit. */
+static void find_header(const unsigned char *h, u64 n, const char *name, char *out, u64 max) {
+    out[0] = 0;
+    u64 l = 0;
+    while (name[l]) l++;
+    for (u64 i = 0; i + l < n; i++) {
+        u64 k = 0;
+        while (k < l && (h[i + k] >= 'A' && h[i + k] <= 'Z' ? h[i + k] + 32 : h[i + k]) == (unsigned char)name[k]) k++;
+        if (k < l) continue;
+        i += l;
+        while (i < n && h[i] == ' ') i++;
+        for (k = 0; i + k < n && h[i + k] > ' ' && h[i + k] < 127; k++) {
+            if (k + 1 >= max) { out[0] = 0; return; }
+            out[k] = (char)h[i + k];
+        }
+        out[k] = 0;
+        return;
+    }
+}
+
 /* GET http://host[:port]/path into `out`: the body's length, or -1; *http_status gets the HTTP
    status, *body the offset of the body in `out`. */
 static long http_get(struct net *n, const char *url, unsigned char *out, u64 max, int *http_status, u64 *body) {
