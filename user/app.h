@@ -78,11 +78,11 @@ static inline struct surface app_surface_at(u64 offset, int w, int h) {
 static inline struct surface app_surface(int w, int h) { return app_surface_at(APP_WIN_OFFSET, w, h); }
 
 /* Ask the display for a window showing the pixels app_surface_at(offset) returns; its
-   number goes in *id. `drag`: OPEN_DRAG, or 0. */
-static inline u64 app_open_as(u64 offset, int w, int h, u64 drag, const char *title, u64 *id) {
+   number goes in *id. `drag`: OPEN_DRAG, or 0. app_open_cap: the pixels in capability `cap`. */
+static inline u64 app_open_cap(u64 cap, u64 offset, int w, int h, u64 drag, const char *title, u64 *id) {
     u64 pages = ((u64)w * (u64)h * 4 + 4095) / 4096, t = 0;
     for (int i = 0; i < 8 && title[i]; i++) t |= (u64)(unsigned char)title[i] << (8 * i);
-    struct res ro = sys(SYS_DERIVE, SPARE, R, offset, pages, 0);
+    struct res ro = sys(SYS_DERIVE, cap, R, offset, pages, 0);
     if (ro.status != OK) return ro.status;
     struct res r = sys(SYS_CALL, ENDPOINT, OP_OPEN, drag | (u64)w << 16 | (u64)h, t, ro.x[1] + 1);
     if (r.status != OK || r.x[1] != 0) return BAD_ARG;
@@ -98,6 +98,9 @@ static inline u64 app_open_as(u64 offset, int w, int h, u64 drag, const char *ti
         if (ic.status == OK) sys(SYS_CALL, ENDPOINT, OP_ICON, 0, 0, ic.x[1] + 1);
     }
     return OK;
+}
+static inline u64 app_open_as(u64 offset, int w, int h, u64 drag, const char *title, u64 *id) {
+    return app_open_cap(SPARE, offset, w, h, drag, title, id);
 }
 static inline u64 app_open_id(u64 offset, int w, int h, const char *title, u64 *id) {
     return app_open_as(offset, w, h, 0, title, id);

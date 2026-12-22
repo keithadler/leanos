@@ -365,6 +365,7 @@ def image_blob(path):
 
 def main():
     out, specs = sys.argv[1], sys.argv[2:]
+    most = int(specs.pop(0)[len("--pages="):]) if specs and specs[0].startswith("--pages=") else None
     items = []
     for spec in specs:
         kind, ident, rest = spec.split(":", 2)
@@ -387,6 +388,8 @@ def main():
         body += b"\0" * pad
         table += struct.pack("<IIII", kind, ident, offset + len(body), len(blob))
         body += blob
+    if most is not None and len(header + table + body) > most * 4096:
+        sys.exit(f"{out}: more than {most} pages; not written")
     open(out, "wb").write(header + table + body)
 
 

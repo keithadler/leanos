@@ -390,8 +390,10 @@ mutant "eth sends from a buffer that is not there" \
   "        if ltB x ethTx && Nat.ble 14 y" "        if Nat.ble 14 y"
 mutant "eth ignores the write check" \
   "        if ethWriteOk x y then ethReply s t 2 x y else" "        if ltB x 65536 then ethReply s t 2 x y else"
-mutant "the packet buffers start two pages later, in the xHCI memory" \
+mutant "the packet buffers run a page past the driver's spare run" \
   "def ethPage : Nat := 148" "def ethPage : Nat := 153"
+mutant "the packet buffers start in the xHCI memory" \
+  "def ethPage : Nat := 148" "def ethPage : Nat := 932"
 mutant "the packet buffers run on without end" \
   "ethBase + ethBufBytes * (k % (ethRx + ethTx))" "ethBase + ethBufBytes * k"
 mutant "the board's capability drives the Ethernet port" \

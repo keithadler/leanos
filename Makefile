@@ -115,7 +115,7 @@ DISPLAY_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-Sem
   icon:10:assets/icons/memo_3d.png:52 icon:11:assets/icons/file_folder_3d.png:52 \
   icon:12:assets/icons/laptop_3d.png:52 icon:13:assets/icons/gear_3d.png:52 \
   icon:14:assets/icons/locked_3d.png:52 icon:15:assets/icons/rocket_3d.png:52 \
-  icon:16:assets/icons/alarm_clock_3d.png:52 icon:17:assets/icons/abacus_3d.png:52 icon:18:assets/icons/globe_with_meridians_3d.png:52
+  icon:16:assets/icons/alarm_clock_3d.png:52 icon:17:assets/icons/abacus_3d.png:52 icon:18:assets/icons/globe_with_meridians_3d.png:52 icon:19:assets/icons/pencil_3d.png:52
 ALICE_ASSETS := font:5:$(FONTS)/Inter-SemiBold.ttf:20 font:6:$(FONTS)/Inter-Regular.ttf:15 \
   font:3:$(FONTS)/Inter-Regular.ttf:12 font:7:$(FONTS)/Inter-SemiBold.ttf:15
 
@@ -136,11 +136,13 @@ LAUNCHER_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:13 font:2:$(FONTS)/Inter-Se
   icon:10:assets/icons/memo_3d.png:48 icon:11:assets/icons/file_folder_3d.png:48 \
   icon:12:assets/icons/laptop_3d.png:48 icon:13:assets/icons/gear_3d.png:48 \
   icon:14:assets/icons/locked_3d.png:48
-# The fonts every program from the SD card gets (user/ui.h names them).
+# The fonts every program from the SD card gets (user/ui.h names them): at most 40 pages, since
+# a C program's heap goes on after them (FONT_PAGES in user/posix/leanos.c).
 OPEN_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-SemiBold.ttf:15 \
   font:3:$(FONTS)/Inter-Regular.ttf:12 font:4:$(FONTS)/Inter-Bold.ttf:26 \
   font:5:$(FONTS)/Inter-Medium.ttf:17 font:6:$(FONTS)/JetBrainsMono-Regular.ttf:15 \
-  font:7:$(FONTS)/Inter-Bold.ttf:40 font:8:$(FONTS)/Inter-SemiBold.ttf:12
+  font:7:$(FONTS)/Inter-Bold.ttf:40 font:8:$(FONTS)/Inter-SemiBold.ttf:12 \
+  font:9:$(FONTS)/JetBrainsMono-Regular.ttf:12
 
 build/assets/alice.bin: tools/mkassets.py Makefile $(wildcard assets/fonts/*)
 	@mkdir -p build/assets
@@ -168,7 +170,7 @@ build/assets/launcher.bin: tools/mkassets.py Makefile $(wildcard assets/fonts/*)
 
 build/assets/open.bin: tools/mkassets.py Makefile $(wildcard assets/fonts/*)
 	@mkdir -p build/assets
-	python3 tools/mkassets.py $@ $(OPEN_ASSETS)
+	python3 tools/mkassets.py $@ --pages=40 $(OPEN_ASSETS)
 
 build/boot.o: arch/boot.S $(USER_BINS) $(ASSET_BLOBS)
 	@mkdir -p build

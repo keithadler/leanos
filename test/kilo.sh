@@ -2,7 +2,7 @@
 # kilo, an editor written for Unix (third_party/kilo, unchanged), on the card people use. It
 # opens a file from Terminal, takes typing, arrows, Home, End, Delete and a search, saves
 # with Ctrl+S (the file longer, then shorter, than it was) and quits with Ctrl+Q. Files opens
-# a text file in it; from Apps, with no file, it makes one in its own folder.
+# a text file in it; from the dock, with no file, it makes one in its own folder.
 set -u
 cd "$(dirname "$0")/.."
 T=${LEANOS_TEST_DIR:-build}
@@ -28,8 +28,8 @@ steps = [*term, wait_for("terminal: opened"),
          # from Files: welcome.txt, selected as it opens, by Return
          *click(DOCK["Files"]), wait_for("files: showing welcome.txt"), pause(0.5), b"\r",
          wait_for("kilo: opened", 3), pause(0.5), snap("welcome"), QUIT, wait_for("kilo: exit 0", 3),
-         # from Apps' search, with no file
-         *click(DOCK["Apps"]), wait_for("apps: opened a window"), *keys("kilo\r"), wait_for("kilo: opened", 4), pause(0.5),
+         # from the dock, with no file
+         *click(DOCK["Editor"]), wait_for("kilo: opened", 4), pause(0.5),
          *keys("mine"), SAVE, pause(0.7), QUIT, wait_for("kilo: exit 0", 4), *cmd("cat apps/kilo/untitled.txt", 2)]
 sys.exit(boot(75, steps=steps + cmd("ls"), until="terminal: ls", sd=sys.argv[1], settle=0.5))
 PY
@@ -43,4 +43,4 @@ has "terminal: wc a.c -> 4 lines, 7 words, 29 bytes"
 has "terminal: wc a.c -> 4 lines, 4 words, 20 bytes"
 has "files: asked to open welcome.txt in kilo -> ok"
 has "terminal: cat apps/kilo/untitled.txt -> 5 bytes"
-echo "ok: kilo, unchanged, edits, grows and shrinks a file; Files and Apps open it"
+echo "ok: kilo, unchanged, edits, grows and shrinks a file; Files and the dock open it"

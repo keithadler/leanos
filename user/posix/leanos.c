@@ -4,8 +4,9 @@
    nothing, and what it gets wrong it gets wrong for that program alone.
 
    Memory: code and constants in the code run; .data and .bss in the data pages, .data copied
-   there from the code run at the start; the stack and the heap (brk) in the large run; the
-   window's pixels in the spare run, and the file server's buffer in its last pages.
+   there from the code run at the start; the stack, the window's pixels and the heap (brk)
+   in the large run, the heap going on into the spare run, after the fonts; the file server's
+   buffer in the spare run's last pages.
 
    Input and output 0, 1 and 2 are a terminal, drawn in the program's window: the escape
    sequences of a VT100 that editors and shells use, in 16 colors. The window opens with the
@@ -47,20 +48,25 @@
 #include <time.h>
 #include "kstat.h"
 
-#define COLS 60
-#define ROWS 18
-#define CW 9
-#define CH 18
+#define COLS 80
+#define ROWS 24
+#define CW 7
+#define CH 16
 #define PADX 6
 #define PADY 5
 #define WW (COLS * CW + 2 * PADX)
 #define WH (ROWS * CH + 2 * PADY)
 #define WIN_PAGES ((WW * WH * 4 + 4095) / 4096)
-#define WIN_AT (FS_BUF_OFFSET - WIN_PAGES)      /* pages into the spare run */
 /* The large run (capability 8), 2 MiB at page 2048: 256 KiB of stack, with the page below it
-   not mapped, so running out of it stops the program; the rest is the heap. */
-#define HEAP PAGE(2048 + 64)
-#define HEAP_END PAGE(2048 + 512)
+   not mapped, so running out of it stops the program; then the window, and the heap to the
+   end. The heap goes on into the spare run, mapped again at page 2560: from after the fonts
+   (tools/mkassets.py; the Makefile checks they fit) to the file server's buffer. */
+#define LARGE 8
+#define WIN_AT 64
+#define HEAP PAGE(2048 + WIN_AT + WIN_PAGES)
+#define FONT_PAGES 40
+#define MORE_HEAP 2560
+#define HEAP_END PAGE(MORE_HEAP + FS_BUF_OFFSET - FONT_PAGES)
 #define NFILES 16                               /* files open at once, the terminal one of them */
 #define NFDS 32                                 /* descriptors: dup gives one file several */
 #define NHOSTS 8                                /* names getaddrinfo has been asked for */
@@ -130,7 +136,7 @@ static void draw_row(int y) {
         fill(s, PADX + x * CW, top, CW, CH, bg);
         if (c->c > 32) {
             char one[2] = {(char)c->c, 0};
-            font_text(s, &S.mono, PADX + x * CW, top + 14, one, fg);
+            font_text(s, &S.mono, PADX + x * CW, top + 12, one, fg);
         }
     }
 }
@@ -160,7 +166,7 @@ static void newline(void) { if (S.y == ROWS - 1) scroll(); else S.y++; }
 static void open_window(void) {
     if (S.open) return;
     S.open = 1;
-    S.win = app_surface_at(WIN_AT, WW, WH);
+    S.win = surface_of((unsigned *)PAGE(2048 + WIN_AT), WW, WH);
     fill(&S.win, 0, 0, WW, WH, color(0));
     S.fg = 7;
     for (int y = 0; y < ROWS; y++) blank(y, 0, COLS);
@@ -168,7 +174,7 @@ static void open_window(void) {
     char title[9] = {0};
     for (int i = 0; i < 8 && S.own[0] && S.own[5 + i]; i++) title[i] = S.own[5 + i];
     if (title[0] >= 'a' && title[0] <= 'z') title[0] -= 32;
-    u64 r = app_open_at(WIN_AT, WW, WH, title[0] ? title : "Program");
+    u64 id, r = app_open_cap(LARGE, WIN_AT, WW, WH, 0, title[0] ? title : "Program", &id);
     say("opened a window", outcome(r));
     if (r != OK) exit_task();
 }
@@ -1044,7 +1050,9 @@ __attribute__((weak)) const char *const __leanos_default_file = 0;
 
 __attribute__((noreturn, used)) static void begin(void) {
     memcpy(__data_start, __data_load, (size_t)(__data_end - __data_start));
-    S.mono = font_of(app_assets(), 6);
+    S.mono = font_of(app_assets(), 9);
+    struct res more = sys(SYS_DERIVE, SPARE, R | W, FONT_PAGES, FS_BUF_OFFSET - FONT_PAGES, 0);
+    if (more.status != OK || sys2(SYS_MAP, more.x[1], MORE_HEAP).status != OK) { say("no heap", ""); exit_task(); }
     S.brk0 = S.brk = HEAP;
     fs_init(&S.fs, SPARE_PAGE);
     net_init_open(&S.net, SPARE_PAGE);

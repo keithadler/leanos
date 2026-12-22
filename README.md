@@ -48,7 +48,7 @@ This is the start. The next steps, in order:
 - **A desktop** at 1024×600: windows you can drag, minimize, zoom and go through with
   Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Notes, Files, Terminal, Settings,
   Security and Apps (every program on the card, ten to a page; type to find one; Running,
-  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock, Calculator and Web from the SD card. It
+  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock, Calculator, Web and Editor (kilo) from the SD card. It
   starts with a clear desktop; what opens at startup is a list on the SD card (`startup.txt`).
 - **Copy, cut and paste, by hand only**: Ctrl+C, Ctrl+X and Ctrl+V (or the Edit menu in
   the menu bar) between Notes, Terminal and `edit`. The display server keeps the clipboard.

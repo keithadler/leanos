@@ -139,7 +139,7 @@ echo "$out" | grep -qx "paint: saved pic.bmp (100x60, 18054 bytes) in [0-9]* ms 
 # all 338 tiles, and room is made for it by dropping all but the last line; it is undone,
 # and redone, and undone again.
 steps() { echo "$out" | grep -q "^paint: $1 $2" || fail "$3: $(echo "$out" | grep "^paint: $1" | tail -1)"; }
-[ "$(echo "$out" | grep -c "^paint: line, 26 tiles changed; 14 steps to undo, 0 to redo (282576 of 290816 bytes)")" = 3 ] \
+[ "$(echo "$out" | grep -c "^paint: line, 26 tiles changed; 14 steps to undo, 0 to redo (282576 of 282624 bytes)")" = 3 ] \
   || fail "undo did not keep the last 14 lines on noise: $(echo "$out" | grep "^paint: line, 26" | tail -1)"
 steps "clear," "338 tiles changed; 2 steps to undo, 0 to redo" "clearing noise did not keep the whole picture"
 steps "undid the clear;" "1 step to undo, 1 to redo" "the clear was not undone"

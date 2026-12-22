@@ -224,6 +224,6 @@ dark = sum(1 for y in range(my + 42, my + 62) for x in range(mx + 160, mx + 200)
 assert dark > 20, ("typed text", dark)
 dark = sum(1 for y in range(my + 84, my + 106) for x in range(mx + 14, mx + 54) if max(at(x, y)) < 100)
 assert dark > 20, ("the note's title in the list", dark)
-assert max(at(248, 548)) > 120, ("the Notes icon in the dock", at(248, 548))
+assert max(at(215, 548)) > 120, ("the Notes icon in the dock", at(215, 548))
 print("ok: the boot console, the boot screen, the desktop, the dock, the typed note and the moved window are on screen; mallory's write never landed")
 PY

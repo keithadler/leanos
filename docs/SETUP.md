@@ -106,7 +106,7 @@ to build and boot again: that is all it takes to see a change to the source.
 - **Click the screen** first, then type: keys go to the window in front.
 - **Drag** a window by its title bar; the red dot closes it.
 - The **dock** at the bottom starts apps: Notes, Files, Terminal, Settings, Security,
-  Apps, Clock, Calculator, and the globe, which is **Web**.
+  Apps, Clock, Calculator, the globe, which is **Web**, and the pencil, **Editor** (kilo).
 - In **Terminal**, type `help`. Try `ps`, `caps`, `date`, `ls`, `ping 10.0.2.2`,
   or `run kilo notes/1.txt` (a note from Notes).
 - In **Web**, type `en.wikipedia.org` and press Enter. It shows pages as text. An address
