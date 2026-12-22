@@ -158,9 +158,9 @@ mutant "exec skips the page check" \
 mutant "exec takes images larger than the code run" \
   "Nat.ble 1 len && Nat.ble len maxImage &&" "Nat.ble 1 len &&"
 mutant "a program's second code run is writable" \
-  "(1024 * i + 256) moreCodePages Rights.rx" "(1024 * i + 256) moreCodePages ⟨true, true, true⟩"
+  "(2048 * i + 256) moreCodePages Rights.rx" "(2048 * i + 256) moreCodePages ⟨true, true, true⟩"
 mutant "a slot's large run reaches into the next slot" \
-  "runCap (1024 * i + 512) 512 Rights.rw" "runCap (1024 * i + 512) 513 Rights.rw"
+  "runCap (2048 * i + 1024) 1024 Rights.rw" "runCap (2048 * i + 1024) 1025 Rights.rw"
 mutant "exec loads a program into a manifest slot" \
   "  else len == 0" "  else true"
 mutant "the empty slot counts as open" \

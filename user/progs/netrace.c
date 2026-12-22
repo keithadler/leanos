@@ -11,9 +11,10 @@
    request's text is copied out of the caller's memory before anything reads it.
 
    It ends by asking the service a question with a call. An answer means the service is
-   still there. */
+   still there. Handed a file, it only asks the service for the page whose address is in it. */
 #include "../lib.h"
 #include "../net.h"
+#include "../fs.h"
 
 #define SPARE 3
 #define SPARE_PAGE 64
@@ -36,6 +37,26 @@ __attribute__((section(".text.start"))) void _start(void) {
     put_s(&l, "\n");
     flush(&l);
     if (code != NET_OK) exit_task();
+
+    struct fs_client fs;
+    fs_init(&fs, SPARE_PAGE);
+    if (fs_grants(&fs) > 1) {                       /* its folder, and a file */
+        const char *path = fs_data(&fs) + 1;
+        while (*path++) {}
+        char name[FS_PATH_MAX + 1], url[200];
+        u64 n = 0;
+        for (path++; path[n] && n < FS_PATH_MAX; n++) name[n] = path[n];
+        name[n] = 0;
+        long got = fs_read_at(&fs, name, 0, 0);
+        for (n = 0; (long)n < got && n < sizeof url - 1 && fs_data(&fs)[n] > ' '; n++) url[n] = fs_data(&fs)[n];
+        url[n] = 0;
+        put_s(&l, "netrace: asks for a page\n");
+        flush(&l);
+        net_call(&c, NET_GET, 0, url);
+        put_s(&l, "netrace: has its answer\n");
+        flush(&l);
+        exit_task();
+    }
 
     volatile char *b = (volatile char *)c.buf;
     u64 sent = 0;

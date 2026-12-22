@@ -961,7 +961,7 @@ COLD static void cmd_history(struct term *t, struct line *l) {
 static const char *net_error(u64 code) {
     return code == NET_NO_DEVICE ? "no network adapter" : code == NET_NO_ADDRESS ? "no address from the network"
          : code == NET_NO_HOST ? "no such host" : code == NET_NO_ANSWER ? "no answer"
-         : code == NET_UNSUPPORTED ? "only http:// here: web opens https:// pages"
+         : code == NET_UNSUPPORTED ? "only http:// here: lynx opens https:// pages"
          : code == NET_NO_CABLE ? "the network cable is not plugged in" : code == NET_NO_SERVICE ? "the network service did not answer"
          : code == NET_DENIED ? "not allowed"
          : "not understood";

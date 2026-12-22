@@ -188,10 +188,10 @@ build/user/terminal.elf build/user/launcher.elf: user/net.h
 # Programs that live on the SD card, not in the kernel image: stripped ELF files.
 # What is on the card people use (sd-desktop.img and the Pi's), then what is on the card the
 # tests boot: those, and programs only the tests have a use for.
-CARD_PROGS := bc clock kilo lua web
+CARD_PROGS := bc clock kilo lua lynx
 # The clock on the card people use is tty-clock; the tests' (user/progs/clock.c) logs what it shows.
 CARD_ELF_clock := build/progs/tty-clock.elf
-DISK_PROGS := hello clock tour bc snake life tiles fuzz edit web mines calendar view paint solitaire
+DISK_PROGS := hello clock tour bc snake life tiles fuzz edit lynx mines calendar view paint solitaire
 DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf build/progs/lua.elf build/progs/tty-clock.elf
 CARD_SPEC = $(foreach p,$(CARD_PROGS),$(p)=$(or $(CARD_ELF_$(p)),build/progs/$(p).elf) $(p).icon=build/icons/$(p).icon)
 build/progs/%.elf: user/progs/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/ui.h user/date.h user/zone.h \
@@ -200,34 +200,6 @@ build/progs/%.elf: user/progs/%.c user/lib.h user/gfx.h user/assets.h user/app.h
 	$(CC) $(UCFLAGS) -Ibuild/user -c $< -o build/progs/$*.o
 	$(LD) -T user/user.ld --gc-sections -z max-page-size=16 -z common-page-size=16 build/progs/$*.o -o $@
 	$(LLVM)/llvm-strip $@
-
-# web speaks https with BearSSL (third_party/bearssl, unchanged, the files it needs), all of it
-# built for size, as one piece (-flto), to fit a program's 64 KiB less the page its name is
-# in, and checks servers against Mozilla's roots
-# (third_party/roots): a file on the card, whose hash is built into web (tools/mkroots.py).
-# test/https.sh builds a web of its own, with a root it made, by setting WEB_ROOTS and WEB_DIR.
-WEB_ROOTS ?= third_party/roots/cacert.pem
-WEB_DIR ?= build/web
-BEAR := third_party/bearssl
-BEAR_O := $(patsubst $(BEAR)/src/%.c,build/bearssl/%.o,$(shell find $(BEAR)/src -name '*.c'))
-WEB_CFLAGS := $(filter-out -O2,$(UCFLAGS)) -Oz -flto -mcpu=cortex-a72 -fomit-frame-pointer -fmerge-all-constants \
-  -ffunction-sections -fdata-sections -Ithird_party/port -I$(BEAR)/inc
-build/bearssl/%.o: $(BEAR)/src/%.c Makefile $(wildcard $(BEAR)/inc/*.h) $(wildcard $(BEAR)/src/*.h) third_party/port/string.h
-	@mkdir -p $(dir $@)
-	$(CC) $(WEB_CFLAGS) -I$(BEAR)/src -c $< -o $@
-$(WEB_DIR)/roots.h: $(WEB_DIR)/roots.bin
-$(WEB_DIR)/roots.bin: tools/mkroots.py $(WEB_ROOTS)
-	@mkdir -p $(WEB_DIR)
-	python3 tools/mkroots.py $(WEB_ROOTS) $@ $(WEB_DIR)/roots.h
-$(WEB_DIR)/web.elf: user/progs/web.c Makefile user/tls.h user/net.h user/fs.h user/lib.h user/gfx.h user/assets.h user/app.h user/ui.h \
-  user/user.ld build/user/font.h $(WEB_DIR)/roots.h $(BEAR_O)
-	$(CC) $(WEB_CFLAGS) -Ibuild/user -I$(WEB_DIR) -c $< -o $(WEB_DIR)/web.o
-	$(LD) -T user/user.ld --gc-sections --icf=all -z max-page-size=16 -z common-page-size=16 $(WEB_DIR)/web.o $(BEAR_O) -o $@
-	$(LLVM)/llvm-strip $@
-build/progs/web.elf: $(WEB_DIR)/web.elf
-	@mkdir -p build/progs
-	cp $< $@
-ROOTS_SPEC := apps/web/roots.bin=$(WEB_DIR)/roots.bin
 
 # Programs written for Unix, in C: musl (third_party/musl, tools/mkmusl.sh) and the runtime
 # that answers its system calls (user/posix/leanos.c), linked by tools/mkposix.sh. They may
@@ -288,6 +260,44 @@ build/progs/tty-clock.elf: third_party/tty-clock/ttyclock.c third_party/tty-cloc
 	LIBS=build/ncurses/libncurses.a $(MKPOSIX) tty-clock "$(POSIX_CFLAGS) -w -D_GNU_SOURCE -Ibuild/posix/tty-clock/include \
 	  -I$(NC)/generated" $< build/posix/tty-clock/port.c
 
+# https for a program written for Unix (user/posix/tls.h): BearSSL (third_party/bearssl, unchanged,
+# the files it needs), checking servers against Mozilla's roots (third_party/roots): a file on
+# the card, whose hash is built into the program (tools/mkroots.py).
+BEAR := third_party/bearssl
+BEAR_O := $(patsubst $(BEAR)/src/%.c,build/bearssl/%.o,$(shell find $(BEAR)/src -name '*.c'))
+build/bearssl/%.o: $(BEAR)/src/%.c $(wildcard $(BEAR)/inc/*.h) $(wildcard $(BEAR)/src/*.h) $(MUSL)
+	@mkdir -p $(dir $@)
+	$(CC) $(POSIX_CFLAGS) -fmerge-all-constants -I$(BEAR)/inc -I$(BEAR)/src -c $< -o $@
+
+# Lynx, the web browser. test/https.sh builds one of its own, with a root it made, by setting
+# ROOTS and LYNX_DIR.
+ROOTS ?= third_party/roots/cacert.pem
+LYNX_DIR ?= build/lynx
+LYNX := third_party/lynx
+LYNX_LIB := $(LYNX)/WWW/Library/Implementation
+LYNX_CFLAGS := $(POSIX_CFLAGS) -w -DHAVE_CONFIG_H -DUSE_SSL -D_GNU_SOURCE -Iuser/posix/lynx -Iuser/posix -Ibuild/lynx-obj/include \
+  -I$(NC)/generated -I$(LYNX)/generated -I$(LYNX)/generated/chrtrans -I$(LYNX)/src -I$(LYNX)/src/chrtrans -I$(LYNX_LIB) -I$(LYNX)
+LYNX_O := $(patsubst $(LYNX)/%.c,build/lynx-obj/%.o,$(wildcard $(LYNX)/src/*.c $(LYNX_LIB)/*.c))
+build/lynx-obj/include/ncurses.h: $(NC)/generated/curses.h
+	@mkdir -p $(dir $@)
+	cp $< $@
+build/lynx-obj/%.o: $(LYNX)/%.c $(shell find $(LYNX) -name '*.h') $(wildcard user/posix/lynx/*.h) build/lynx-obj/include/ncurses.h $(MUSL)
+	@mkdir -p $(dir $@)
+	$(CC) $(LYNX_CFLAGS) -c $< -o $@
+$(LYNX_DIR)/roots.h: $(LYNX_DIR)/roots.bin
+$(LYNX_DIR)/roots.bin: tools/mkroots.py $(ROOTS)
+	@mkdir -p $(LYNX_DIR)
+	python3 tools/mkroots.py $(ROOTS) $@ $(LYNX_DIR)/roots.h
+$(LYNX_DIR)/lynx.elf: user/posix/lynx/port.c user/posix/tls.c user/posix/tls.h $(LYNX_DIR)/roots.h $(LYNX_O) $(BEAR_O) \
+  build/ncurses/libncurses.a $(POSIX)
+	OUT=$@ LIBS="$(LYNX_O) $(BEAR_O) build/ncurses/libncurses.a" $(MKPOSIX) lynx "$(LYNX_CFLAGS) -Wall -I$(BEAR)/inc -I$(LYNX_DIR)" \
+	  user/posix/lynx/port.c user/posix/tls.c
+build/progs/lynx.elf: $(LYNX_DIR)/lynx.elf
+	@mkdir -p build/progs
+	cp $< $@
+LYNX_CARD := $(LYNX_DIR)/roots.bin user/posix/lynx/lynx.cfg user/posix/lynx/start.html
+LYNX_SPEC := $(foreach f,$(LYNX_CARD),apps/lynx/$(notdir $(f))=$(f))
+
 # The self-test (user/progs/selftest.c): on the self-test card only (make pi-selftest), but
 # built and measured with the rest, so it is always known to build and to fit.
 SELFTEST_ELF := build/progs/selftest.elf
@@ -312,7 +322,7 @@ ICON_SRC_fuzz := lady_beetle_3d
 ICON_SRC_edit := pencil_3d
 ICON_SRC_kilo := pencil_3d
 ICON_SRC_lua := seedling_3d
-ICON_SRC_web := globe_with_meridians_3d
+ICON_SRC_lynx := globe_with_meridians_3d
 ICON_SRC_mines := bomb_3d
 ICON_SRC_calendar := spiral_calendar_3d
 ICON_SRC_view := framed_picture_3d
@@ -326,19 +336,19 @@ build/icons/%.icon: tools/mkicon.py tools/mkassets.py
 # The card people use: CARD_PROGS, and startup.txt. The tests boot the plain card, so they see the system as it starts with nothing
 # asked of it.
 build/sd-desktop.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) docs/card/startup.txt \
-  $(WEB_DIR)/roots.bin
+  $(LYNX_CARD)
 	python3 tools/mksd.py $@ $(CARD_SPEC) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
-	  startup.txt=docs/card/startup.txt $(ROOTS_SPEC)
-build/sd-template.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) $(WEB_DIR)/roots.bin
+	  startup.txt=docs/card/startup.txt $(LYNX_SPEC)
+build/sd-template.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) $(LYNX_CARD)
 	python3 tools/mksd.py $@ $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) \
-	  $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) $(ROOTS_SPEC)
+	  $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) $(LYNX_SPEC)
 
 # An SD card image a Raspberry Pi 4 boots (tools/mkpiimage.py); the firmware files come from
 # tools/fetch-firmware.sh, which you run once.
-pi-image: build/pi/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
+pi-image: build/pi/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4.img --kernel build/pi/kernel8.img \
 	  $(CARD_SPEC) \
-	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(ROOTS_SPEC)
+	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(LYNX_SPEC)
 
 # The kernel for a real Pi: the same, except that switching off halts instead of ending the
 # emulator through semihosting (a Pi has no debugger to take that call), and the green LED
@@ -367,10 +377,10 @@ build/pi-bringup/kernel8.img: $(BRINGUP_ARCH_O) $(INIT_O) arch/kernel.ld
 	$(LD) -T arch/kernel.ld --gc-sections $(BRINGUP_ARCH_O) $(INIT_O) -o build/pi-bringup/leanos.elf
 	$(OBJCOPY) -O binary build/pi-bringup/leanos.elf $@
 
-pi-bringup: build/pi-bringup/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
+pi-bringup: build/pi-bringup/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4-bringup.img --kernel build/pi-bringup/kernel8.img --bringup \
 	  $(CARD_SPEC) \
-	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(ROOTS_SPEC)
+	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(LYNX_SPEC)
 
 # The self-test card: the bring-up card (its kernel and config.txt: the firmware's log, LED
 # codes, step times, more of the board), with selftest first on the data partition (the first
@@ -381,11 +391,11 @@ SELFTEST_IMG ?= build/leanos-pi4-selftest.img
 SELFTEST_KERNEL ?= build/pi-bringup/kernel8.img
 SELFTEST_FIRMWARE ?= build/firmware
 pi-selftest: $(SELFTEST_KERNEL) $(SELFTEST_ELF) build/icons/selftest.icon $(DISK_ELFS) $(DISK_ICONS) \
-  $(WEB_DIR)/roots.bin docs/card/startup-selftest.txt tools/mkpiimage.py tools/mksd.py
+  $(LYNX_CARD) docs/card/startup-selftest.txt tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py $(SELFTEST_IMG) --kernel $(SELFTEST_KERNEL) --firmware $(SELFTEST_FIRMWARE) --selftest \
 	  selftest=$(SELFTEST_ELF) selftest.icon=build/icons/selftest.icon \
 	  $(CARD_SPEC) \
-	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup-selftest.txt $(ROOTS_SPEC)
+	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup-selftest.txt $(LYNX_SPEC)
 
 build/user/%.bin: build/user/%.elf
 	$(OBJCOPY) -O binary $< $@

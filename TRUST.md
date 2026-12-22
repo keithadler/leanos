@@ -52,7 +52,7 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 | `reply_wakes_only_caller` | A reply wakes only a task waiting for this replier. |
 | `only_verified_runs` | Every task that can run in a manifest slot was loaded with exactly the code and assets the manifest names. The six open slots (10 to 15) run whatever program Terminal or Apps starts them with; that program is measured and shown, and holds only what the manifest gives the slot. |
 | `verify_refuses_mismatch` | A task in a manifest slot whose measurement differs from the manifest is stopped for good. |
-| `exec_reads_only_readable` | When a program image is loaded, the slot is an open slot, the image is at most 512 KiB, and every byte comes from a page the loader has mapped readable (in its address space as it is after the start). |
+| `exec_reads_only_readable` | When a program image is loaded, the slot is an open slot, the image is at most 2 MiB, and every byte comes from a page the loader has mapped readable (in its address space as it is after the start). |
 | `irqs_fixed` | Interrupt capabilities never move: a task holds one only if it held it at boot. |
 | `only_display_powers` | When a call asks the machine layer to switch off or restart, the caller is the display server. |
 | `clock_monotone`, `syscall_now`, `tick_now`, `time_reads_clock`, `clockOf_spec` | The clock never goes back: no system call changes it, and a timer tick moves it on by exactly one. `time` returns it, as milliseconds and as hours, minutes and seconds that add up to it, and changes nothing else. |
@@ -827,7 +827,7 @@ the kernel.
   What `test/netsafe.sh` does: a program from the card (`user/progs/netrace.c`) sends 200
   plain sends with the buffer changing under each, and must then be answered; a server
   that sends a byte every 2 seconds for ever is asked by Terminal, which must hear "no
-  answer" after about 30 seconds, and by `web`, which is then killed, after which the next
+  answer" after about 30 seconds, and by a program from the card, which is then killed, after which the next
   program must start within seconds. With the service as it was, the first part stops the
   USB driver. What is proved is where its memory can go: the adapter's DMA only into the driver's
   own frames (`usb_dma_own_memory`, now over `dmaOk`'s own-frames check), and what
@@ -841,11 +841,11 @@ the kernel.
   tested on. It has not run on a Pi.
 - Random numbers (`arch/rng.c`): the BCM2711's generator, mixed with SHA-256. Their quality is
   the hardware's; nothing about it is proved. Without them there is no https.
-- https (`user/tls.h`): `web` trusts BearSSL, the clock (set by NTP, which is not
+- https (`user/posix/tls.c`): Lynx trusts BearSSL, the clock (set by NTP, which is not
   authenticated: someone on your network could turn it back to when a stolen certificate was
   still good), and Mozilla's list, whose hash is built in. None of it is proved, and
-  revocation is not checked. It runs in `web`'s own task, so a mistake there reaches what
-  `web` holds and no more. `get` in Terminal is still plain http.
+  revocation is not checked. It runs in Lynx's own task, so a mistake there reaches what
+  Lynx holds and no more. `get` in Terminal is still plain http.
 - Floating point: every trap saves the program's 32 SIMD registers, FPSR, FPCR and TPIDR_EL0,
   and every return loads the next program's (`trap_common` and `restore` in `arch/boot.S`),
   so none is a way for one program to see or tell another anything. That is assembly,

@@ -52,8 +52,8 @@ steps = [wait_for("usb: ready"),
          # Tab: four commands start with ca, listed on the second Tab (from the USB keyboard)
          b"ca\t", pause(0.3), *usb_key("tab"), wait_for("terminal: completions for ca"),
          b"t\t", wait_for("terminal: completed cat"),
-         b"we\t\t", wait_for("terminal: completions for we"),
-         b"lc\t", wait_for("terminal: completed welc"), pause(0.5), snap("term-completed"),
+         b"s\t\t", wait_for("terminal: completions for s"),
+         b"\x7fwelc\t", wait_for("terminal: completed welc"), pause(0.5), snap("term-completed"),
          b"\r", wait_for("terminal: cat welcome.txt", 3),
          # a folder: completed with its '/', then a name inside one
          b"mkd\tdocs\r", wait_for("terminal: mkdir docs"),
@@ -101,8 +101,8 @@ has "terminal: grep zy -> 1 line"
 # Tab completion
 has "terminal: completions for ca -> 4: cal calc caps cat"
 has "terminal: completed cat -> cat"
-we=$(echo "$out" | grep "^terminal: completions for we -> 3: ") || fail "missing: the names that start with we"
-for n in web web.icon welcome.txt; do echo "$we" | grep -qw -- "$n" || fail "not listed: $n"; done
+names=$(echo "$out" | grep "^terminal: completions for s -> ") || fail "missing: the names that start with s"
+for n in snake snake.icon solitaire solitaire.icon; do echo "$names" | grep -qw -- "$n" || fail "not listed: $n"; done
 has "terminal: completed welc -> welcome.txt"
 has "terminal: completed mkd -> mkdir"
 has "terminal: mkdir docs -> ok"

@@ -1,5 +1,5 @@
 /* Loading a program straight from the file server into its image, a piece at a time: no
-   copy of the whole file is needed, so a program can be as large as its code runs (512 KiB)
+   copy of the whole file is needed, so a program can be as large as its code runs (2 MiB)
    whatever the file server moves in one request. The checks are elf.h's: the same rules,
    applied to the headers from the file's first piece and to each segment as it arrives. */
 #pragma once
@@ -32,7 +32,7 @@ static inline const char *elf_load(struct fs_client *c, const char *path, unsign
         if (p->type != PT_LOAD || p->memsz == 0) continue;
         if (p->flags & PF_W) return "has a writable segment (keep state in the data pages)";
         long at = image_at(p->vaddr, p->memsz);
-        if (at < 0) return "does not fit in its code runs, 64 and 448 KiB";
+        if (at < 0) return "does not fit in its code runs, 64 and 1984 KiB";
         if (p->filesz > p->memsz || p->offset > size || p->filesz > size - p->offset)
             return "a segment runs past the end of the file";
         for (u64 done = 0; done < p->filesz;) {

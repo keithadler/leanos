@@ -621,7 +621,7 @@ static void start(struct launcher *st, struct line *l, int i, const char *file) 
             app_before_start();
             if (sys(SYS_EXEC, LAUNCH_OPEN + (u64)k, (u64)image, len, 0, 0).status != OK) continue;
             /* the network: only for the browser (what ran in this slot before loses it) */
-            int wants = p->name[0] == 'w' && p->name[1] == 'e' && p->name[2] == 'b' && !p->name[3];
+            int wants = p->name[0] == 'l' && p->name[1] == 'y' && p->name[2] == 'n' && p->name[3] == 'x' && !p->name[4];
             net_call(&st->net, NET_ALLOW, OPEN_FIRST + (u64)k | (u64)wants << 8, 0);
             p->slot = OPEN_FIRST + k + 1;
             p->hash = sys1(SYS_BOOTINFO, OPEN_FIRST + (u64)k).x[2];   /* measured as it started */

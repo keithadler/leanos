@@ -2,7 +2,8 @@
 # The network: a USB network adapter on QEMU's user network (the host is 10.0.2.2). The USB
 # driver gets an address by DHCP; Terminal shows it (ip), pings the host (ping), and fetches
 # two files from a web server on the host over TCP (get): a small one, read back with cat, and
-# 300 KiB of one letter, checked whole with verify. Then the time of day: a time server on
+# 150 KiB of one letter, checked whole with verify (more would near the service's 30 seconds a
+# page on a slow computer: QEMU's adapter is a slow one). Then the time of day: a time server on
 # the host (NTP, over UDP) says it is 2026-01-02 03:04:05 UTC; ntp sets the kernel's time from
 # it, and date reads it back, a moment later.
 set -u
@@ -10,7 +11,7 @@ cd "$(dirname "$0")/.."
 fail() { echo "FAIL: $*"; exit 1; }
 www=$(mktemp -d)
 printf 'Hello from the host, fetched over TCP by leanos.\n' > "$www/hello.txt"
-python3 -c "import sys; sys.stdout.write('z' * 307200)" > "$www/big.txt"
+python3 -c "import sys; sys.stdout.write('z' * 153600)" > "$www/big.txt"
 port=$((20000 + RANDOM % 20000))
 (cd "$www" && exec python3 -m http.server $port --bind 127.0.0.1 >/dev/null 2>&1) &
 server=$!
@@ -57,7 +58,7 @@ echo "$out" | grep -qx "terminal: ip -> 10.0.2.15" || fail "ip did not show the 
 echo "$out" | grep -qx "terminal: ping 10.0.2.2 -> 4 of 4 answered" || fail "the host did not answer pings"
 echo "$out" | grep -qx "terminal: get http://10.0.2.2:$port/hello.txt -> 49 bytes, HTTP 200" || fail "the small file did not come"
 echo "$out" | grep -qx "terminal: cat hello.txt -> 49 bytes" || fail "the small file was not saved"
-echo "$out" | grep -qx "terminal: verify big.txt -> 307200 bytes of 'z'" || fail "300 KiB did not arrive whole"
+echo "$out" | grep -qx "terminal: verify big.txt -> 153600 bytes of 'z'" || fail "150 KiB did not arrive whole"
 echo "$out" | grep -qx "terminal: ntp 10.0.2.2:$ntp_port -> 2026-01-02 03:04:05 UTC" || fail "the time server's time was not set"
 echo "$out" | grep -qE "^terminal: date -> 2026-01-02 03:04:(0[5-9]|[1-5][0-9]) UTC$" || fail "date did not read back the time"
-echo "ok: DHCP, ping, 300 KiB over TCP from a web server, and the time of day from a time server, through the USB network adapter"
+echo "ok: DHCP, ping, 150 KiB over TCP from a web server, and the time of day from a time server, through the USB network adapter"

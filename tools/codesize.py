@@ -17,7 +17,7 @@ import sys
 
 BASE = 0x80000000
 RUN = 16 * 4096           # the code run
-MORE_BASE, MORE_RUN = 0x80400000, 112 * 4096   # the second, for a card program written for Unix
+MORE_BASE, MORE_RUN = 0x80400000, 496 * 4096   # the second, for a card program written for Unix
 ICON_AT = 12 * 4096       # where a card program's icon goes (user/elf.h, ICON_IMAGE_PAGE)
 NAME_AT = 15 * 4096       # where its name goes if it has no room for one (NAME_IMAGE_PAGE)
 

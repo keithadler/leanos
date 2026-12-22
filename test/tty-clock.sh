@@ -35,7 +35,7 @@ click = lambda p: [mouse("d", *p), mouse("u", *p)]
 steps = [wait_for("usb: network: ", 2), *click(DOCK["Terminal"]), wait_for("terminal: opened"),
          *keys(f"ntp 10.0.2.2:{os.environ['NTP']}\r"), wait_for("terminal: ntp"),
          *click(DOCK["Clock"]), wait_for("clock: opened"), pause(1),
-         snap("tick0"), pause(1), snap("tick1"), pause(1), snap("tick2"), pause(1), snap("tick3"),
+         snap("tick0"), pause(1.5), snap("tick1"), pause(1.5), snap("tick2"), pause(1.5), snap("tick3"),   # past one tick each
          *click(DOCK["Settings"]), wait_for("settings: time zone"), *wclick("Settings", 439, TITLE_H + 62),
          wait_for("display: time zone UTC+5:45, as"), *click(DOCK["Clock"]), pause(2), snap("zone"),
          b"q", wait_for("clock: exit 0"), *click(DOCK["Terminal"]), *keys("ls\r")]

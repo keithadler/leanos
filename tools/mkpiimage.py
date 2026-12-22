@@ -91,7 +91,7 @@ disable_splash=1
 
 # Left at their defaults, on purpose:
 #   gpu_mem     76 MB on every Pi 4 (all have 1 GB or more): room for the 2.4 MB
-#               framebuffer, and the ARM keeps the first 948 MiB, far past the 84 MiB the
+#               framebuffer, and the ARM keeps the first 948 MiB, far past the 224 MiB the
 #               kernel uses (its image, heap and frame pool; the kernel checks at boot)
 #   otg_mode    0: the DWC2 controller, which leanos's USB driver drives, stays on USB-C
 #   boot_delay  0
@@ -179,19 +179,20 @@ def fat16(files):
 
 def licenses(firmware):
     """The notices that must go with what is in the image (THIRD_PARTY.md), in one file."""
-    parts = [("leanos", "LICENSE"), ("BearSSL, in web", "third_party/bearssl/LICENSE.txt"),
+    parts = [("leanos", "LICENSE"), ("BearSSL, in lynx", "third_party/bearssl/LICENSE.txt"),
              ("Lua", "third_party/lua/LICENSE"),
              ("bc", "third_party/bc/LICENSE.md"), ("tty-clock, on the card as clock", "third_party/tty-clock/LICENSE"),
-             ("ncurses, in clock", "third_party/ncurses/COPYING"),
-             ("musl, in bc, clock, kilo and lua", "third_party/musl/COPYRIGHT"), ("kilo", "third_party/kilo/LICENSE"),
+             ("ncurses, in clock and lynx", "third_party/ncurses/COPYING"),
+             ("musl, in bc, clock, kilo, lua and lynx", "third_party/musl/COPYRIGHT"), ("kilo", "third_party/kilo/LICENSE"),
+             ("Lynx", "third_party/lynx/COPYHEADER"), ("Lynx: the GNU General Public License, version 2", "third_party/lynx/COPYING"),
              ("The fonts Inter", "assets/fonts/OFL.txt"), ("and JetBrains Mono", "assets/fonts/JetBrainsMono-OFL.txt"),
              ("The icons, Fluent Emoji", "assets/icons/LICENSE")]
     parts = [(what, os.path.join(ROOT, path)) for what, path in parts]
     parts.append(("The Raspberry Pi's boot firmware, start4.elf and fixup4.dat", os.path.join(firmware, "LICENCE.broadcom")))
-    text = b"What is on this card, and whose it is. The source: https://github.com/keithadler/leanos\n"
+    text = b"What is on this card, and whose it is. The source,\nLynx's too: https://github.com/keithadler/leanos\n"
     for what, path in parts:
         text += b"\n==== " + what.encode() + b"\n\n" + open(path, "rb").read().strip() + b"\n"
-    text += (b"\n==== The root certificates, apps/web/roots.bin\n\nMade by tools/mkroots.py from Mozilla's list, "
+    text += (b"\n==== The root certificates, apps/lynx/roots.bin\n\nMade by tools/mkroots.py from Mozilla's list, "
              b"under the Mozilla Public License 2.0\n(https://www.mozilla.org/MPL/2.0/); the list itself is "
              b"third_party/roots/cacert.pem in the source.\n")
     return text.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")

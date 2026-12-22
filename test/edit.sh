@@ -88,7 +88,7 @@ for w in "hel_lo![two]" "L6^" "L20~"; do
   echo "$out" | grep -qxF "terminal: grep $w -> 1 line" || fail "Home, End, Delete or the page keys: no $w in the file"
 done
 echo "$out" | grep -qx "terminal: wc memo.txt -> 20 lines, 21 words, 85 bytes" || fail "the file does not have its 21 lines"
-echo "$out" | grep -qx "terminal: ls apps -> 2 files" || fail "edit's own folder was not made beside web's"
+echo "$out" | grep -qx "terminal: ls apps -> 2 files" || fail "edit's own folder was not made beside lynx's"
 echo "ok: edit opens only the file it was given, saves it by itself, and has a folder of its own"
 
 # ---- the mouse, selections, copy and paste, undo, find ----

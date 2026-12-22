@@ -145,7 +145,7 @@ PY
 again=$(python3 test/run.py 40 --keep-sd)
 [ $? -eq 0 ] || fail "the second boot did not reach idle"
 echo "$again" | grep -E "^(fs: |apps: time zone|display: background)" | sed 's/^/  | /'
-echo "$again" | grep -qx "fs: ready, 36 files on the SD card" || fail "the files did not survive a restart"
+echo "$again" | grep -qx "fs: ready, 38 files on the SD card" || fail "the files did not survive a restart"
 echo "$again" | grep -qx "apps: time zone UTC, background Graphite, from settings.txt -> ok" || fail "Apps did not read the background back"
 echo "$again" | grep -qx "display: background 1, saved on the card" || fail "the Graphite background did not survive a restart"
 

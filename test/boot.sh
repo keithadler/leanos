@@ -44,8 +44,8 @@ check_order terminal \
   "terminal: opened a window -> ok"
 
 check_order fs \
-  "fs: ready, 33 files on the SD card" \
-  "fs: checked: 33 files in 3 folders, 6204 KiB free of 6968, journal 128 KiB"
+  "fs: ready, 35 files on the SD card" \
+  "fs: checked: 35 files in 3 folders, 5200 KiB free of 6968, journal 128 KiB"
 
 check_order mallory \
   "mallory: I am task 2" \
