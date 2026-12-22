@@ -3,9 +3,9 @@
    was given. It is part of the program, in its memory, with its capabilities: it grants
    nothing, and what it gets wrong it gets wrong for that program alone.
 
-   Memory: code and constants in the code run; .data and .bss in the data pages, .data copied
-   there from the code run at the start; the stack, the window's pixels and the heap (brk)
-   in the large run, the heap going on into the spare run, after the fonts; the file server's
+   Memory: code and constants in the code run; .data in the data pages, copied there from the
+   code run at the start; the stack, the window's pixels, .bss and the heap (brk) in the
+   large run, the heap going on into the spare run, after the fonts; the file server's
    buffer in the spare run's last pages.
 
    Input and output 0, 1 and 2 are a terminal, drawn in the program's window: the escape
@@ -22,6 +22,7 @@
 #include "../app.h"
 #include "../fs.h"
 #include "../net.h"
+#include "../zone.h"
 #undef memset
 #undef memcpy
 #include <errno.h>
@@ -58,12 +59,14 @@
 #define WH (ROWS * CH + 2 * PADY)
 #define WIN_PAGES ((WW * WH * 4 + 4095) / 4096)
 /* The large run (capability 8), 2 MiB at page 2048: 256 KiB of stack, with the page below it
-   not mapped, so running out of it stops the program; then the window, and the heap to the
-   end. The heap goes on into the spare run, mapped again at page 2560: from after the fonts
+   not mapped, so running out of it stops the program; then the window, .bss, and the heap to
+   the end. The heap goes on into the spare run, mapped again at page 2560: from after the fonts
    (tools/mkassets.py; the Makefile checks they fit) to the file server's buffer. */
 #define LARGE 8
 #define WIN_AT 64
-#define HEAP PAGE(2048 + WIN_AT + WIN_PAGES)
+extern char __bss_start[], __bss_end[];         /* user/posix/posix.ld */
+_Static_assert(PAGE(2048 + WIN_AT + WIN_PAGES) == 0x8091d000, "where posix.ld puts .bss");
+#define HEAP ((u64)__bss_end)
 #define FONT_PAGES 40
 #define MORE_HEAP 2560
 #define HEAP_END PAGE(MORE_HEAP + FS_BUF_OFFSET - FONT_PAGES)
@@ -72,6 +75,7 @@
 #define NHOSTS 8                                /* names getaddrinfo has been asked for */
 #define NETIN 2048                              /* what came on the connection and was not read */
 #define NARGS 9
+#define NOPTS 12                                /* __leanos_options, at most */
 #define INPUT 4600                              /* a whole paste, and some keys */
 
 struct cell { unsigned char c, fg, bg, bold; };
@@ -102,6 +106,8 @@ static struct {
     unsigned char fg, bg, bold, inverse;
     int esc, np, p[8], priv;                    /* a sequence being read */
     struct termios tio;
+    char tz[24];                                /* TZ=..., in the environment */
+    u64 tz_at;
     unsigned char in[INPUT];
     int ihead, ilen, eof;
     int line_len;                               /* a line being typed, at in's end */
@@ -799,6 +805,25 @@ static void done(long code) {
     exit_task();
 }
 
+/* The time zone chosen in Settings, as TZ says one: "<+0530>-5:30". musl looks at TZ whenever it
+   works out a local time, so a zone chosen while the program runs shows within a second. */
+static void set_zone(void) {
+    if (S.tz[0] && millis() < S.tz_at + 1000) return;
+    S.tz_at = millis();
+    long z = app_zone();
+    u64 a = (u64)(z < 0 ? -z : z);
+    struct line l = {.n = 0};
+    put_s(&l, z < 0 ? "TZ=<-" : "TZ=<+");
+    put_two(&l, a / 60);
+    put_two(&l, a % 60);
+    put_s(&l, z < 0 ? ">" : ">-");
+    put_dec(&l, a / 60);
+    put_s(&l, ":");
+    put_two(&l, a % 60);
+    l.b[l.n] = 0;
+    strcpy(S.tz, z ? l.b : "TZ=UTC0");
+}
+
 long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
     (void)e; (void)f;
     switch (n) {
@@ -1009,6 +1034,7 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         if (a == CLOCK_REALTIME) {
             u64 wall = sys0(SYS_TIME).x[6];             /* 0 until a time server has said */
             if (wall) *t = (struct timespec){.tv_sec = (time_t)wall};
+            set_zone();
         }
         return 0;
     }
@@ -1045,10 +1071,13 @@ int main();
 int __libc_start_main(int (*)(), int, char **, void (*)(void), void (*)(void), void (*)(void));
 extern char __data_load[], __data_start[], __data_end[];
 
-/* The file a program opens when it was given none, from its folder (0: none). A port sets it. */
+/* What a port may set: the file its program opens when it was given none, from its folder,
+   and options it always starts with, before its files (ended by 0). */
 __attribute__((weak)) const char *const __leanos_default_file = 0;
+__attribute__((weak)) const char *const *const __leanos_options = 0;
 
 __attribute__((noreturn, used)) static void begin(void) {
+    memset(__bss_start, 0, (size_t)(__bss_end - __bss_start));
     memcpy(__data_start, __data_load, (size_t)(__data_end - __data_start));
     S.mono = font_of(app_assets(), 9);
     struct res more = sys(SYS_DERIVE, SPARE, R | W, FONT_PAGES, FS_BUF_OFFSET - FONT_PAGES, 0);
@@ -1062,23 +1091,34 @@ __attribute__((noreturn, used)) static void begin(void) {
     S.tio.c_cc[VMIN] = 1;
 
     static char names[NARGS][FS_PATH_MAX + 2];
-    static u64 args[NARGS + 16];                /* argv, 0, environment, 0, the auxiliary vector */
-    int argc = 1;
+    static u64 args[NARGS + NOPTS + 16];                /* argv, 0, environment, 0, the auxiliary vector */
+    int argc = 1, files;
+    const char *argv[NARGS + NOPTS];
+    if (__leanos_options) while (argc <= NOPTS && __leanos_options[argc - 1]) { argv[argc] = __leanos_options[argc - 1]; argc++; }
+    files = argc;
     long n = fs_grants(&S.fs);
     const char *d = fs_data(&S.fs);
     for (long i = 0; i < n; i++) {
         const char *path = ++d;                 /* after its rights */
         if (i == 0 && !strncmp(path, "apps/", 5)) strcpy(S.own, path);
-        else if (argc < NARGS) { names[argc][0] = '/'; strcpy(names[argc++] + 1, path); }
+        else if (argc - files < NARGS - 1) {
+            char *to = names[argc - files + 1];
+            to[0] = '/';
+            strcpy(to + 1, path);
+            argv[argc++] = to;
+        }
         d += strlen(d) + 1;
     }
-    if (argc == 1 && __leanos_default_file) strcpy(names[argc++], __leanos_default_file);
+    if (argc == files && __leanos_default_file) argv[argc++] = __leanos_default_file;
     strcpy(S.cwd, S.own);
     strcpy(names[0], S.own[0] ? S.own + 5 : "program");
+    argv[0] = names[0];
     int k = 0;
-    for (; k < argc; k++) args[k] = (u64)names[k];
-    args[++k] = (u64)"TERM=vt100";
+    for (; k < argc; k++) args[k] = (u64)argv[k];
+    set_zone();
+    args[++k] = (u64)"TERM=leanos";             /* user/posix/leanos.ti */
     args[++k] = (u64)"HOME=.";
+    args[++k] = (u64)S.tz;
     ++k;
     static u64 seed[2];
     struct res r = sys0(SYS_RANDOM);

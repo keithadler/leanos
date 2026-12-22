@@ -194,9 +194,12 @@ build/user/terminal.elf build/user/launcher.elf: user/net.h
 # Programs that live on the SD card, not in the kernel image: stripped ELF files.
 # What is on the card people use (sd-desktop.img and the Pi's), then what is on the card the
 # tests boot: those, and programs only the tests have a use for.
-CARD_PROGS := clock calc kilo lua web
-DISK_PROGS := hello clock tour calc snake life tiles fuzz edit web mines calendar view paint solitaire
-DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf build/progs/lua.elf
+CARD_PROGS := bc clock kilo lua web
+# The clock on the card people use is tty-clock; the tests' (user/progs/clock.c) logs what it shows.
+CARD_ELF_clock := build/progs/tty-clock.elf
+DISK_PROGS := hello clock tour bc snake life tiles fuzz edit web mines calendar view paint solitaire
+DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf build/progs/lua.elf build/progs/tty-clock.elf
+CARD_SPEC = $(foreach p,$(CARD_PROGS),$(p)=$(or $(CARD_ELF_$(p)),build/progs/$(p).elf) $(p).icon=build/icons/$(p).icon)
 build/progs/%.elf: user/progs/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/ui.h user/date.h user/zone.h \
   user/user.ld build/user/font.h
 	@mkdir -p build/progs
@@ -242,7 +245,7 @@ POSIX := build/posix/leanos.o $(MUSL) user/posix/posix.ld user/posix/image.ld to
 MKPOSIX := LLVM=$(LLVM) LD=$(LD) tools/mkposix.sh
 $(MUSL): tools/mkmusl.sh $(shell find third_party/musl user/posix/arch -type f)
 	tools/mkmusl.sh $(CC) $(LLVM)/llvm-ar
-build/posix/leanos.o: user/posix/leanos.c user/app.h user/fs.h user/lib.h user/gfx.h user/assets.h build/user/font.h $(MUSL)
+build/posix/leanos.o: user/posix/leanos.c user/zone.h user/date.h user/app.h user/fs.h user/lib.h user/gfx.h user/assets.h build/user/font.h $(MUSL)
 	@mkdir -p build/posix
 	$(CC) $(POSIX_CFLAGS) -Wall -Werror -Wno-unused-function -Ibuild/user -Ibuild/musl/arch/aarch64 -c $< -o $@
 build/progs/chello.elf: user/progs/chello.c $(POSIX)
@@ -258,6 +261,39 @@ build/progs/kilo.elf: third_party/kilo/kilo.c user/posix/kilo.c $(POSIX)
 build/progs/lua.elf: $(wildcard third_party/lua/src/*.c third_party/lua/src/*.h) $(POSIX)
 	$(MKPOSIX) lua "$(POSIX_CFLAGS) -w" $(sort $(filter third_party/lua/src/%.c,$^))
 
+# bc, the calculator, without its translations and its reverse Polish half, dc.
+build/posix/bc-text/%.c: tools/mkbctext.py third_party/bc/gen/lib.bc third_party/bc/gen/lib2.bc third_party/bc/gen/bc_help.txt
+	@mkdir -p $(dir $@)
+	python3 tools/mkbctext.py third_party/bc/gen/$(TEXT_$*) $@ $* $(LABEL_$*)
+TEXT_bc_lib := lib.bc
+TEXT_bc_lib2 := lib2.bc
+TEXT_bc_help := bc_help.txt
+LABEL_bc_lib := bc_lib_name
+LABEL_bc_lib2 := bc_lib2_name
+BC_TEXT := $(patsubst %,build/posix/bc-text/%.c,bc_lib bc_lib2 bc_help)
+build/progs/bc.elf: $(wildcard third_party/bc/src/*.c third_party/bc/include/*.h) $(BC_TEXT) user/posix/bc.c $(POSIX)
+	@mkdir -p build/posix/bc && cp user/posix/bc.c build/posix/bc/port.c
+	$(MKPOSIX) bc "$(POSIX_CFLAGS) -w -Ithird_party/bc/include -DBC_ENABLED=1 -DDC_ENABLED=0 -DBC_ENABLE_NLS=0 -DBC_ENABLE_HISTORY=1 -DBC_ENABLE_EXTRA_MATH=1 -DBC_ENABLE_LIBRARY=0 \
+	  -DBC_DEFAULT_BANNER=1 -DNDEBUG -DBUILD_TYPE=leanos -D_XOPEN_SOURCE=700 -D_BSD_SOURCE" \
+	  $(sort $(filter third_party/bc/src/%.c,$^)) $(BC_TEXT) build/posix/bc/port.c
+
+# ncurses, for programs that draw all over their window; and tty-clock, which on the card is clock.
+NC := third_party/ncurses
+NC_CFLAGS := $(POSIX_CFLAGS) -w -DHAVE_CONFIG_H -DNDEBUG -D_DEFAULT_SOURCE -D_XOPEN_SOURCE=600 -I$(NC)/generated -I$(NC)/include -I$(NC)/ncurses
+NC_SRC := $(wildcard $(NC)/ncurses/*/*.c $(NC)/generated/*.c)
+NC_O := $(patsubst $(NC)/%.c,build/ncurses/%.o,$(NC_SRC))
+build/ncurses/%.o: $(NC)/%.c $(wildcard $(NC)/*/*.h) $(MUSL)
+	@mkdir -p $(dir $@)
+	$(CC) $(NC_CFLAGS) -c $< -o $@
+build/ncurses/libncurses.a: $(NC_O)
+	$(LLVM)/llvm-ar rcs $@ $^
+build/progs/tty-clock.elf: third_party/tty-clock/ttyclock.c third_party/tty-clock/ttyclock.h user/posix/tty-clock.c \
+  build/ncurses/libncurses.a $(POSIX)
+	@mkdir -p build/posix/tty-clock/include && cp user/posix/tty-clock.c build/posix/tty-clock/port.c
+	@cp $(NC)/generated/curses.h build/posix/tty-clock/include/ncurses.h
+	LIBS=build/ncurses/libncurses.a $(MKPOSIX) tty-clock "$(POSIX_CFLAGS) -w -D_GNU_SOURCE -Ibuild/posix/tty-clock/include \
+	  -I$(NC)/generated" $< build/posix/tty-clock/port.c
+
 # The self-test (user/progs/selftest.c): on the self-test card only (make pi-selftest), but
 # built and measured with the rest, so it is always known to build and to fit.
 SELFTEST_ELF := build/progs/selftest.elf
@@ -272,7 +308,7 @@ DISK_DOCS := guide.txt
 
 # Each program's icon, NAME.icon beside it on the card (Fluent Emoji 3D, 56 px).
 ICON_SRC_tour := shield_3d
-ICON_SRC_calc := abacus_3d
+ICON_SRC_bc := abacus_3d
 ICON_SRC_snake := snake_3d
 ICON_SRC_life := seedling_3d
 ICON_SRC_tiles := game_die_3d
@@ -297,8 +333,7 @@ build/icons/%.icon: tools/mkicon.py tools/mkassets.py
 # asked of it.
 build/sd-desktop.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) docs/card/startup.txt \
   $(WEB_DIR)/roots.bin
-	python3 tools/mksd.py $@ $(foreach p,$(CARD_PROGS),$(p)=build/progs/$(p).elf) \
-	  $(foreach p,$(CARD_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
+	python3 tools/mksd.py $@ $(CARD_SPEC) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
 	  startup.txt=docs/card/startup.txt $(ROOTS_SPEC)
 build/sd-template.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) $(WEB_DIR)/roots.bin
 	python3 tools/mksd.py $@ $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) \
@@ -308,7 +343,7 @@ build/sd-template.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,doc
 # tools/fetch-firmware.sh, which you run once.
 pi-image: build/pi/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4.img --kernel build/pi/kernel8.img \
-	  $(foreach p,$(CARD_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(CARD_PROGS),$(p).icon=build/icons/$(p).icon) \
+	  $(CARD_SPEC) \
 	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(ROOTS_SPEC)
 
 # The kernel for a real Pi: the same, except that switching off halts instead of ending the
@@ -340,7 +375,7 @@ build/pi-bringup/kernel8.img: $(BRINGUP_ARCH_O) $(INIT_O) arch/kernel.ld
 
 pi-bringup: build/pi-bringup/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(WEB_DIR)/roots.bin tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4-bringup.img --kernel build/pi-bringup/kernel8.img --bringup \
-	  $(foreach p,$(CARD_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(CARD_PROGS),$(p).icon=build/icons/$(p).icon) \
+	  $(CARD_SPEC) \
 	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(ROOTS_SPEC)
 
 # The self-test card: the bring-up card (its kernel and config.txt: the firmware's log, LED
@@ -355,7 +390,7 @@ pi-selftest: $(SELFTEST_KERNEL) $(SELFTEST_ELF) build/icons/selftest.icon $(DISK
   $(WEB_DIR)/roots.bin docs/card/startup-selftest.txt tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py $(SELFTEST_IMG) --kernel $(SELFTEST_KERNEL) --firmware $(SELFTEST_FIRMWARE) --selftest \
 	  selftest=$(SELFTEST_ELF) selftest.icon=build/icons/selftest.icon \
-	  $(foreach p,$(CARD_PROGS),$(p)=build/progs/$(p).elf) $(foreach p,$(CARD_PROGS),$(p).icon=build/icons/$(p).icon) \
+	  $(CARD_SPEC) \
 	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup-selftest.txt $(ROOTS_SPEC)
 
 build/user/%.bin: build/user/%.elf

@@ -196,7 +196,7 @@ static const char *const dock_names[DOCK_ALL] = {"Notes", "Files", "Terminal", "
                                                   "Clock", "Calculator", "Web", "Editor"};
 /* The pinned programs' files on the card. The display cannot read the card or start a
    program from it: a click asks Apps, which can, to start it (OP_PENDING, EV_LAUNCH). */
-static const char *const pin_files[NPIN] = {"clock", "calc", "web", "kilo"};
+static const char *const pin_files[NPIN] = {"clock", "bc", "web", "kilo"};
 #define APPS_DOCK 5
 static const int dock_slot[DOCK_N] = {0, 9, 5, 6, 7, 16};
 static const int dock_launch[DOCK_N] = {LAUNCH_FIRST, LAUNCH_FIRST + 4, LAUNCH_FIRST + 1, LAUNCH_FIRST + 2,

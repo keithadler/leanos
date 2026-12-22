@@ -17,7 +17,7 @@ T=${LEANOS_TEST_DIR:-build}
 mkdir -p "$T"
 fail() { echo "FAIL: $*"; exit 1; }
 rm -f "$T"/apps-page1.* "$T"/apps-page3.* "$T"/apps-find.*
-progs="hello clock tour calc snake life tiles fuzz edit web"
+progs="hello clock tour bc snake life tiles fuzz edit web"
 extra="amber birch cedar dune ember fjord grove heath iris jade kelp lotus maple zulu"
 with_icon="amber cedar ember grove iris kelp maple"
 make -s $(for p in $progs; do echo "build/progs/$p.elf build/icons/$p.icon"; done) || fail "the programs did not build"

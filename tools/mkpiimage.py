@@ -181,7 +181,9 @@ def licenses(firmware):
     """The notices that must go with what is in the image (THIRD_PARTY.md), in one file."""
     parts = [("leanos", "LICENSE"), ("BearSSL, in web", "third_party/bearssl/LICENSE.txt"),
              ("Lua", "third_party/lua/LICENSE"),
-             ("musl, in kilo and lua", "third_party/musl/COPYRIGHT"), ("kilo", "third_party/kilo/LICENSE"),
+             ("bc", "third_party/bc/LICENSE.md"), ("tty-clock, on the card as clock", "third_party/tty-clock/LICENSE"),
+             ("ncurses, in clock", "third_party/ncurses/COPYING"),
+             ("musl, in bc, clock, kilo and lua", "third_party/musl/COPYRIGHT"), ("kilo", "third_party/kilo/LICENSE"),
              ("The fonts Inter", "assets/fonts/OFL.txt"), ("and JetBrains Mono", "assets/fonts/JetBrainsMono-OFL.txt"),
              ("The icons, Fluent Emoji", "assets/icons/LICENSE")]
     parts = [(what, os.path.join(ROOT, path)) for what, path in parts]

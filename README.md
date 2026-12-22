@@ -48,7 +48,7 @@ This is the start. The next steps, in order:
 - **A desktop** at 1024×600: windows you can drag, minimize, zoom and go through with
   Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Notes, Files, Terminal, Settings,
   Security and Apps (every program on the card, ten to a page; type to find one; Running,
-  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock, Calculator, Web and Editor (kilo) from the SD card. It
+  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock (tty-clock), Calculator (bc), Web and Editor (kilo) from the SD card. It
   starts with a clear desktop; what opens at startup is a list on the SD card (`startup.txt`).
 - **Copy, cut and paste, by hand only**: Ctrl+C, Ctrl+X and Ctrl+V (or the Edit menu in
   the menu bar) between Notes, Terminal and `edit`. The display server keeps the clipboard.
@@ -63,8 +63,9 @@ This is the start. The next steps, in order:
   click in Files' window, with that window in front, and passes it to Apps, which starts the
   program and hands it that file. No other program can have a program started, or a file
   handed to one, by asking.
-- **Programs from the SD card**: `web` (a text web browser), `kilo` (a text editor), `lua` (the Lua language), `clock`
-  and `calc`. (The tests boot a card with more on it: games, a paint program, attackers.)
+- **Programs from the SD card**: `web` (a text web browser), `kilo` (a text editor), `lua` (the Lua language),
+  `bc` (a calculator) and `clock` (tty-clock). All but `web` are Unix programs, built from their
+  own unchanged source. (The tests boot a card with more on it: games, a paint program, attackers.)
   Up to six run at once, each confined to its own memory, a window, its
   own folder, the files you hand it, and the network only if you allow it.
 - **Ordinary C programs**: C written for Unix builds against musl, a standard C library, and
@@ -171,7 +172,7 @@ make run      # or: the same Pi 4, headless, on this terminal's serial console
 ```
 
 ```bash
-make test     # 50 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Notes and its notes, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
+make test     # 59 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Notes and its notes, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
 ```
 
 ```bash

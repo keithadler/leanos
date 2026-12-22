@@ -661,7 +661,7 @@ the release and hears moves, the release and the right button.
 
 The input and USB drivers send input as plain `send`s with an `EV_` kind in `w0`; the
 display recognizes them by badge (3, 17). It also keeps the dock (Notes, Files, Terminal,
-Settings, Security, Apps, then Clock, Calculator, Web and Editor (kilo) from the card, which it asks
+Settings, Security, Apps, then Clock (tty-clock), Calculator (bc), Web and Editor (kilo) from the card, which it asks
 Apps to start), the menu bar (the leanos menu with Restart and Shut down, the Edit menu,
 the Window menu, the clock in the chosen time zone), minimize, zoom and Ctrl+O.
 
@@ -677,13 +677,18 @@ allowed the network. The service looks names up itself, so `getaddrinfo` answers
 address in 198.18.0.0/16 and `connect` sends the name: a name that does not exist fails there.
 It holds no right the program did not have already.
 [user/posix/posix.ld](../user/posix/posix.ld) gives a program writable globals: `.data`'s first
-values travel in the code run and are copied to the data pages (32 KiB with `.bss`) at the
-start. The first page of the first code run maps the other two: all the rest of the program's code and constants, up
+values travel in the code run and are copied to the data pages (32 KiB) at the start; `.bss` (up to 512 KiB) is in the large run. The first page of the first code run maps the other two: all the rest of the program's code and constants, up
 to 448 KiB, is in the second code run, and the large run is a 256 KiB stack, with an unmapped
-page below it, the window, and a heap of 1.6 MiB that goes on into the spare run.
+page below it, the window, `.bss`, and a heap of 1.6 MiB less `.bss` that goes on into the spare run.
 [PROCESSES.md](PROCESSES.md) proposes how one program could start another.
 [tools/mkposix.sh](../tools/mkposix.sh) links one program; `chello`, `kilo` and `lua` in the Makefile
-show how.
+show how. A port may set the options its program always starts with (`__leanos_options`, as
+[user/posix/bc.c](../user/posix/bc.c) does). `TZ` is the zone chosen in Settings, kept up to date.
+
+A program that draws all over its window can use [ncurses](../third_party/ncurses), as `tty-clock`
+does: link `build/ncurses/libncurses.a`. The terminal's description is
+[user/posix/leanos.ti](../user/posix/leanos.ti), compiled in (`TERM=leanos`); there is no terminfo
+database. [tools/ncurses-config.sh](../tools/ncurses-config.sh) made `third_party/ncurses/generated`.
 
 ### 5.3 The file server and the journal
 
@@ -846,11 +851,11 @@ flowchart LR
   linked at `0x80000` into `build/leanos.elf` and copied to `build/kernel8.img`.
 - **The proofs.** `proofs` runs `lake build`: every module in [LeanOS.lean](../LeanOS.lean).
   `make proofs` does only that.
-- **Cards.** The card programs (`DISK_PROGS`: hello, clock, tour, calc, snake, life, tiles,
+- **Cards.** The card programs (`DISK_PROGS`: hello, clock, tour, bc, snake, life, tiles,
   fuzz, edit, web, mines, calendar, view, paint, solitaire) go on an 8 MiB image with their
   icons and `guide.txt` ([tools/mksd.py](../tools/mksd.py)): `build/sd-template.img`, which
-  the tests boot. `build/sd-desktop.img` and the Pi's card hold only `CARD_PROGS` (clock,
-  calc, kilo, lua, web), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
+  the tests boot. `build/sd-desktop.img` and the Pi's card hold only `CARD_PROGS` (bc, clock,
+  which there is tty-clock, kilo, lua, web), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
 - **Pi cards.** `make pi-image` builds `build/pi/kernel8.img` (kmain.c and bootcon.c without
   `LEANOS_QEMU`: switching off is the board's own, and the LED shows the boot) and
   [tools/mkpiimage.py](../tools/mkpiimage.py) writes `build/leanos-pi4.img`: 128 MiB, a

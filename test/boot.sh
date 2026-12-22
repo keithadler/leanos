@@ -48,7 +48,7 @@ check_order alice \
 
 check_order fs \
   "fs: ready, 33 files on the SD card" \
-  "fs: checked: 33 files in 3 folders, 6316 KiB free of 6968, journal 128 KiB"
+  "fs: checked: 33 files in 3 folders, 6200 KiB free of 6968, journal 128 KiB"
 
 check_order mallory \
   "mallory: I am task 2" \
