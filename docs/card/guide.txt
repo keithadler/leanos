@@ -129,7 +129,7 @@ Terminal
   cal [MONTH YEAR]                          a month, Monday first, today in [ ]
   sleep N, time CMD                         wait N seconds; how long CMD took
   fill FILE KB CHAR, verify FILE            a big test file, and checking one
-  ip, ping HOST, get http://URL [FILE]      the network (a USB network adapter)
+  ip, ping HOST, get http://URL [FILE]      the network (the Ethernet port)
   date, ntp [HOST]                          the time in your zone and UTC (set by ntp)
   run PROGRAM [FILE...]                     start a program from the card, giving it
                                             those files, 7 at most (and its own folder,
@@ -224,7 +224,7 @@ Programs on the card
           Ctrl+Y redoes. Ctrl+F finds as you type (Return or F3: the next, Escape or
           Ctrl+F: close), F3 finds the next again later, Ctrl+G goes to a line. The
           status line shows the line and the column
-  web     a text web browser: run -net web lets it use the network
+  web     a text web browser, http and https: run -net web lets it use the network
   view    a picture viewer: run view FILE shows a BMP, PPM or PGM; run view alone shows the
           pictures in its folder, apps/view. Left and Right (or N and P) go through them, F
           fits one to the window, 1 shows it at its own size, + and - zoom, and the arrows

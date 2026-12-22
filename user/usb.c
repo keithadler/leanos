@@ -28,7 +28,11 @@
 #define REQ_PAGE 3000        /* where a request's buffer is mapped */
 /* In the spare run: control transfers (0-1023), keyboard and mouse reports (2048-3071),
    a received frame (page 1), a frame to send (page 2), the body of the last GET (pages 16
-   on, 512 KiB). */
+   on, 512 KiB), the xHCI driver's (pages 144 on), the Ethernet port's packet buffers (pages
+   148 to 159, where the kernel says: `ethPage`), what came on clients' connections (pages 160
+   to 163). */
+#define CONN_OFF (160 * 4096)
+#define CONN_BYTES 8192
 #define RX_OFF 4096
 #define TX_OFF 8192
 #define BODY_OFF (16 * 4096)
@@ -91,12 +95,24 @@ struct usb {
     struct dev netdev;
     u64 body_len;
     int body_status;
+    char where[NET_TEXT_MAX];    /* where it was sent on to, if it was */
     u64 body_owner;              /* the badge that fetched it: only it may read it */
     struct { u64 h0, h1; int on; } allow[6];   /* the program allowed in each open slot */
     /* the request being answered: when to give it up (0: no request, never), for whom, the
        program that asked if it is one from the card, and when that was last looked at */
     u64 req_until, req_badge, req_h0, req_h1, req_seen;
     int req_gone;
+    /* the Pi 4's own Ethernet port (user/genet.c) */
+    int eth, eth_link;
+    unsigned eth_cons;           /* received frames taken, modulo 65536 */
+    u64 eth_looked;              /* when the cable was last looked at */
+    /* keeping the network: what was said about it, and when to ask for the time */
+    int told_up, told_none;
+    u64 clock_next, reap_next;
+    u64 random[5];               /* from the kernel's `random`, not used yet */
+    int nrandom;
+    unsigned weak;               /* if the kernel has none */
+    unsigned char out[NET_SEND_MAX];   /* what a client sends: a copy it cannot change */
     struct net net;
 };
 
@@ -463,6 +479,7 @@ static void absolute(struct usb *u, struct hid *h, const unsigned char *r, int n
 }
 
 #include "xhci.c"
+#include "genet.c"
 
 static void arm(struct hid *h) {
     start(h->ch, &h->d, h->ep, 1, INTERRUPT, h->mps, h->pid, h->buf, h->mps);
@@ -492,13 +509,14 @@ static void poll_hid(struct usb *u) {
 /* ---- the network adapter ---- */
 
 static void arm_net(struct usb *u) {
-    if (!u->has_net) return;
+    if (!u->has_net || u->eth) return;
     start(NET_IN_CH, &u->netdev, u->net_in, 1, BULK, u->net_mps, u->net_in_pid, u->dma + RX_OFF, 1536);
     u->net_armed = 1;
 }
 
 /* A frame that arrived, handled; 1 if there was one. */
 static int poll_net(struct usb *u) {
+    if (u->eth) return eth_poll(u);
     if (!u->has_net || !u->net_armed) return 0;
     u64 st = rd(HCINT(NET_IN_CH));
     if (!st) return 0;
@@ -532,6 +550,7 @@ static int bulk_out(struct usb *u, unsigned len) {
 
 static int net_send(const unsigned char *frame, unsigned len) {
     struct usb *u = U;
+    if (u->eth) return eth_out(u, frame, len);
     if (!u->has_net || len > 1514) return 0;
     for (unsigned i = 0; i < len; i++) u->dma[TX_OFF + i] = frame[i];
     int ok = bulk_out(u, len);
@@ -540,6 +559,20 @@ static int net_send(const unsigned char *frame, unsigned len) {
 }
 
 static u64 net_now(void) { return millis(); }
+
+/* A number nobody can guess. If the hardware gives the kernel none, the clock's low bits,
+   stirred: the network still works, and a page over https does not (web asks the kernel
+   itself, and will not do without). */
+static unsigned net_random(void) {
+    struct usb *u = U;
+    if (!u->nrandom) {
+        struct res r = sys0(SYS_RANDOM);
+        if (r.status != OK) return (u->weak = u->weak * 1103515245u + 12345u + (unsigned)ticks()) >> 4;
+        for (int i = 0; i < 5; i++) u->random[i] = r.x[1 + i];
+        u->nrandom = 5;
+    }
+    return (unsigned)u->random[--u->nrandom];
+}
 
 /* Should the connection a request waits on stop waiting? Yes once the request has had
    NET_REQUEST_MS in all, however the other side spends them, and yes once the program that
@@ -611,6 +644,54 @@ static int allowed(struct usb *u, u64 badge) {
     return u->allow[k].on && b.x[4] == 1 && b.x[2] == u->allow[k].h0 && b.x[3] == u->allow[k].h1;
 }
 
+/* Start the clock on a request that waits: NET_REQUEST_MS in all, and less if the caller goes. */
+static void begin(struct usb *u, u64 badge) {
+    struct res who = sys1(SYS_BOOTINFO, badge);
+    u->req_badge = badge;
+    u->req_h0 = who.x[2];
+    u->req_h1 = who.x[3];
+    u->req_seen = millis();
+    u->req_gone = 0;
+    u->req_until = u->req_seen + NET_REQUEST_MS;
+}
+
+/* A client's connection: number `k`, if it is this client's. */
+static struct tcp *conn(struct usb *u, u64 badge, u64 k) {
+    if (k < 1 || k >= TCPS || u->net.tcp[k].owner != badge) return 0;
+    return &u->net.tcp[k];
+}
+static void drop_conn(struct usb *u, struct tcp *c) {
+    tcp_close(&u->net, c);
+    c->owner = 0;
+}
+
+/* OPEN: `text` is host:port. */
+static u64 open_conn(struct usb *u, u64 badge, char *text, u64 *k) {
+    int i = 0;
+    while (text[i] && text[i] != ':') i++;
+    if (!i || !text[i]) return NET_BAD;
+    unsigned port = 0;
+    for (const char *p = text + i + 1; *p; p++) {
+        if (*p < '0' || *p > '9' || port > 65535) return NET_BAD;
+        port = port * 10 + (unsigned)(*p - '0');
+    }
+    if (!port || port > 65535) return NET_BAD;
+    text[i] = 0;
+    for (u64 j = 1; j < TCPS; j++) if (u->net.tcp[j].owner == badge) drop_conn(u, &u->net.tcp[j]);
+    u64 at = 1;
+    while (at < TCPS && u->net.tcp[at].owner) at++;
+    if (at == TCPS) return NET_BUSY;
+    unsigned ip = resolve(&u->net, text);
+    if (!ip) return NET_NO_HOST;
+    begin(u, badge);
+    int ok = tcp_open(&u->net, &u->net.tcp[at], ip, port, u->dma + CONN_OFF + CONN_BYTES * (at - 1), CONN_BYTES, 0);
+    u->req_until = 0;
+    if (!ok) return NET_NO_ANSWER;
+    u->net.tcp[at].owner = badge;
+    *k = at;
+    return NET_OK;
+}
+
 /* One request. `buf` is the caller's buffer, mapped here: memory this driver does not own.
    The text at its start is copied out before anything reads it, so what is parsed cannot
    change while it is parsed, and nothing below reads the buffer again. Only INFO and READ
@@ -637,7 +718,13 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         say(u);
         return NET_OK;
     }
-    if (op == NET_READ && badge != u->body_owner) return NET_DENIED;
+    if ((op == NET_READ || op == NET_WHERE) && badge != u->body_owner) return NET_DENIED;
+    if (op == NET_WHERE) {
+        u64 n = 0;
+        for (; u->where[n]; n++) buf[NET_DATA_OFF + n] = u->where[n];
+        *v2 = n;
+        return NET_OK;
+    }
     if (op == NET_INFO) {
         struct net_info *i = (struct net_info *)(buf + NET_DATA_OFF);
         i->ip = u->net.ip; i->mask = u->net.mask; i->gateway = u->net.gw; i->dns = u->net.dns;
@@ -654,8 +741,34 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         *v2 = n;
         return NET_OK;
     }
+    if (op == NET_RECV) {
+        struct tcp *c = conn(u, badge, arg & 255);
+        u64 most = arg >> 8;
+        if (!c || most > NET_CHUNK) return NET_BAD;
+        *v2 = tcp_read(&u->net, c, (unsigned char *)buf + NET_DATA_OFF, most);
+        *v3 = c->len ? 0 : c->state == 3 ? 1 : c->state == 2 ? 0 : 2;
+        return NET_OK;
+    }
+    if (op == NET_CLOSE) {
+        struct tcp *c = conn(u, badge, arg);
+        if (!c) return NET_BAD;
+        drop_conn(u, c);
+        return NET_OK;
+    }
+    if (op == NET_SEND) {
+        struct tcp *c = conn(u, badge, arg & 255);
+        u64 n = arg >> 8;
+        if (!c || n > NET_SEND_MAX) return NET_BAD;
+        for (u64 i = 0; i < n; i++) u->out[i] = (unsigned char)buf[NET_DATA_OFF + i];
+        begin(u, badge);
+        int ok = tcp_write(&u->net, c, u->out, (unsigned)n);
+        u->req_until = 0;
+        return ok ? NET_OK : NET_NO_ANSWER;
+    }
     if (!u->has_net) return NET_NO_DEVICE;
-    if (!u->net.up && !dhcp(&u->net)) return NET_NO_ADDRESS;
+    if (u->eth && !u->eth_link) return NET_NO_CABLE;
+    if (!u->net.up && !dhcp(&u->net, 5000)) return NET_NO_ADDRESS;
+    if (op == NET_OPEN) return open_conn(u, badge, text, v2);
     if (op == NET_PING) {
         unsigned ip = resolve(&u->net, text);
         if (!ip) return NET_NO_HOST;
@@ -675,14 +788,9 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         int http_status = 0;
         u64 body = 0;
         u->body_len = 0;
+        u->where[0] = 0;
         /* the whole exchange gets NET_REQUEST_MS, and ends early if the caller is gone */
-        struct res who = sys1(SYS_BOOTINFO, badge);
-        u->req_badge = badge;
-        u->req_h0 = who.x[2];
-        u->req_h1 = who.x[3];
-        u->req_seen = millis();
-        u->req_gone = 0;
-        u->req_until = u->req_seen + NET_REQUEST_MS;
+        begin(u, badge);
         long n = http_get(&u->net, text, u->dma + BODY_OFF, NET_BODY_MAX, &http_status, &body);
         int late = n < 0 && net_give_up();
         u->req_until = 0;
@@ -696,6 +804,7 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         if (n == -2) return NET_UNSUPPORTED;
         if (n == -3) return NET_NO_HOST;
         if (n < 0) return NET_NO_ANSWER;
+        find_header(u->dma + BODY_OFF, body, "\r\nlocation:", u->where, sizeof u->where);
         /* the body to the start of the area */
         for (long k = 0; k < n; k++) u->dma[BODY_OFF + k] = u->dma[BODY_OFF + body + (u64)k];
         u->body_len = (u64)n;
@@ -708,26 +817,63 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
     return NET_BAD;
 }
 
-static void serve(struct usb *u) {
-    if (u->has_net) {
-        arm_net(u);
-        if (dhcp(&u->net)) {
-            put_s(&u->l, "usb: network: address ");
-            put_ip(&u->l, u->net.ip);
-            put_s(&u->l, ", gateway ");
-            put_ip(&u->l, u->net.gw);
-            put_s(&u->l, ", DNS ");
-            put_ip(&u->l, u->net.dns);
-            say(u);
-            if (!set_time(u, "pool.ntp.org", 1)) {
-                put_s(&u->l, "usb: network: no answer from a time server");
-                say(u);
-            }
-        } else {
+/* Keep the network up, between requests: watch the cable, keep an address (asking, and
+   renewing it), set the clock once there is one and every day after, and close the
+   connections of programs that are gone. */
+static void keep_network(struct usb *u) {
+    struct net *n = &u->net;
+    u64 now = millis();
+    if (!u->has_net) return;
+    if (eth_look(u)) {                                /* plugged in, or out: maybe another network */
+        for (int i = 0; i < TCPS; i++) n->tcp[i].state = n->tcp[i].state ? 4 : 0;
+        for (int i = 0; i < 8; i++) n->arp[i].ip = 0;
+        dhcp_restart(n);
+        u->told_none = 0;
+    }
+    if (now >= u->reap_next) {
+        u->reap_next = now + 1000;
+        for (int i = 1; i < TCPS; i++)
+            if (n->tcp[i].owner && !allowed(u, n->tcp[i].owner)) drop_conn(u, &n->tcp[i]);
+    }
+    if (u->eth && !u->eth_link) { u->told_up = 0; return; }
+    dhcp_tick(n);
+    if (!n->up) {
+        u->told_up = 0;
+        if (n->dhcp_tries > 4 && !u->told_none) {
+            u->told_none = 1;
             put_s(&u->l, "usb: network: no address from DHCP");
             say(u);
         }
+        return;
     }
+    if (!u->told_up) {
+        u->told_up = 1;
+        u->clock_next = 0;
+        put_s(&u->l, "usb: network: address ");
+        put_ip(&u->l, n->ip);
+        put_s(&u->l, ", gateway ");
+        put_ip(&u->l, n->gw);
+        put_s(&u->l, ", DNS ");
+        put_ip(&u->l, n->dns);
+        say(u);
+    }
+    if (now >= u->clock_next) {
+        int first = !u->clock_next;
+        if (set_time(u, "pool.ntp.org", 1)) u->clock_next = millis() + 86400000;
+        else {
+            u->clock_next = millis() + 300000;
+            if (first) {
+                put_s(&u->l, "usb: network: no answer from a time server");
+                say(u);
+            }
+        }
+    }
+}
+
+static void serve(struct usb *u) {
+    if (!u->has_net) u->has_net = eth_start(u);       /* no adapter plugged in: the Pi's own port */
+    u->net.window = u->eth ? 16384 : 8192;            /* the port's 16 buffers hold 11 segments and more */
+    arm_net(u);
     for (int i = 0; i < u->nhid; i++) arm(&u->hid[i]);
     for (;;) {
         /* a request, or a few milliseconds (a second, with nothing plugged in) */
@@ -750,8 +896,9 @@ static void serve(struct usb *u) {
             }
             if (slot) sys(SYS_REPLY, slot - 1, code, v2, v3, 0);
         }
-        while (poll_net(u)) {}
+        for (int k = 0; k < 64 && poll_net(u); k++) {}
         poll_hid(u);
+        keep_network(u);
     }
 }
 
@@ -765,15 +912,20 @@ __attribute__((section(".text.start"))) void _start(void) {
     u->has_net = u->net_armed = 0;
     u->body_len = 0;
     u->body_owner = 0;
+    u->where[0] = 0;
     u->req_until = 0;
     for (int k = 0; k < 6; k++) u->allow[k].on = 0;
     u->net.up = 0;
     u->net.ip = u->net.mask = u->net.gw = u->net.dns = 0;
     u->net.arp_next = 0;
+    u->net.input = u->net.waiting = 0;
+    u->eth = u->eth_link = u->told_up = u->told_none = u->nrandom = 0;
+    u->clock_next = u->reap_next = 0;
+    u->weak = (unsigned)ticks() * 2654435761u;
+    dhcp_restart(&u->net);
     for (int i = 0; i < 8; i++) u->net.arp[i].ip = 0;
-    u->net.tcp_state = 0;
+    for (int i = 0; i < TCPS; i++) { u->net.tcp[i].state = 0; u->net.tcp[i].owner = 0; }
     u->net.ping_seq = 0;
-    u->net.rand = (unsigned)millis() * 2654435761u;
     for (int i = 0; i < 8; i++) u->prev[i] = 0;
     if (sys2(SYS_MAP, SPARE, DMA_PAGE).status != OK) { put_s(&u->l, "usb: cannot map its memory"); say(u); exit_task(); }
     u->dma = (unsigned char *)PAGE(DMA_PAGE);
@@ -784,7 +936,8 @@ __attribute__((section(".text.start"))) void _start(void) {
         put_hex(&u->l, id);
         put_s(&u->l, ")");
         say(u);
-        exit_task();
+        xhci_start(u);
+        serve(u);                         /* the USB-A ports and the network do not need it */
     }
     /* Host mode, buffer DMA, the core reset, the FIFOs sized, the port powered. */
     wr(PCGCCTL, 0);
@@ -812,6 +965,13 @@ __attribute__((section(".text.start"))) void _start(void) {
     u64 dev = wr(GUSBCFG, rd(GUSBCFG) | 1UL << 30);
     put_s(&u->l, aimed != OK && desc != OK && dev != OK
                      ? "usb: refused, as proved: DMA into the display's memory, descriptor DMA, device mode"
+                     : "usb: the kernel let a dangerous request through");
+    say(u);
+    /* And of the Ethernet port: a packet's address, and where a ring starts. */
+    u64 addr = sys(SYS_ETH, USB, ETH_WRITE, 0x2004, 0x04000000UL + 256UL * 4096, 0).status;
+    u64 ring = sys(SYS_ETH, USB, ETH_WRITE, 0x3014, 0, 0).status;
+    put_s(&u->l, addr == BAD_ARG && ring == BAD_ARG
+                     ? "usb: refused, as proved: aiming the Ethernet port's packets, moving its rings"
                      : "usb: the kernel let a dangerous request through");
     say(u);
     xhci_start(u);

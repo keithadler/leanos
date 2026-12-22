@@ -120,7 +120,17 @@ __attribute__((used, noreturn)) void spoof_main(u64 stack_top) {
        not write, with it */
     taken += lend("its own name from its code run, read-only", 0, R, ICON_IMAGE_PAGE, 4);
     taken += lend("its code run from page 0, no marker", 0, R | X, 0, 4);
-    tries += 2;
+    /* one page, as a large program's name comes: the icon's own first page, which starts with
+       the other marker, and one it wrote, with the right one */
+    taken += lend("one page of its icon's", 0, R | X, ICON_IMAGE_PAGE, 1);
+    unsigned char *one = (unsigned char *)PAGE(SPARE_PAGE + FORGE_OFF);
+    memset(one, 0, 4096);
+    *(unsigned *)one = NAME_MAGIC;
+    for (int i = 0; i < 5; i++) one[NAME_NAME_AT + i] = (unsigned char)"clock"[i];
+    taken += lend("clock from one spare page", SPARE, R | X, FORGE_OFF, 1);
+    /* and a page its icon file filled, with that marker at the page's start (test/spoof.sh) */
+    taken += lend("a page of its icon file", 0, R | X, ICON_IMAGE_PAGE + 1, 1);
+    tries += 5;
     struct res r = raise_name("clock");
     named += r.status == OK && r.x[1] == 0;
     put_s(&l, "spoof: claims refused: ");

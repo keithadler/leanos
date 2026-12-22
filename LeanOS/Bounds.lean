@@ -428,6 +428,13 @@ theorem small_sysXhci {ci op x y z : Nat} : Small hp lp (sysXhci s t ci op x y z
   obtain ⟨r, hr, h⟩ := sysXhci_state s t ci op x y z
   rw [h]; exact small_setTask hs (ht.res (Nat.le_trans hr (by decide)))
 
+theorem small_sysEth {ci op x y : Nat} : Small hp lp (sysEth s t ci op x y).state := by
+  obtain ⟨r, hr, h⟩ := sysEth_state s t ci op x y
+  rw [h]; exact small_setTask hs (ht.res (Nat.le_trans hr (by decide)))
+
+theorem small_sysRandom : Small hp lp (sysRandom s t).state :=
+  small_setTask hs (ht.res (by len_le))
+
 theorem small_sysStop {ci : Nat} : Small hp lp (sysStop s t ci).state := by
   unfold sysStop
   split
@@ -599,6 +606,8 @@ theorem small_syscall {s : KState} (hs : Small hp lp s) (hnil : hp .nil) (num a0
       · exact small_sysStop hs ht
       · exact small_sysSetWall hs ht
       · exact small_sysXhci hs ht
+      · exact small_sysEth hs ht
+      · exact small_sysRandom hs ht
       · exact small_ret hs ht (by len_le)
     · exact hs
 

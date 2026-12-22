@@ -17,6 +17,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 head -c 2300000 /dev/urandom > "$tmp/start4.elf"
 head -c 5400 /dev/urandom > "$tmp/fixup4.dat"
+echo "a stand-in license" > "$tmp/LICENCE.broadcom"
 card=$T/sd-selftest.img
 make -s pi-selftest SELFTEST_IMG="$card" SELFTEST_KERNEL=build/kernel8.img SELFTEST_FIRMWARE="$tmp" >/dev/null \
   || fail "the self-test card was not built"

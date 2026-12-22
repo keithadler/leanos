@@ -6,3 +6,4 @@ import LeanOS.Journal
 import LeanOS.Bounds
 import LeanOS.Fair
 import LeanOS.Xhci
+import LeanOS.Eth

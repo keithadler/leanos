@@ -37,26 +37,48 @@ enum { PT_LOAD = 1, PF_W = 2, EM_AARCH64 = 183, ET_EXEC = 2 };
 #define ICON_NAME_AT (4 * 4096UL - 16)  /* the name: 15 bytes and a 0 */
 #define ICON_MAX (ICON_NAME_AT - 8)
 
+/* A program of 48 to 60 KiB (web, with its TLS) leaves no room for that. It gets its name
+   alone, in the last page: another marker, and the name at the very end. The display shows
+   the dock's own icon for a program pinned there. */
+#define NAME_IMAGE_PAGE 15
+#define NAME_MAGIC 0x4d4e4e4cu          /* "LNNM" */
+#define NAME_NAME_AT (4096 - 16)
+
 /* The display server takes a window's name (which `run`, Apps and the dock's pinned programs
-   look for) only from four pages of the program's code run, the one run nothing can write,
-   that start with the marker. The program chooses which four pages it lends, so no page of
-   the image may start with the marker but the one image_add_icon writes: an image with one
-   of its own could name itself after any program, and is not run. */
+   look for) only from pages of the program's code run, the one run nothing can write, that
+   start with a marker. The program chooses which pages it lends, so no page of the image may
+   start with a marker but the one image_add_icon writes: an image with one of its own could
+   name itself after any program, and is not run. Nor may an icon file bring one: its pixels
+   fill the pages after the first, so one that would start a page with a marker is left out. */
+static inline int marker(unsigned x) { return x == ICON_MAGIC || x == NAME_MAGIC; }
 static inline const char *image_marked(const unsigned char *image) {
     for (u64 p = 0; p < IMAGE_MAX / 4096; p++)
-        if (*(const unsigned *)(image + p * 4096) == ICON_MAGIC)
+        if (marker(*(const unsigned *)(image + p * 4096)))
             return "has an icon marker of its own (only the loader writes one)";
     return 0;
 }
 
 /* Add an icon file's bytes (tools/mkicon.py, or none: size 0) and the program's name to an
-   image; the image grows to the whole code run. Nothing happens if the program itself
-   reaches into those pages. */
+   image; the image grows to the whole code run. A program that reaches into those pages gets
+   its name alone; one that reaches into the last, nothing. */
 static inline void image_add_icon(unsigned char *image, u64 *len, const unsigned char *icon, u64 size,
                                   const char *name) {
-    if (*len > ICON_IMAGE_PAGE * 4096UL || (size && size < 8) || size > ICON_MAX) return;
+    if (*len > NAME_IMAGE_PAGE * 4096UL) return;
+    if (*len > ICON_IMAGE_PAGE * 4096UL) {
+        unsigned char *last = image + NAME_IMAGE_PAGE * 4096UL;
+        *(unsigned *)last = NAME_MAGIC;
+        for (u64 i = 0; i < 15 && name[i]; i++) last[NAME_NAME_AT + i] = (unsigned char)name[i];
+        *len = IMAGE_MAX;
+        return;
+    }
+    if ((size && size < 8) || size > ICON_MAX) return;
     unsigned char *at = image + ICON_IMAGE_PAGE * 4096UL;
     unsigned *head = (unsigned *)at;
+    for (u64 p = 4096; p < 4 * 4096; p += 4096)         /* what the icon would put at a page's start */
+        if (p - 8 + 4 <= size) {
+            const unsigned char *b = icon + p - 8;
+            if (marker(b[0] | (unsigned)b[1] << 8 | (unsigned)b[2] << 16 | (unsigned)b[3] << 24)) size = 0;
+        }
     head[0] = ICON_MAGIC;
     head[1] = (unsigned)size;
     for (u64 i = 0; i < size; i++) at[8 + i] = icon[i];

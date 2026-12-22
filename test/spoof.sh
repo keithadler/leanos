@@ -25,7 +25,16 @@ fail() { echo "FAIL: $*"; exit 1; }
 make -s build/progs/spoof.elf build/progs/forge.elf build/progs/clock.elf build/icons/clock.icon \
   || fail "the programs did not build"
 card=$T/sd-spoof.img
-python3 tools/mksd.py "$card" spoof=build/progs/spoof.elf forge=build/progs/forge.elf \
+# spoof's icon: well formed, but its pixels would start the next page with the marker of a name
+# alone, and end that page with the name clock
+python3 - "$T/spoof.icon" <<'PY'
+import struct, sys
+b = bytearray(struct.pack("<II", 56, 56) + bytes(56 * 56 * 4))
+b[4096 - 8:4096 - 4] = b"LNNM"
+b[2 * 4096 - 8 - 16:2 * 4096 - 8 - 11] = b"clock"
+open(sys.argv[1], "wb").write(b)
+PY
+python3 tools/mksd.py "$card" spoof=build/progs/spoof.elf spoof.icon="$T/spoof.icon" forge=build/progs/forge.elf \
   clock=build/progs/clock.elf clock.icon=build/icons/clock.icon >/dev/null || fail "no card"
 
 out=$(python3 - "$card" <<'PY'
@@ -69,7 +78,10 @@ has "spoof: clock from its data pages (r--): refused"
 has "spoof: clock from its stack (r--): refused"
 has "spoof: its own name from its code run, read-only (r--): refused"
 has "spoof: its code run from page 0, no marker (r-x): refused"
-has "spoof: claims refused: 7 of 7; no window named clock"
+has "spoof: one page of its icon's (r-x): refused"
+has "spoof: clock from one spare page (r--): refused"
+has "spoof: a page of its icon file (r-x): refused"
+has "spoof: claims refused: 10 of 10; no window named clock"
 # nor may it ask, as Files does, for a file to be opened in another program (OP_OPEN_WITH)
 has "spoof: open welcome.txt in edit, as Files asks: refused"
 has "display: a program from the SD card asked to open a file; refused: only Files may ask"
@@ -92,4 +104,4 @@ has "terminal: kill 11 -> stopped"
 [ "$(echo "$out" | grep -c "^terminal: run clock -> slot 11")" = 1 ] || fail "run clock did not start Clock again after kill"
 [ "$(echo "$out" | grep -cx "clock: opened a window -> ok")" = 2 ] || fail "the real Clock did not open twice"
 [ $failed = 0 ] || exit 1
-echo "ok: 7 forged claims to the name clock refused (spare, data and stack pages, the code run without execute or without the loader's marker), a forged code run not run; the dock's Clock and run clock start and find the real Clock"
+echo "ok: 10 forged claims to the name clock refused (spare, data and stack pages, the code run without execute or without the loader's marker), a forged code run not run; the dock's Clock and run clock start and find the real Clock"

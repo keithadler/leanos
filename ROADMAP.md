@@ -567,7 +567,17 @@ small stack (ARP, IPv4, ICMP, UDP, DHCP, DNS, a TCP client, HTTP/1.0 GET); Termi
 `ip`, `ping` and `get`. For it the kernel gained `recvt` (receive with a deadline; the tick
 theorem now covers receivers that time out), the DMA check takes only the driver's own
 frames, and the grant-edge proofs carry a third server. Next here: TCP that takes data out
-of order, a listening socket, and the Pi 4's own Ethernet (GENET).
+of order, and a listening socket.
+
+Done too, against a model of the hardware and not yet on a Pi: the Pi 4's own Ethernet port
+(GENET v5). Its descriptors are registers, so only the kernel writes them (`eth`, call 29),
+always with addresses in the USB driver's own memory (`eth_dma_own_memory`). `test/genet.sh`
+runs the driver, the stack and `arch/genet.c` against the model, with `sysEth` deciding.
+`random` (call 30) gives numbers from the board's generator.
+
+Done too: https. `web` runs BearSSL itself (`user/tls.h`) over connections the network service
+holds for it, checks certificates against Mozilla's roots, and follows redirects.
+`test/https.sh` has it refuse wrong names, dates, roots and signatures. Next here: TLS 1.3.
 
 Done too: stopping a program that does not answer. `stop` (26), through a launch
 capability, marks the slot's program stopped; `sysStop_only` and `only_launchers_stop` say
@@ -746,5 +756,5 @@ windows through clicks, keys, copy and paste, both ways of closing one, and clos
 last; dfuzz asks CLOSE for numbers it does not hold and checks every number it is given.
 
 Next: the first boot on real Pi 4 hardware (EMMC2, colors, timings), the USB-A ports
-(xHCI on PCIe: the kernel's side is done, stage 7), the Pi 4's own Ethernet (GENET), a kernel lock finer than the whole kernel
+(xHCI on PCIe) and the Ethernet port, both so far run only against models, a kernel lock finer than the whole kernel
 (disk and USB transfers hold it today), and the Pi 5.

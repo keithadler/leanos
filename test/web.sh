@@ -37,7 +37,7 @@ steps = [wait_for("usb: network: address"),
          *__import__("run").wclick("web", 18, 15), wait_for("web: window closed", 2),  # its close button
          *click(*DOCK["Terminal"]), *keys("run -net web\r"), wait_for("web: opened", 3),
          *keys(url), wait_for("web: http", 3), *keys("1\r")]
-sys.exit(boot(200, net=True, steps=steps, until=f"web: http://10.0.2.2:{os.environ['PORT']}/page2", settle=1))
+sys.exit(boot(60, net=True, steps=steps, until=f"web: http://10.0.2.2:{os.environ['PORT']}/page2", settle=1))
 PY
 )
 status=$?

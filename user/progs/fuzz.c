@@ -96,11 +96,11 @@ static void one(struct fuzz *f) {
     u64 pick = next(f) % 16;
     f->calls++;
     if (pick == 0) {                                   /* calls that need what it lacks */
-        static const u64 need[] = {SYS_POWER, SYS_START, SYS_EXEC, SYS_BLOCKREAD, SYS_BLOCKWRITE, SYS_IRQACK, SYS_BOARD, SYS_USB, SYS_STOP, SYS_SETWALL, SYS_XHCI};
-        u64 n = need[next(f) % 11];
+        static const u64 need[] = {SYS_POWER, SYS_START, SYS_EXEC, SYS_BLOCKREAD, SYS_BLOCKWRITE, SYS_IRQACK, SYS_BOARD, SYS_USB, SYS_STOP, SYS_SETWALL, SYS_XHCI, SYS_ETH};
+        u64 n = need[next(f) % (sizeof need / sizeof need[0])];
         expect_refused(f, 0, n, sys(n, arg(f), arg(f), arg(f), arg(f), arg(f)));
     } else if (pick == 1) {                            /* not a call at all */
-        u64 n = SYS_XHCI + 1 + next(f) % 2000;
+        u64 n = SYS_RANDOM + 1 + next(f) % 2000;
         if (next(f) % 4 == 0) n = ~0UL - next(f) % 16;
         struct res r = sys(n, arg(f), arg(f), arg(f), arg(f), arg(f));
         if (r.status != NO_CALL) fail(f, 1, "a number that is not a call was taken", n, r.status);
@@ -134,7 +134,7 @@ static void one(struct fuzz *f) {
         f->ok[4]++;
     } else {                                           /* the rest, anything goes */
         static const u64 fine[] = {SYS_YIELD, SYS_CAPINFO, SYS_WHOAMI, SYS_BOOTINFO, SYS_MAP,
-                                   SYS_UNMAP, SYS_DROP, SYS_SEND, SYS_REPLY, SYS_SLEEP, SYS_TIME};
+                                   SYS_UNMAP, SYS_DROP, SYS_SEND, SYS_REPLY, SYS_SLEEP, SYS_TIME, SYS_RANDOM};
         u64 n = fine[next(f) % (sizeof fine / sizeof fine[0])];
         u64 a0 = arg(f);
         /* Its own frames and endpoint stay put, and so do the pages it uses (unmap takes a

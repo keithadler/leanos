@@ -457,8 +457,8 @@ APP_STEPS = [*keys("Hi"), *wclick("alice", *CLOSE), wait_for("alice: window clos
              *keys("abc"),
              *wclick("Terminal", 230, 280), b"run clock\r", wait_for("clock: ticked 3 times"),
              *click(*DOCK["Files"]), wait_for("files: opened"),
-             # down Files' list, past welcome.txt, the programs, guide.txt and notes/
-             *[b"\x1b[B"] * (len(disk_programs()) + 3), wait_for("files: showing hello.txt"),
+             # down Files' list, past welcome.txt, the programs, guide.txt, apps/ and notes/
+             *[b"\x1b[B"] * (len(disk_programs()) + 4), wait_for("files: showing hello.txt"),
              *click(*DOCK["Security"]), wait_for("security: 13")]
 
 if __name__ == "__main__":

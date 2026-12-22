@@ -47,8 +47,8 @@ check_order alice \
   "alice: saved note 1 (3 bytes)"
 
 check_order fs \
-  "fs: ready, 32 files on the SD card" \
-  "fs: checked: 32 files in 1 folder, 6416 KiB free of 6968, journal 128 KiB"
+  "fs: ready, 33 files on the SD card" \
+  "fs: checked: 33 files in 3 folders, 6312 KiB free of 6968, journal 128 KiB"
 
 check_order mallory \
   "mallory: I am task 2" \
@@ -126,6 +126,7 @@ expected_boot=$(printf '%s\n' "leanos © 2026 Keith Adler" \
   "leanos: RAM for the ARM: 0x0 to 0x3c000000" \
   "leanos: USB controller powered on" \
   "leanos: no PCIe (QEMU): the USB-A ports are off" \
+  "leanos: no Ethernet port (QEMU)" \
   "leanos: [3/13] Lean runtime: initializing the kernel's Lean code" \
   "leanos: [4/13] framebuffer: asking the firmware's mailbox for the screen" \
   "leanos: the firmware's framebuffer: 1024x600 (screen 1024x600), 32 bits, pitch 4096, BGR, alpha mode 2, 2457600 bytes at bus address 0x3c100000" \
@@ -141,6 +142,8 @@ expected_boot=$(printf '%s\n' "leanos © 2026 Keith Adler" \
   "leanos: SD: EMMC: identification clock 396 kHz" \
   "leanos: SD: EMMC: a standard-capacity card, powered up after N ms" \
   "leanos: SD: EMMC: ready, transfer clock 25000 kHz" \
+  "leanos: SD: EMMC: four data lines" \
+  "leanos: SD: EMMC: high speed, transfer clock 50000 kHz" \
   "leanos: SD card ready, data partition of 7 MiB" \
   "leanos: [7/13] Lean kernel: the first state, from the boot manifest" \
   "leanos: Lean kernel initialized, 18 tasks" \

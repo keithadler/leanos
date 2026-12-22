@@ -25,8 +25,11 @@
  *     divisor;
  *   - on EMMC2, the card's I/O lines at 3.3 V: the firmware's GPIO expander, line 4
  *     (VDD_SD_IO_SEL in the Pi 4's device tree), set low, then 5 ms to settle (Circle does
- *     the same; the device tree's regulator says 5000 us). 1.8 V signaling is never used:
- *     the card runs in default speed, 25 MHz, one data line;
+ *     the same; the device tree's regulator says 5000 us). 1.8 V signaling is never used;
+ *   - then the four data lines, if the card has them (its SCR says; ACMD6), and high speed,
+ *     50 MHz, if it can (CMD6): about eight times the one line at 25 MHz every card starts
+ *     with. After each step block 0 is read again and must be the same bytes as before; a
+ *     card or board that does not manage it is set up again without that step;
  *   - power, then 10 ms, the clock, then 2 ms (more than the 74 clocks a card needs
  *     before its first command) before CMD0; ACMD41 is repeated every 10 ms for up to a
  *     second while the card powers up (SD Physical Layer spec, 4.2.3);
@@ -74,6 +77,7 @@ enum {
 static uint64_t base;
 static int high_capacity;
 static uint32_t rca;
+static uint32_t cid[4];             /* which card it is */
 static uint32_t card_hz;            /* the card clock now, 0 before one is set */
 static const char *where;           /* the controller being set up, for the log */
 
@@ -188,8 +192,59 @@ static void say_khz(const char *what, uint32_t hz) {
     kputs(" kHz\n");
 }
 
-/* Bring the card on controller `at` to the transfer state: 1 if it is ready. */
-static int init_at(uint64_t at, const char *name, uint32_t firmware_clock) {
+/* A short answer the card sends as data: `n` bytes (a multiple of 4), of a command `index`
+   (an application command if `app`). */
+static int read_data(int app, uint32_t index, uint32_t arg, uint32_t n, void *out) {
+    uint32_t *w = out;
+    if (app && !cmd(55, rca << 16, R1)) return 0;
+    wr(BLKSIZECNT, 1u << 16 | n);
+    if (!cmd(index, arg, R1 | HAS_DATA | TM_READ)) return 0;
+    if (!wait_int(INT_READ_READY, 1000000)) { reset_lines(); return 0; }
+    for (uint32_t i = 0; i < n / 4; i++) w[i] = rd(DATA);
+    if (!wait_int(INT_DATA_DONE, 1000000)) { reset_lines(); return 0; }
+    return 1;
+}
+
+int sd_read(uint64_t block, uint64_t n, void *dst);
+
+static uint32_t sum_block0(void) {     /* 0 if it cannot be read */
+    static uint32_t b[128];
+    if (!sd_read(0, 1, b)) return 0;
+    uint32_t s = 1;
+    for (int i = 0; i < 128; i++) s = s * 31 + b[i];
+    return s ? s : 1;
+}
+
+/* Four data lines, then high speed, up to what `limit` allows (0: neither, 1: four lines,
+   2: both). 0 if a step broke the card's answers: it must be set up again. */
+static int faster(uint32_t base_hz, int v3, int limit) {
+    uint32_t before = sum_block0();
+    if (!before || limit < 1) return 1;
+    uint8_t scr[8];
+    if (!read_data(1, 51, 0, 8, scr)) return 0;
+    int four = scr[1] & 4, spec = scr[0] & 15;     /* SD_BUS_WIDTHS, SD_SPEC */
+    if (four) {
+        if (!app_cmd(6, 2, R1)) return 0;
+        wr(CONTROL0, rd(CONTROL0) | 2);              /* the controller's side of it */
+        if (sum_block0() != before) return 0;
+        say("four data lines\n");
+    }
+    if (limit < 2 || spec < 1 || base_hz < 50000000) return 1;    /* CMD6 came with SD 1.10 */
+    uint8_t sw[64];
+    if (!read_data(0, 6, 0x00FFFFF1, 64, sw)) return 0;           /* ask: high speed? */
+    if (!(sw[13] & 2) || (sw[16] & 15) != 1) return 1;
+    if (!read_data(0, 6, 0x80FFFFF1, 64, sw)) return 0;           /* do it */
+    if ((sw[16] & 15) != 1) return 1;
+    delay_us(10);                                    /* eight clocks for the card to change */
+    if (base == EMMC2) wr(CONTROL0, rd(CONTROL0) | 4);   /* the older EMMC has no such bit (Linux) */
+    if (!set_clock(base_hz, 50000000, v3) || sum_block0() != before) return 0;
+    say_khz("high speed, transfer clock ", card_hz);
+    return 1;
+}
+
+/* Bring the card on controller `at` to the transfer state: 1 if it is ready, -1 if it was
+   until a step to make it faster. */
+static int init_at(uint64_t at, const char *name, uint32_t firmware_clock, int limit) {
     base = at;
     where = name;
     card_hz = 0;
@@ -228,7 +283,7 @@ static int init_at(uint64_t at, const char *name, uint32_t firmware_clock) {
         delay_us(5000);
     }
     wr(CONTROL2, 0);                                /* no UHS mode, no 1.8 V, no preset values */
-    wr(CONTROL0, (rd(CONTROL0) & ~(0xFu << 8)) | (0x7u << 9));   /* 3.3 V selected */
+    wr(CONTROL0, (rd(CONTROL0) & ~((0xFu << 8) | 6u)) | (0x7u << 9));   /* 3.3 V selected */
     wr(CONTROL0, rd(CONTROL0) | (1u << 8));        /* then bus power on */
     delay_us(10000);
     wr(IRPT_MASK, 0xFFFFFFFF);                      /* report every event in INTERRUPT */
@@ -271,6 +326,7 @@ static int init_at(uint64_t at, const char *name, uint32_t firmware_clock) {
     kputdec((timer_now() - t0) * 1000 / timer_hz());
     kputs(" ms\n");
     if (!cmd(2, 0, R2)) { say("no answer to CMD2 (identification)\n"); return 0; }
+    for (int i = 0; i < 4; i++) cid[i] = rd(RESP0 + 4 * (uint32_t)i);
     if (!cmd(3, 0, R6)) { say("no answer to CMD3 (address)\n"); return 0; }
     rca = rd(RESP0) >> 16;
     if (!cmd(7, rca << 16, R1B)) { say("no answer to CMD7 (select)\n"); return 0; }
@@ -280,15 +336,29 @@ static int init_at(uint64_t at, const char *name, uint32_t firmware_clock) {
         return 0;
     }
     say_khz("ready, transfer clock ", card_hz);
-    return 1;
+    return faster(base_hz, v3, limit) ? 1 : -1;
+}
+
+/* As fast as the card goes, up to `limit`: after a step that broke it, again from the start
+   without it. */
+static int speed_limit;
+static uint32_t clock_id;
+static int init_fast(uint64_t at, const char *name, uint32_t firmware_clock, int limit) {
+    clock_id = firmware_clock;
+    for (int first = limit;; limit--) {
+        speed_limit = limit;
+        int r = init_at(at, name, firmware_clock, limit);
+        if (r > 0 || !limit || (r == 0 && limit == first)) return r > 0;
+        say("that did not work; again, slower\n");
+    }
 }
 
 /* Find the card and bring it to the transfer state. Returns 1 if a card is ready. A
    controller with nothing that answers an SD card's commands just fails them. */
 int sd_init(void) {
-    if (init_at(EMMC2, "EMMC2", 12)) return 1;      /* firmware clock 12: EMMC2 */
+    if (init_fast(EMMC2, "EMMC2", 12, 2)) return 1;      /* firmware clock 12: EMMC2 */
     base = EMMC;
-    if ((rd(STATUS) & (1u << 16)) && init_at(EMMC, "EMMC", 1)) return 1;
+    if ((rd(STATUS) & (1u << 16)) && init_fast(EMMC, "EMMC", 1, 2)) return 1;
     base = 0;
     return 0;
 }
@@ -394,11 +464,32 @@ uint64_t sd_partition(void) {
     return 0;
 }
 
+/* A transfer failed: if the card runs faster than it started, set it up again one step slower,
+   once for each step. 1 if it is ready to try again. Never another card that was put in
+   meanwhile: what was meant for the first must not be written to it. */
+static int slow_down(void) {
+    if (!base || !speed_limit) return 0;
+    uint64_t at = base;
+    uint32_t was[4];
+    memcpy(was, cid, sizeof was);
+    say("a transfer failed: setting the card up again, slower\n");
+    int ok = init_fast(at, where, clock_id, speed_limit - 1);
+    base = at;
+    if (ok && memcmp(was, cid, sizeof was)) {
+        say("this is another card: it is left alone until leanos starts again\n");
+        base = 0;
+        ok = 0;
+    }
+    return ok;
+}
+
 /* `n` blocks of the data partition from block `block`: all inside it, or none is moved. */
 int sd_part_read(uint64_t block, uint64_t n, void *dst) {
-    return block < part_blocks && n <= part_blocks - block && sd_read(part_start + block, n, dst);
+    if (block >= part_blocks || n > part_blocks - block) return 0;
+    return sd_read(part_start + block, n, dst) || (slow_down() && sd_read(part_start + block, n, dst));
 }
 
 int sd_part_write(uint64_t block, uint64_t n, const void *src) {
-    return block < part_blocks && n <= part_blocks - block && sd_write(part_start + block, n, src);
+    if (block >= part_blocks || n > part_blocks - block) return 0;
+    return sd_write(part_start + block, n, src) || (slow_down() && sd_write(part_start + block, n, src));
 }

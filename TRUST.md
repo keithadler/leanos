@@ -603,8 +603,8 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   on (`exRotate`), so `now` counts core 0's ticks. `timer_bounded_wait` counts timer
   interrupts; that each core takes one every 10 ms is this layer's timer programming. Disk, USB and board requests run with the lock held, so
   while one is in progress the other cores wait to enter the kernel. A disk request is a
-  run of up to 32 blocks (16 KiB): on the Pi's card, at 25 MHz on one data line, about 6 ms
-  of transfer and whatever the card takes to start and to finish writing.
+  run of up to 32 blocks (16 KiB): on the Pi's card, at 50 MHz on four data lines, under 1 ms
+  of transfer (6 ms if it fell back to one line at 25 MHz) and whatever the card takes to start and to finish writing.
 - Interrupt routing: `irq_init` enables exactly the lines Lean lists (`irqLines`); when one
   fires, `handle_irq` masks it before telling Lean, and unmasks it only when a Reply says
   so (an acknowledge from the capability's holder).
@@ -616,8 +616,8 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
 - Assets: `load_program` copies each task's asset blob (fonts and icons, built by
   `tools/mkassets.py`) into the start of that task's own spare run, next to its code. The
   blob is data the task reads; it grants nothing.
-- Power: switching off is the same halt as before (semihosting exit under QEMU; a Pi has
-  no power switch the kernel can reach, so it stops). Restarting writes the power-management
+- Power: switching off is a semihosting exit under QEMU; on a Pi it tells the firmware,
+  through the power-management block, to stay off, and resets into it, as Linux does. Restarting writes the power-management
   block's watchdog for a full reset (`restart()`); both only when a Reply says so, and
   `only_display_powers` says only the display server's calls can.
 - The UART: `uart_pins` routes the PL011 to GPIO 14 and 15, as a Pi 4 needs (its firmware
@@ -673,7 +673,8 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   what runs on that chip (Linux's `sdhci-iproc`, Circle's EMMC driver): 32-bit register
   access, a short wait after each write while the card clock is slow, the firmware's base
   clock, an identification clock between 200 and 400 kHz, the card's I/O at 3.3 V (the
-  firmware's GPIO expander) and never 1.8 V, 25 MHz on one data line, and waits bounded in
+  firmware's GPIO expander) and never 1.8 V, four data lines and 50 MHz high speed if the card
+  takes them and a block then reads back the same, else one line at 25 MHz, and waits bounded in
   time. Each step's result is printed, and the report at switch-off counts the block I/O
   calls, the commands sent to the card and the blocks moved.
 - The kernel stack: 64 KiB per core. The Lean kernel's walks over a task's mappings and
@@ -833,6 +834,18 @@ the kernel.
   Terminal lends it never further (`net_server_frames`). The USB driver polls its devices
   every 8 ms instead of taking the controller's interrupt, so it can wait for requests
   with `recvt` at the same time.
+- The Ethernet port (`arch/genet.c`, `user/genet.c`). Proved: only the USB driver drives it,
+  every address its DMA is given is a buffer in that driver's own memory, and no register
+  write can set one. Trusted: that `genet.c` writes the descriptors as the reply says, that
+  the hardware is as its Linux driver describes it, and `test/genet-sim`, the model it was
+  tested on. It has not run on a Pi.
+- Random numbers (`arch/rng.c`): the BCM2711's generator, mixed with SHA-256. Their quality is
+  the hardware's; nothing about it is proved. Without them there is no https.
+- https (`user/tls.h`): `web` trusts BearSSL, the clock (set by NTP, which is not
+  authenticated: someone on your network could turn it back to when a stolen certificate was
+  still good), and Mozilla's list, whose hash is built in. None of it is proved, and
+  revocation is not checked. It runs in `web`'s own task, so a mistake there reaches what
+  `web` holds and no more. `get` in Terminal is still plain http.
 - The file server decides what each program from the card may reach: its own folder
   (`apps/NAME`) and the paths Terminal, Files or Apps shared with its slot, read and/or
   write. The kernel proves who is asking (`file_server_knows_the_sender`); the rule itself

@@ -1,12 +1,15 @@
-/* web: a text web browser, from the SD card. It reads pages over http:// through the USB
-   driver's network service, which answers it only if Terminal allowed it (`run -net web`);
-   started any other way, it can show nothing from the network, and says so.
+/* web: a text web browser, from the SD card. It reads pages over http:// and https:// through
+   the USB driver's network service, which answers it only if Terminal allowed it (`run -net
+   web`) or it was started from the dock; started any other way, it can show nothing from the
+   network, and says so. https is done here (user/tls.h): the service sees only what is
+   encrypted. An address typed without either is tried over https, unless it names a port.
 
    Type an address and press Enter. A page shows as text: headings in bold, list items with a
    dash, links in blue with their number. Click a link, or type its number and press Enter.
-   The up and down arrows scroll. No https yet, no pictures, no scripts (never). */
+   The up and down arrows scroll, Backspace with nothing typed goes back. No pictures, no scripts (never). */
 #include "../ui.h"
 #include "../net.h"
+#include "../tls.h"
 
 #define WW 480
 #define WH 300                    /* 141 pages of pixels, from page 64 of the spare run */
@@ -14,8 +17,12 @@
 #define PAD 12
 #define LH 18
 #define TEXT_PAGE (SPARE_PAGE + 205)            /* after the window, before the network buffer */
-#define TEXT_MAX (19 * 4096 - 16)
-#define MAX_LINES 1800
+#define TEXT_MAX (14 * 4096 - 16)
+#define TLS_PAGE (TEXT_PAGE + 14)               /* one record in, and one out: 5 pages */
+_Static_assert(TLS_IN + TLS_OUT <= 5 * 4096, "TLS's records need more than 5 pages");
+#define MAX_BACK 4
+#define MAX_HOPS 6                             /* times one address may send us to another */
+#define MAX_LINES 1500
 #define MAX_LINKS 48
 #define URL_MAX 200
 
@@ -50,7 +57,22 @@ struct web {
     int nent;
     int skip;                              /* inside script or style */
     int in_title, space, link_open, cut;
+    /* an answer over https, as it comes: its status, its headers, then its body */
+    int part;                              /* 0 the first line, 1 headers, 2 the body, 3 a chunk's size,
+                                              4 the end of a chunk, 5 all of it is here */
+    char head[320];                        /* the line being read */
+    int nhead;
+    unsigned http;
+    int chunked;
+    long left;                             /* bytes to come of the body, or the chunk; -1: until it closes */
+    u64 size;
+    char where[URL_MAX + 1];               /* where it sends us on to */
+    char back[MAX_BACK][URL_MAX + 1];      /* the pages before this one, the last one last */
+    int nback, going_back;
+    struct fs_client fs;
+    struct tls tls;
 };
+_Static_assert(sizeof(struct web) <= 8 * 4096, "web's data is larger than its 8 pages");
 
 #define WEB ((struct web *)DATA)
 
@@ -197,6 +219,13 @@ static void tag_done(struct web *w) {
                 w->link_open = 0;
             }
         } else if (w->nlinks < MAX_LINKS && attr(t, "href", w->links[w->nlinks], URL_MAX)) {
+            char *h = w->links[w->nlinks];           /* "&amp;" in an address is an "&" */
+            int o = 0;
+            for (int i = 0; h[i]; i++) {
+                h[o++] = h[i];
+                if (h[i] == '&' && h[i + 1] == 'a' && h[i + 2] == 'm' && h[i + 3] == 'p' && h[i + 4] == ';') i += 4;
+            }
+            h[o] = 0;
             if (w->space && !at_para_start(w)) put(w, ' ');
             w->space = 0;
             w->link_open = ++w->nlinks;
@@ -313,7 +342,7 @@ static void draw(struct web *w) {
     fill(s, 0, 0, WW, BAR, rgb(238, 239, 243));
     fill(s, 0, BAR - 1, WW, 1, rgb(214, 214, 220));
     round_rect(s, PAD, 6, WW - 2 * PAD, BAR - 12, 8, rgb(255, 255, 255), 255);
-    const char *shown = w->ntyped ? w->typed : w->url[0] ? w->url : "Type an address: http://...";
+    const char *shown = w->ntyped ? w->typed : w->url[0] ? w->url : "Type an address, such as example.com";
     int x = PAD + 10;
     x = font_text(s, &w->ui.body, x, 23, shown, w->ntyped || w->url[0] ? rgb(36, 38, 46) : rgb(150, 150, 158));
     if (w->ntyped) fill(s, x + 1, 11, 2, 16, rgb(58, 110, 230));
@@ -379,7 +408,12 @@ static int starts_with(const char *s, const char *p) {
 /* A link's address, made whole against the page it is on. */
 static void resolve_link(struct web *w, const char *href, char *out) {
     if (starts_with(href, "http://") || starts_with(href, "https://")) { copy(out, href, URL_MAX); return; }
-    if (href[0] == '/' && href[1] == '/') { copy(out, "http:", URL_MAX); copy(out + 5, href, URL_MAX - 5); return; }
+    if (href[0] == '/' && href[1] == '/') {   /* the page's own way */
+        int s = starts_with(w->url, "https:") ? 6 : 5;
+        copy(out, s == 6 ? "https:" : "http:", URL_MAX);
+        copy(out + s, href, URL_MAX - s);
+        return;
+    }
     int n = 0;
     const char *u = w->url;
     if (href[0] == '/') {                        /* from the host */
@@ -409,52 +443,198 @@ static const char *net_why(u64 code) {
     return code == NET_DENIED ? "not allowed to use the network: start it from the dock, or with run -net web"
          : code == NET_NO_DEVICE ? "no network adapter" : code == NET_NO_ADDRESS ? "no address from the network"
          : code == NET_NO_HOST ? "no such host" : code == NET_NO_ANSWER ? "no answer"
-         : code == NET_UNSUPPORTED ? "only http:// pages (no https yet)"
+         : code == NET_UNSUPPORTED ? "not a page web can open"
+         : code == NET_NO_CABLE ? "the network cable is not plugged in"
+         : code == NET_BUSY ? "the network is busy: try again"
          : code == NET_NO_SERVICE ? "the network service did not answer" : "could not load";
 }
 
-static void go(struct web *w, struct line *l, const char *to) {
-    char url[URL_MAX + 1];
-    if (!starts_with(to, "http://") && !starts_with(to, "https://")) {
-        copy(url, "http://", URL_MAX);
-        copy(url + 7, to, URL_MAX - 7);
-    } else copy(url, to, URL_MAX);
-    put_s(l, "web: ");
-    put_s(l, url);
-    put_s(l, " -> ");
-    struct res r = net_call(&w->net, NET_GET, 0, url);
-    if (r.x[1] != NET_OK) {
-        set_note(w, net_why(r.x[1]), 0);
-        put_s(l, net_why(r.x[1]));
-        put_s(l, "\n");
-        flush(l);
-        return;
+/* ---- https ---- */
+
+/* A line of the answer's head. */
+static void head_line(struct web *w) {
+    char *h = w->head;
+    h[w->nhead] = 0;
+    if (w->part == 0) {                              /* HTTP/1.1 200 OK */
+        int i = 0;
+        while (h[i] && h[i] != ' ') i++;
+        w->http = 0;
+        for (i++; h[i - 1] && h[i] >= '0' && h[i] <= '9' && w->http < 1000; i++) w->http = w->http * 10 + (unsigned)(h[i] - '0');
+        w->part = 1;
+    } else if (w->part == 1 && w->nhead) {
+        int colon = 0;
+        while (h[colon] && h[colon] != ':') colon++;
+        const char *v = h + colon + (h[colon] != 0);
+        while (*v == ' ') v++;
+        if (starts_with(h, "content-length:")) {
+            long n = 0;
+            while (*v >= '0' && *v <= '9' && n < 1L << 40) n = n * 10 + (*v++ - '0');
+            w->left = n;
+        } else if (starts_with(h, "transfer-encoding:")) w->chunked = starts_with(v, "chunked");
+        else if (starts_with(h, "location:")) copy(w->where, slen(v) <= URL_MAX ? v : "", URL_MAX);
+    } else if (w->part == 1) {                       /* the empty line: the body is next */
+        if (w->http >= 100 && w->http < 200) w->part = 0;      /* "go on": the real answer follows */
+        else if (w->chunked) w->part = 3;
+        else w->part = w->left == 0 ? 5 : 2;
+    } else if (w->part == 3) {                       /* a chunk's size, in hex */
+        long n = 0;
+        int digits = 0;
+        for (const char *p = h; digits < 9; p++, digits++) {
+            int c = *p | 32, d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+            if (*p < '0' || d < 0) break;
+            n = n * 16 + d;
+        }
+        w->left = n;
+        w->part = n && digits ? 2 : 5;
+    } else if (w->part == 4) w->part = 3;
+    w->nhead = 0;
+}
+
+/* The next bytes of the answer: 0 once there is nothing more to want. */
+static int answer(void *arg, const unsigned char *b, size_t n) {
+    struct web *w = arg;
+    for (size_t i = 0; i < n && w->part != 5;) {
+        if (w->part != 2) {
+            char c = (char)b[i++];
+            if (c == '\n') head_line(w);
+            else if (c != '\r' && w->nhead < (int)sizeof w->head - 1) w->head[w->nhead++] = c;
+            continue;
+        }
+        size_t k = n - i;
+        if (w->left >= 0 && k > (size_t)w->left) k = (size_t)w->left;
+        feed(w, (const char *)b + i, (long)k);
+        i += k;
+        w->size += k;
+        if (w->left >= 0 && !(w->left -= (long)k)) w->part = w->chunked ? 4 : 5;
     }
-    u64 size = r.x[2], http = r.x[3];
-    copy(w->url, url, URL_MAX);
+    return w->part != 5 && !w->cut;
+}
+
+/* Load the https page `url` as the page: 0, or why not. */
+static const char *load_https(struct web *w, const char *url) {
+    char host[128], at[140];
+    int n = 0, port = 0;
+    const char *p = url + 8;
+    while (*p && *p != '/' && *p != ':' && *p != '?' && *p != '#' && n < 127) host[n++] = *p++;
+    host[n] = 0;
+    if (*p == ':') for (p++; *p >= '0' && *p <= '9' && port < 100000; p++) port = port * 10 + (*p - '0');
+    else port = 443;
+    struct line r = {.n = 0};
+    put_s(&r, host);
+    put_s(&r, ":");
+    put_dec(&r, (u64)port);
+    if (!n || r.n >= sizeof at || (*p && *p != '/' && *p != '?')) return "that is not an address";
+    for (u64 i = 0; i < r.n; i++) at[i] = r.b[i];
+    at[r.n] = 0;
+    char req[URL_MAX + 320];
+    int k = 0;
+    const char *parts[] = {"GET ", *p == '/' ? "" : "/", p, " HTTP/1.1\r\nHost: ", port == 443 ? host : at,
+                           "\r\nUser-Agent: leanos\r\nAccept: text/html, text/plain\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"};
+    for (int i = 0; i < 6; i++) for (const char *s = parts[i]; *s; s++) req[k++] = *s;
     reset_page(w);
-    for (u64 off = 0; off < size;) {
+    w->part = w->nhead = w->chunked = 0;
+    w->http = 0;
+    w->size = 0;
+    w->left = -1;
+    w->where[0] = 0;
+    int e = tls_get(&w->tls, host, at, req, (u64)k, answer, w);
+    if (e == TLS_NET && !w->size) return net_why(w->tls.net_code);
+    if (e != TLS_OK && !(w->size && (e == TLS_CUT || e == TLS_NET))) return tls_why(&w->tls, e);
+    if (!w->http) return "the server's answer makes no sense";
+    if (w->part != 5 && (e != TLS_OK || w->left >= 0)) w->cut = 1;      /* less came than was promised */
+    return 0;
+}
+
+/* The same over http, which the network service does. */
+static const char *load_http(struct web *w, const char *url) {
+    struct res r = net_call(&w->net, NET_GET, 0, url);
+    if (r.x[1] != NET_OK) return net_why(r.x[1]);
+    w->size = r.x[2];
+    w->http = (unsigned)r.x[3];
+    reset_page(w);
+    for (u64 off = 0; off < w->size;) {
         struct res c = net_call(&w->net, NET_READ, off, 0);
         if (c.x[1] != NET_OK || c.x[2] == 0) break;
         feed(w, net_data(&w->net), (long)c.x[2]);
         off += c.x[2];
     }
+    w->where[0] = 0;
+    struct res to = net_call(&w->net, NET_WHERE, 0, 0);
+    if (to.x[1] == NET_OK && to.x[2] <= URL_MAX) {
+        for (u64 i = 0; i < to.x[2]; i++) w->where[i] = net_data(&w->net)[i];
+        w->where[to.x[2]] = 0;
+    }
+    return 0;
+}
+
+static void go(struct web *w, struct line *l, const char *to) {
+    char url[URL_MAX + 1];
+    if (!starts_with(to, "http://") && !starts_with(to, "https://")) {
+        int port = 0;                                /* host:port is somebody's own server: http */
+        for (int i = 0; to[i] && to[i] != '/'; i++) port |= to[i] == ':';
+        copy(url, port ? "http://" : "https://", URL_MAX);
+        copy(url + (port ? 7 : 8), to, URL_MAX - (port ? 7 : 8));
+    } else copy(url, to, URL_MAX);
+    const char *why = 0;
+    int secure = 0;
+    /* whoever started us allows us the network just after: an address typed at once must not
+       lose to that. Not allowed for 2 s: not allowed */
+    for (int i = 0; i < 20 && net_call(&w->net, NET_INFO, 0, 0).x[1] == NET_DENIED; i++) sleep_ms(100);
+    for (int hops = 0;; hops++) {
+        for (int i = 0; url[i]; i++) if (url[i] == '#') { url[i] = 0; break; }    /* a place in the page: ours */
+        put_s(l, "web: ");
+        put_s(l, url);
+        put_s(l, " -> ");
+        secure = starts_with(url, "https://");
+        why = secure ? load_https(w, url) : load_http(w, url);
+        if (why) break;
+        if (!hops && w->url[0] && !w->going_back) {        /* the page we leave: Backspace returns to it */
+            if (w->nback == MAX_BACK) {
+                for (int i = 1; i < MAX_BACK; i++) copy(w->back[i - 1], w->back[i], URL_MAX);
+                w->nback--;
+            }
+            copy(w->back[w->nback++], w->url, URL_MAX);
+        }
+        copy(w->url, url, URL_MAX);
+        int on = w->http == 301 || w->http == 302 || w->http == 303 || w->http == 307 || w->http == 308;
+        if (!on || !w->where[0]) break;
+        if (hops == MAX_HOPS) { why = "it only ever sends us somewhere else"; break; }
+        char next[URL_MAX + 1];
+        resolve_link(w, w->where, next);
+        if (secure && !starts_with(next, "https://")) { why = "NOT SAFE: it sends us on to a page without https"; break; }
+        copy(url, next, URL_MAX);
+        put_s(l, "sent on\n");
+        flush(l);
+    }
+    if (why) {
+        if (secure) {                                /* nothing of a page that failed stays */
+            reset_page(w);
+            copy(w->url, url, URL_MAX);
+            layout(w);
+        }
+        set_note(w, why, 0);
+        put_s(l, why);
+        put_s(l, "\n");
+        flush(l);
+        return;
+    }
     para(w);
     if (w->cut) emit_s(w, "(the page is cut off here)");
     layout(w);
     struct line m = {.n = 0};
+    put_s(&m, secure ? "Secure. " : "Not secure. ");
     put_s(&m, w->title[0] ? w->title : "");
     if (w->title[0]) put_s(&m, " - ");
-    put_dec(&m, size / 1024);
+    put_dec(&m, w->size / 1024);
     put_s(&m, " KiB, ");
     put_dec(&m, (u64)w->nlinks);
     put_s(&m, w->nlinks == 1 ? " link" : " links");
-    if (http != 200) { put_s(&m, ", HTTP "); put_dec(&m, http); }
+    if (w->http != 200) { put_s(&m, ", HTTP "); put_dec(&m, w->http); }
     m.b[m.n < 118 ? m.n : 118] = 0;
     set_note(w, m.b, 0);
-    put_dec(l, size);
+    put_dec(l, w->size);
     put_s(l, " bytes, HTTP ");
-    put_dec(l, http);
+    put_dec(l, w->http);
     put_s(l, ", ");
     put_dec(l, (u64)w->nlinks);
     put_s(l, " links, ");
@@ -484,13 +664,15 @@ static void enter(struct web *w, struct line *l) {
     w->ntyped = 0;
     if (number) follow(w, l, n);
     else if (to[0]) go(w, l, to);
+    put_s(l, "web: done\n");
+    flush(l);
 }
 
 static void welcome(struct web *w) {
     reset_page(w);
-    const char *t = "<h1>web</h1><p>A text browser for leanos. Type an address (http:// only) and press Enter."
+    const char *t = "<h1>web</h1><p>A text browser for leanos. Type an address and press Enter: it is opened over https, and only if the server proves it is the one you named."
                     "<p>Links are blue, with their number. Click one, or type its number and press Enter. "
-                    "The up and down arrows scroll.<p>It reaches the network only if you allowed it: started "
+                    "The up and down arrows scroll; Backspace goes back.<p>It reaches the network only if you allowed it: started "
                     "from the dock, or with <b>run -net web</b> in Terminal. The network service answers "
                     "only a program you allowed.";
     long n = 0;
@@ -508,8 +690,15 @@ __attribute__((section(".text.start"))) void _start(void) {
     w->win = app_surface(WW, WH);
     net_init_open(&w->net, SPARE_PAGE);
     w->text = (char *)PAGE(TEXT_PAGE);
+    fs_init(&w->fs, SPARE_PAGE);
+    w->tls.net = &w->net;
+    w->tls.certs.fs = &w->fs;
+    w->tls.io = (unsigned char *)PAGE(TLS_PAGE);
+    w->tls.conn = 0;
+    w->tls.roots_ok = 0;
     w->url[0] = 0;
     w->ntyped = 0;
+    w->nback = w->going_back = 0;
     welcome(w);
     draw(w);
     u64 opened = app_open(WW, WH, "Web");
@@ -537,6 +726,18 @@ __attribute__((section(".text.start"))) void _start(void) {
                 enter(w, &l);
             } else if (k == 127 || k == 8) {
                 if (w->ntyped) w->ntyped--;
+                else if (w->nback) {
+                    char to[URL_MAX + 1];
+                    copy(to, w->back[--w->nback], URL_MAX);
+                    set_note(w, "loading...", 0);
+                    draw(w);
+                    app_poll(1);
+                    w->going_back = 1;
+                    go(w, &l, to);
+                    w->going_back = 0;
+                    put_s(&l, "web: done\n");
+                    flush(&l);
+                }
             } else if (k == 27) {
                 w->ntyped = 0;
             } else if (k == KEY_DOWN) {
