@@ -108,7 +108,7 @@ to build and boot again: that is all it takes to see a change to the source.
 - The **dock** at the bottom starts apps: Notes, Files, Terminal, Settings, Security,
   Apps, Clock, Calculator, and the globe, which is **Web**.
 - In **Terminal**, type `help`. Try `ps`, `caps`, `date`, `ls`, `ping 10.0.2.2`,
-  or `run edit notes/1.txt` (a note from Notes).
+  or `run kilo notes/1.txt` (a note from Notes).
 - In **Web**, type `en.wikipedia.org` and press Enter. It shows pages as text. An address
   typed without `http://` is opened over https, so for a site without it type `http://` too;
   Backspace goes back.

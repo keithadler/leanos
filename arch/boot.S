@@ -1,7 +1,7 @@
 // Entry, exception vectors and the return to user mode.
 // Trusted, not proved (see TRUST.md). Everything here is mechanism: no decisions.
 
-#define FRAME_SIZE 288
+#define FRAME_SIZE 800
 
 // If this core runs at EL2 (a Pi 4's firmware armstub leaves every core there; so does
 // QEMU), set up what EL1 relies on and drop to EL1h, interrupts masked, at `target`. The
@@ -66,9 +66,10 @@ _start:
     ldr     x0, =__stack_top
     mov     sp, x0
 
-    // Floating point: allowed at EL1 (compiled code may use SIMD registers for copies),
-    // trapped at EL0, so no user program can see what the kernel left in them.
-    mov     x0, #(1 << 20)
+    // Floating point: allowed at EL1 (compiled code may use SIMD registers for copies) and
+    // at EL0. Every trap saves the program's SIMD registers and every return loads the next
+    // program's (trap_common, restore), so none sees what the kernel or another left there.
+    mov     x0, #(3 << 20)
     msr     cpacr_el1, x0
     isb
 
@@ -129,7 +130,7 @@ secondary:
     ldr     x2, [x1, x0, lsl #3]
     cbz     x2, park
     mov     sp, x2
-    mov     x1, #(1 << 20)
+    mov     x1, #(3 << 20)
     msr     cpacr_el1, x1
     isb
     ldr     x1, =vectors
@@ -192,6 +193,30 @@ trap_common:
     mrs     x22, elr_el1
     mrs     x23, spsr_el1
     stp     x22, x23, [sp, #256]
+    // Before any C runs, which may use them: the SIMD registers, and TPIDR_EL0, a register
+    // any program can write (a C library keeps its thread pointer there).
+    mrs     x24, tpidr_el0
+    str     x24, [sp, #272]
+    stp     q0, q1, [sp, #288]
+    stp     q2, q3, [sp, #320]
+    stp     q4, q5, [sp, #352]
+    stp     q6, q7, [sp, #384]
+    stp     q8, q9, [sp, #416]
+    stp     q10, q11, [sp, #448]
+    stp     q12, q13, [sp, #480]
+    stp     q14, q15, [sp, #512]
+    stp     q16, q17, [sp, #544]
+    stp     q18, q19, [sp, #576]
+    stp     q20, q21, [sp, #608]
+    stp     q22, q23, [sp, #640]
+    stp     q24, q25, [sp, #672]
+    stp     q26, q27, [sp, #704]
+    stp     q28, q29, [sp, #736]
+    stp     q30, q31, [sp, #768]
+    mrs     x25, fpsr
+    mrs     x26, fpcr
+    str     w25, [sp, #280]
+    str     w26, [sp, #284]
     mov     x0, sp                  // trap(struct frame *, kind)
     bl      trap
     b       restore
@@ -208,6 +233,28 @@ enter_user:
     subs    x3, x3, #1
     b.ne    4b
 restore:
+    ldr     x24, [sp, #272]
+    msr     tpidr_el0, x24
+    ldr     w25, [sp, #280]
+    ldr     w26, [sp, #284]
+    msr     fpsr, x25
+    msr     fpcr, x26
+    ldp     q0, q1, [sp, #288]
+    ldp     q2, q3, [sp, #320]
+    ldp     q4, q5, [sp, #352]
+    ldp     q6, q7, [sp, #384]
+    ldp     q8, q9, [sp, #416]
+    ldp     q10, q11, [sp, #448]
+    ldp     q12, q13, [sp, #480]
+    ldp     q14, q15, [sp, #512]
+    ldp     q16, q17, [sp, #544]
+    ldp     q18, q19, [sp, #576]
+    ldp     q20, q21, [sp, #608]
+    ldp     q22, q23, [sp, #640]
+    ldp     q24, q25, [sp, #672]
+    ldp     q26, q27, [sp, #704]
+    ldp     q28, q29, [sp, #736]
+    ldp     q30, q31, [sp, #768]
     ldp     x22, x23, [sp, #256]
     msr     elr_el1, x22
     msr     spsr_el1, x23

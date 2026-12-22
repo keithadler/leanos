@@ -2337,6 +2337,18 @@ COLD static void save_prefs(struct state *st, struct line *l) {
     launch(st, l, APPS_DOCK);   /* Apps takes it from pending (on_pending) */
 }
 
+/* Log a request the display will not do, `why`: the first two from each sender, then once that
+   the rest go unsaid, so a program that floods it cannot flood the log. */
+COLD static void ignore(struct state *st, struct line *l, u64 badge, const char *why) {
+    unsigned char *n = &st->ignored[badge & 31];
+    if (*n >= 3) return;
+    put_s(l, "display: ");
+    put_s(l, name_of(badge));
+    put_s(l, *n == 2 ? " keeps sending requests it cannot make; ignoring them quietly" : why);
+    say(l);
+    (*n)++;
+}
+
 /* ZONE: the time zone and the background, for anyone who asks. */
 COLD static void on_zone(struct state *st, struct res *r) {
     sys(SYS_REPLY, r->x[6] - 1, 0, (u64)(st->zone + ZONE_BIAS), (u64)st->theme, 0);
@@ -2352,13 +2364,7 @@ COLD static void on_set(struct state *st, struct line *l, struct res *r) {
                                 : what == SET_BACKGROUND && value < NTHEME;
     int saved = badge == 16 && (st->restore & bit);           /* Apps, at boot */
     if (!fits || !(badge == BADGE_SETTINGS || saved)) {
-        if (st->ignored[badge & 31] < 3) {
-            st->ignored[badge & 31]++;
-            put_s(l, "display: ");
-            put_s(l, name_of(badge));
-            put_s(l, " may not change the desktop; refused");
-            say(l);
-        }
+        ignore(st, l, badge, " may not change the desktop; refused");
         sys(SYS_REPLY, slot - 1, 1, 0, 0, 0);
         return;
     }
@@ -2544,15 +2550,7 @@ COLD __attribute__((section(".text.start"))) void _start(void) {
         } else {
             /* A request the display does not understand, from anyone: it answers no, and
                says so the first few times, so a program that floods it cannot flood the log. */
-            unsigned char *n = &st->ignored[badge & 31];
-            if (*n < 3) {
-                put_s(&l, "display: ");
-                put_s(&l, name_of(badge));
-                put_s(&l, *n == 2 ? " keeps sending requests it cannot make; ignoring them quietly"
-                                  : " sent a request it cannot make; ignored");
-                say(&l);
-                (*n)++;
-            }
+            ignore(st, &l, badge, " sent a request it cannot make; ignored");
             if (slot) sys(SYS_REPLY, slot - 1, 1, 0, 0, 0);
         }
         /* A grant that did not become a window is not kept. */

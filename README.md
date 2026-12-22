@@ -58,15 +58,19 @@ This is the start. The next steps, in order:
   anything, and a program that does not know cut only copies. No program can read the
   clipboard, or put text on it, by asking.
 - **Opening files, by hand only**: Return or a double-click on a file in Files opens it in
-  its program (pictures in `view`, text in `edit`; a program's own file starts it). Files
+  its program (pictures in `view`, text in `kilo`; a program's own file starts it). Files
   cannot start programs: the display server takes its request only right after your key or
   click in Files' window, with that window in front, and passes it to Apps, which starts the
   program and hands it that file. No other program can have a program started, or a file
   handed to one, by asking.
-- **Programs from the SD card**: `web` (a text web browser), `edit` (a text editor), `clock`
+- **Programs from the SD card**: `web` (a text web browser), `kilo` (a text editor), `clock`
   and `calc`. (The tests boot a card with more on it: games, a paint program, attackers.)
   Up to six run at once, each confined to its own memory, a window, its
   own folder, the files you hand it, and the network only if you allow it.
+- **Ordinary C programs**: C written for Unix builds against musl, a standard C library, and
+  runs in a terminal window, with floating point, `malloc` and files. It is confined like
+  any other program: it can break only itself, and reach only the files it was handed. Up
+  to 60 KiB of code; no threads, `fork` or sockets yet.
 - **A real file system** on the SD card: folders, large files, and a write-ahead journal so
   a power cut never leaves a change half done (proved for a model of the journal, and
   tested by cutting the power twelve times mid-write).
@@ -196,13 +200,9 @@ Things to try once it is up:
   first line. The arrows, Home, End, Page Up and Page Down move the cursor (with Shift,
   they select; Delete deletes after it), long notes wrap and scroll, Tab goes to the list (Up and Down, then Return),
   and Ctrl+D twice deletes a note. Each note is a file: `cat notes/1.txt` in Terminal.
-- `run edit notes/1.txt` in Terminal edits that one file, and nothing else: up to 64 KiB,
-  with the mouse (click, drag and double-click to select), Shift with the arrows, Home and
-  End, Ctrl+A and a mark (Ctrl+B) to select from the keyboard, cut, copy and paste of the
-  selection, undo and redo (Ctrl+Z, Ctrl+Y), find (Ctrl+F, and F3 for the next) and go to
-  a line (Ctrl+G). A file larger than one 16 KiB request is saved
-  into `apps/edit/save.part~` and renamed over it in one step, so a power cut never leaves
-  half of it.
+- `run kilo notes/1.txt` in Terminal edits that one file, and can reach nothing else but its
+  own folder: Ctrl+S saves, Ctrl+F finds, Ctrl+Q quits. kilo is an ordinary Unix program,
+  its source unchanged.
 - Type in Notes, press Ctrl+C, click Terminal and press Ctrl+V: the text is on its command
   line, and nothing runs until you press Return.
 - `run web` (without `-net`) and watch the network refuse it.

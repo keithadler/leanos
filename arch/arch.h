@@ -29,13 +29,19 @@
 #define GICC 0xFF842000UL                    /* GIC-400 CPU interface */
 #define TIMER_IRQ 30 /* EL1 physical timer, a private peripheral interrupt */
 
-/* The registers a trap saves: x0-x30, the user stack pointer, return address, and state.
+/* The registers a trap saves: x0-x30, the user stack pointer, return address, state, the
+   thread pointer (TPIDR_EL0), and the SIMD registers q0-q31 with their status and control.
    The layout matches arch/boot.S. */
 struct frame {
     uint64_t x[31];
     uint64_t sp, elr, spsr;
-    uint64_t pad[2];
+    uint64_t tpidr;
+    uint32_t fpsr, fpcr;
+    uint64_t q[64];         /* at 288, which the 16-byte loads and stores need aligned */
 };
+_Static_assert(sizeof(struct frame) == 800, "FRAME_SIZE in arch/boot.S");
+_Static_assert(offsetof(struct frame, tpidr) == 272 && offsetof(struct frame, q) == 288 &&
+               offsetof(struct frame, fpsr) == 280, "the offsets in arch/boot.S");
 
 void kputc(char c);
 void kputs(const char *s);

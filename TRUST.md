@@ -846,6 +846,12 @@ the kernel.
   still good), and Mozilla's list, whose hash is built in. None of it is proved, and
   revocation is not checked. It runs in `web`'s own task, so a mistake there reaches what
   `web` holds and no more. `get` in Terminal is still plain http.
+- Floating point: every trap saves the program's 32 SIMD registers, FPSR, FPCR and TPIDR_EL0,
+  and every return loads the next program's (`trap_common` and `restore` in `arch/boot.S`),
+  so none is a way for one program to see or tell another anything. That is assembly,
+  tested (`test/fpregs.sh`), not proved.
+- Programs written for Unix trust musl and `user/posix/leanos.c`, which run inside them, with
+  their rights: a mistake there reaches what that program holds and no more.
 - The file server decides what each program from the card may reach: its own folder
   (`apps/NAME`) and the paths Terminal, Files or Apps shared with its slot, read and/or
   write. The kernel proves who is asking (`file_server_knows_the_sender`); the rule itself

@@ -180,6 +180,7 @@ def fat16(files):
 def licenses(firmware):
     """The notices that must go with what is in the image (THIRD_PARTY.md), in one file."""
     parts = [("leanos", "LICENSE"), ("BearSSL, in web", "third_party/bearssl/LICENSE.txt"),
+             ("musl, in kilo", "third_party/musl/COPYRIGHT"), ("kilo", "third_party/kilo/LICENSE"),
              ("The fonts Inter", "assets/fonts/OFL.txt"), ("and JetBrains Mono", "assets/fonts/JetBrainsMono-OFL.txt"),
              ("The icons, Fluent Emoji", "assets/icons/LICENSE")]
     parts = [(what, os.path.join(ROOT, path)) for what, path in parts]

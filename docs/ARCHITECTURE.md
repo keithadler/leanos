@@ -102,7 +102,8 @@ and loads `kernel8.img` at `0x80000` (`kernel_address=0x80000`; `arm_64bit=1`,
 table. Core 0 checks it runs at the address [arch/kernel.ld](../arch/kernel.ld) links it
 for (anywhere else it lights the green LED and stops), drops from EL2 to EL1 (`TO_EL1`, which
 sets `HCR_EL2`, `CNTHCTL_EL2`, `CPTR_EL2`, `HSTR_EL2` and the rest rather than trust reset
-values), sets its stack, enables floating point at EL1 only (EL0 traps it), clears `.bss`,
+values), sets its stack, enables floating point (each program has its own
+registers: every trap saves and loads all of them, and `TPIDR_EL0`), clears `.bss`,
 installs `vectors`, and calls `kmain`.
 
 `kmain` in [arch/kmain.c](../arch/kmain.c) takes 13 steps. The boot console
@@ -587,7 +588,8 @@ every theorem can be browsed in [LeanViz](https://keithadler.github.io/leanviz/?
 
 ## 5. User space
 
-Every program is freestanding C, compiled with `-mgeneral-regs-only` (no floating point)
+Every built-in program is freestanding C, compiled with `-mgeneral-regs-only` (none needs
+floating point, which a program may use)
 and linked by [user/user.ld](../user/user.ld) at `0x80000000`, with no writable globals: its
 state lives in its data pages (`DATA`, `0x80010000`) or its spare run. It enters at
 `_start` in section `.text.start`. [user/lib.h](../user/lib.h) has the system calls,
@@ -657,6 +659,20 @@ display recognizes them by badge (3, 17). It also keeps the dock (Notes, Files, 
 Settings, Security, Apps, then Clock, Calculator and Web from the card, which it asks
 Apps to start), the menu bar (the leanos menu with Restart and Shut down, the Edit menu,
 the Window menu, the clock in the chosen time zone), minimize, zoom and Ctrl+O.
+
+### 5.2.1 Programs written for Unix
+
+[tools/mkmusl.sh](../tools/mkmusl.sh) builds [musl](../third_party/musl) for leanos, its source
+unchanged but for `long double`, which is made `double`. Where musl would ask Linux with an
+`svc`, it calls `__leanos_syscall` in [user/posix/leanos.c](../user/posix/leanos.c), linked into
+each program: files go to the file server, 0, 1 and 2 to a 60 by 18 VT100 terminal it draws in
+the program's window, and what leanos has not (threads, processes, signals, sockets) answers
+`ENOSYS`. It holds no right the program did not have already. [user/posix/posix.ld](../user/posix/posix.ld)
+gives a program writable globals: `.data`'s first values travel in the code run and are copied
+to the data pages (32 KiB with `.bss`) at the start. The heap, about 160 KiB, is the spare run
+below the window's pixels; the stack is the 16 KiB every program has.
+[tools/mkposix.sh](../tools/mkposix.sh) links one program; `chello` and `kilo` in the Makefile
+show how.
 
 ### 5.3 The file server and the journal
 
@@ -823,7 +839,7 @@ flowchart LR
   fuzz, edit, web, mines, calendar, view, paint, solitaire) go on an 8 MiB image with their
   icons and `guide.txt` ([tools/mksd.py](../tools/mksd.py)): `build/sd-template.img`, which
   the tests boot. `build/sd-desktop.img` and the Pi's card hold only `CARD_PROGS` (clock,
-  calc, edit, web), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
+  calc, kilo, web), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
 - **Pi cards.** `make pi-image` builds `build/pi/kernel8.img` (kmain.c and bootcon.c without
   `LEANOS_QEMU`: switching off is the board's own, and the LED shows the boot) and
   [tools/mkpiimage.py](../tools/mkpiimage.py) writes `build/leanos-pi4.img`: 128 MiB, a
