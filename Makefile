@@ -17,6 +17,12 @@
 TOOLCHAIN := $(shell cat lean-toolchain | sed 's|/|--|; s|:|---|')
 LEAN_HOME := $(HOME)/.elan/toolchains/$(TOOLCHAIN)
 LEAN      := $(LEAN_HOME)/bin/lean
+# The first make on a computer: have elan install the Lean the project pins before anything
+# else, since the C below needs its headers and make -j would not wait for them.
+ifeq ($(wildcard $(LEAN)),)
+  $(info installing $(TOOLCHAIN), once)
+  $(info $(shell lake --version 2>&1))
+endif
 # LLVM's bin folder: Homebrew's on macOS, else the system's (override: make LLVM=/path/to/llvm/bin)
 LLVM      ?= $(firstword $(wildcard /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin) $(lastword $(sort $(wildcard /usr/lib/llvm-*/bin))) /usr/bin)
 CC        := $(LLVM)/clang
