@@ -11,6 +11,7 @@ card and keep their own licenses. Nothing GPL-licensed goes into the image.
 
 | BearSSL 0.6, the files `web` needs, unchanged | `third_party/bearssl/` | [bearssl.org](https://bearssl.org/) | MIT, [`LICENSE.txt`](third_party/bearssl/LICENSE.txt) |
 | musl 1.2.5, the parts programs use, unchanged | `third_party/musl/` | [musl.libc.org](https://musl.libc.org/) | MIT, [`COPYRIGHT`](third_party/musl/COPYRIGHT) |
+| Lua 5.4.8, unchanged | `third_party/lua/` | [lua.org](https://www.lua.org/) | MIT, [`LICENSE`](third_party/lua/LICENSE) |
 | kilo, unchanged | `third_party/kilo/` | [antirez/kilo](https://github.com/antirez/kilo) | BSD 2-clause, [`LICENSE`](third_party/kilo/LICENSE) |
 | Mozilla's root certificates (as `apps/web/roots.bin` on the card) | `third_party/roots/cacert.pem` | [curl.se](https://curl.se/docs/caextract.html) | MPL 2.0 |
 

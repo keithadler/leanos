@@ -53,9 +53,9 @@
 #define LAUNCH_OPEN 6
 #define OPEN_FIRST 10
 #define OPEN_SLOTS 6
-#define IMAGE_OFFSET 192   /* the program image, in the spare run: pages 192-207 */
+#define PIPE_OFFSET 192    /* the pipe buffer, in the spare run: pages 192-207 */
 #define FILE_OFFSET 208    /* a program's file as read from the card: pages 208-223, 64 KiB */
-#define PIPE_MAX (16 * 4096) /* the pipe buffer: at IMAGE_OFFSET, free unless run is running */
+#define PIPE_MAX (16 * 4096) /* what it holds */
 
 #define TW 460
 #define TH 272
@@ -95,7 +95,7 @@ _Static_assert(sizeof(struct term) <= 8 * 4096, "Terminal's state is larger than
 
 static const unsigned BG = 0x171a21, FG = 0xdde2ec, DIM = 0x8a93a6, GREEN = 0x7fd1a0;
 
-static char *pipe_buf(void) { return (char *)PAGE(SPARE_PAGE + IMAGE_OFFSET); }
+static char *pipe_buf(void) { return (char *)PAGE(SPARE_PAGE + PIPE_OFFSET); }
 
 __attribute__((noinline)) static void push(struct term *t, const char *s, u64 n, int kind) {
     if (t->capture && !kind) {
@@ -1135,7 +1135,7 @@ static void cmd_get(struct term *t, struct line *l, const char *args) {
 #define SORT_OFFSET 187        /* sort's index of lines: pages 187-191 of the spare run */
 #define SORT_LINES (5 * 4096 / 2)
 _Static_assert(APP_WIN_OFFSET + (TW * TH * 4 + 4095) / 4096 <= SORT_OFFSET, "sort's index is under the window's pixels");
-_Static_assert(SORT_OFFSET + 5 <= IMAGE_OFFSET, "sort's index is over the pipe buffer");
+_Static_assert(SORT_OFFSET + 5 <= PIPE_OFFSET, "sort's index is over the pipe buffer");
 
 /* "terminal: CMD -> N THING(s)", the log line most of these end with. */
 COLD static void log_count(struct line *l, const char *cmd, u64 n, const char *thing) {
@@ -1704,9 +1704,9 @@ COLD static void cmd_run(struct term *t, struct line *l, const char *args) {
         path[i] = 0;
     }
     if (fs_stat(&t->fs, path, 0) != FS_FILE) { say(t, "no such file"); fs_log(l, "run", name, "no such file"); return; }
-    unsigned char *image = (unsigned char *)PAGE(SPARE_PAGE + IMAGE_OFFSET);
-    u64 len = 0;
-    const char *why = elf_load(&t->fs, path, image, &len);
+    unsigned char *image = image_room();
+    u64 len = 0, first = 0;
+    const char *why = elf_load(&t->fs, path, image, &len, &first);
     if (why) {
         put_s(l, name);
         put_s(l, ": ");
@@ -1723,7 +1723,7 @@ COLD static void cmd_run(struct term *t, struct line *l, const char *args) {
     for (int x = 0; ext[x]; x++) iconname[m++] = ext[x];
     iconname[m] = 0;
     long isize = fs_read(&t->fs, iconname);
-    image_add_icon(image, &len, (const unsigned char *)fs_data(&t->fs), isize > 0 ? (u64)isize : 0, name);
+    image_add_icon(image, &len, first, (const unsigned char *)fs_data(&t->fs), isize > 0 ? (u64)isize : 0, name);
     for (int i = 0; i < OPEN_SLOTS; i++) {
         if (sys1(SYS_BOOTINFO, OPEN_FIRST + (u64)i).x[4] == 1) continue;   /* in use */
         give(t, l, OPEN_FIRST + (u64)i, name, files);

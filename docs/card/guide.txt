@@ -189,6 +189,8 @@ Programs on the card
           folder. Ctrl+S saves, Ctrl+F finds (the arrows: the next, the one before),
           Ctrl+Q quits (three times if there is something unsaved). Closing its window
           does not save
+  lua     the Lua 5.4 language: run lua FILE.lua runs a script, which keeps its files in
+          apps/lua; run lua alone takes lines at a prompt (os.exit() ends it)
   web     a text web browser, http and https: run -net web lets it use the network
 
 Every program from the card runs in an open slot: it gets its own memory and a window,

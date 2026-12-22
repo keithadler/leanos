@@ -10,7 +10,27 @@
 #include "lib.h"
 
 #define IMAGE_BASE 0x80000000UL
-#define IMAGE_MAX (16 * 4096UL)
+#define FIRST_MAX (16 * 4096UL)          /* the first code run */
+/* A larger program's second part runs at 0x80400000 (capability 7, which the program maps
+   itself), and follows the first 64 KiB in the image. */
+#define MORE_BASE 0x80400000UL
+#define MORE_MAX (112 * 4096UL)
+#define IMAGE_MAX (FIRST_MAX + MORE_MAX)
+
+/* Where Terminal and Apps make an image: their large run (capability 13), mapped once. */
+#define LARGE_RUN 13
+#define IMAGE_PAGE 2048
+static inline unsigned char *image_room(void) {
+    sys2(SYS_MAP, LARGE_RUN, IMAGE_PAGE);
+    return (unsigned char *)PAGE(IMAGE_PAGE);
+}
+
+/* Where the bytes [va, va + n) of a program go in its image, or -1: in one of its two runs. */
+static inline long image_at(u64 va, u64 n) {
+    if (va >= IMAGE_BASE && n <= FIRST_MAX && va - IMAGE_BASE <= FIRST_MAX - n) return (long)(va - IMAGE_BASE);
+    if (va >= MORE_BASE && n <= MORE_MAX && va - MORE_BASE <= MORE_MAX - n) return (long)(FIRST_MAX + va - MORE_BASE);
+    return -1;
+}
 
 struct elf64_ehdr {
     unsigned char ident[16];
@@ -59,16 +79,16 @@ static inline const char *image_marked(const unsigned char *image) {
 }
 
 /* Add an icon file's bytes (tools/mkicon.py, or none: size 0) and the program's name to an
-   image; the image grows to the whole code run. A program that reaches into those pages gets
+   image, whose first run it uses `first` bytes of; the image grows to that whole run. A program that reaches into those pages gets
    its name alone; one that reaches into the last, nothing. */
-static inline void image_add_icon(unsigned char *image, u64 *len, const unsigned char *icon, u64 size,
-                                  const char *name) {
-    if (*len > NAME_IMAGE_PAGE * 4096UL) return;
-    if (*len > ICON_IMAGE_PAGE * 4096UL) {
+static inline void image_add_icon(unsigned char *image, u64 *len, u64 first, const unsigned char *icon,
+                                  u64 size, const char *name) {
+    if (first > NAME_IMAGE_PAGE * 4096UL) return;
+    if (first > ICON_IMAGE_PAGE * 4096UL) {
         unsigned char *last = image + NAME_IMAGE_PAGE * 4096UL;
         *(unsigned *)last = NAME_MAGIC;
         for (u64 i = 0; i < 15 && name[i]; i++) last[NAME_NAME_AT + i] = (unsigned char)name[i];
-        *len = IMAGE_MAX;
+        if (*len < FIRST_MAX) *len = FIRST_MAX;
         return;
     }
     if ((size && size < 8) || size > ICON_MAX) return;
@@ -84,11 +104,11 @@ static inline void image_add_icon(unsigned char *image, u64 *len, const unsigned
     for (u64 i = 0; i < size; i++) at[8 + i] = icon[i];
     for (u64 i = 0; i < 16; i++) at[ICON_NAME_AT + i] = 0;
     for (u64 i = 0; i < 15 && name[i]; i++) at[ICON_NAME_AT + i] = (unsigned char)name[i];
-    *len = IMAGE_MAX;
+    if (*len < FIRST_MAX) *len = FIRST_MAX;
 }
 
 /* Why a file is not a program we can run, or 0. */
-static inline const char *elf_image(const unsigned char *file, u64 size, unsigned char *image, u64 *len) {
+static inline const char *elf_image(const unsigned char *file, u64 size, unsigned char *image, u64 *len, u64 *first) {
     const struct elf64_ehdr *h = (const struct elf64_ehdr *)file;
     if (size < sizeof *h || file[0] != 0x7f || file[1] != 'E' || file[2] != 'L' || file[3] != 'F')
         return "not an ELF file";
@@ -99,17 +119,19 @@ static inline const char *elf_image(const unsigned char *file, u64 size, unsigne
         (u64)h->phnum * sizeof(struct elf64_phdr) > size - h->phoff)
         return "bad program headers";
     u64 end = 0;
+    *first = 0;
     for (u64 i = 0; i < IMAGE_MAX; i++) image[i] = 0;
     for (unsigned i = 0; i < h->phnum; i++) {
         const struct elf64_phdr *p = (const struct elf64_phdr *)(file + h->phoff) + i;
         if (p->type != PT_LOAD || p->memsz == 0) continue;
         if (p->flags & PF_W) return "has a writable segment (keep state in the data pages)";
-        if (p->vaddr < IMAGE_BASE || p->memsz > IMAGE_MAX || p->vaddr - IMAGE_BASE > IMAGE_MAX - p->memsz)
-            return "does not fit in the 64 KiB code run";
+        long at = image_at(p->vaddr, p->memsz);
+        if (at < 0) return "does not fit in its code runs, 64 and 448 KiB";
         if (p->filesz > p->memsz || p->offset > size || p->filesz > size - p->offset)
             return "a segment runs past the end of the file";
-        for (u64 k = 0; k < p->filesz; k++) image[p->vaddr - IMAGE_BASE + k] = file[p->offset + k];
-        if (p->vaddr - IMAGE_BASE + p->memsz > end) end = p->vaddr - IMAGE_BASE + p->memsz;
+        for (u64 k = 0; k < p->filesz; k++) image[(u64)at + k] = file[p->offset + k];
+        if ((u64)at + p->memsz > end) end = (u64)at + p->memsz;
+        if ((u64)at < FIRST_MAX && (u64)at + p->memsz > *first) *first = (u64)at + p->memsz;
     }
     if (end == 0) return "has nothing to load";
     *len = end;

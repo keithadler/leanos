@@ -17,25 +17,29 @@ import sys
 
 BASE = 0x80000000
 RUN = 16 * 4096           # the code run
+MORE_BASE, MORE_RUN = 0x80400000, 112 * 4096   # the second, for a card program written for Unix
 ICON_AT = 12 * 4096       # where a card program's icon goes (user/elf.h, ICON_IMAGE_PAGE)
 NAME_AT = 15 * 4096       # where its name goes if it has no room for one (NAME_IMAGE_PAGE)
 
 
 def code_size(path):
-    """The bytes of the code run the program's loadable segments reach, from its start."""
+    """The bytes of each code run the program's loadable segments reach, from its start."""
     data = open(path, "rb").read()
     if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
         sys.exit(f"{path}: not a 64-bit little-endian ELF file")
     phoff, = struct.unpack_from("<Q", data, 32)
     phentsize, phnum = struct.unpack_from("<HH", data, 54)
-    end = BASE
+    end, more = BASE, MORE_BASE
     for i in range(phnum):
         p_type, _flags, _off, vaddr, _paddr, _filesz, memsz = struct.unpack_from("<IIQQQQQ", data, phoff + i * phentsize)
         if p_type == 1 and memsz:        # PT_LOAD
             if vaddr < BASE:
                 sys.exit(f"{path}: a segment at {vaddr:#x}, before the code run")
-            end = max(end, vaddr + memsz)
-    return end - BASE
+            if vaddr >= MORE_BASE:
+                more = max(more, vaddr + memsz)
+            else:
+                end = max(end, vaddr + memsz)
+    return end - BASE, more - MORE_BASE
 
 
 def main():
@@ -44,9 +48,9 @@ def main():
     for path in paths:
         name = os.path.splitext(os.path.basename(path))[0]
         card = os.path.basename(os.path.dirname(path)) == "progs"
-        n = code_size(path)
-        note = ""
-        if n > RUN:
+        n, more = code_size(path)
+        note = f"  and {more} of the second, {100 * more // MORE_RUN}%" if more else ""
+        if n > RUN or more > MORE_RUN:
             over.append(name)
             note = "  TOO BIG"
         elif card and n > NAME_AT:

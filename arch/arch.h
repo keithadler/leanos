@@ -9,7 +9,7 @@
 #define FRAME_BASE 0x04000000UL
 #define PAGE_SIZE 4096UL
 #define MAX_TASKS 20
-#define FRAMES_PER_TASK 256
+#define FRAMES_PER_TASK 1024
 #define SPARE_FIRST 28     /* the spare run starts 28 frames into a task's frames */
 #define SPARE_PAGES 228
 #define NFRAMES (FRAMES_PER_TASK * MAX_TASKS)
@@ -19,6 +19,9 @@
 #define USER_BASE 0x80000000UL
 #define USER_PAGES 8192
 #define CODE_PAGES 16
+/* An open slot's second code run (`moreCode`): the image past the first run goes there. */
+#define MORE_CODE_FIRST 256
+#define MORE_CODE_PAGES 112
 
 #define PERIPHERAL_BASE 0xFE000000UL
 /* The PCIe bridge's outbound window, as the ARM sees it (arch/pcie.c): the VL805's registers

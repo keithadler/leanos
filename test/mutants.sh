@@ -157,6 +157,10 @@ mutant "exec skips the page check" \
       true || allReadable ms"
 mutant "exec takes images larger than the code run" \
   "Nat.ble 1 len && Nat.ble len maxImage &&" "Nat.ble 1 len &&"
+mutant "a program's second code run is writable" \
+  "(1024 * i + 256) moreCodePages Rights.rx" "(1024 * i + 256) moreCodePages ⟨true, true, true⟩"
+mutant "a slot's large run reaches into the next slot" \
+  "runCap (1024 * i + 512) 512 Rights.rw" "runCap (1024 * i + 512) 513 Rights.rw"
 mutant "exec loads a program into a manifest slot" \
   "  else len == 0" "  else true"
 mutant "Notes' slot counts as open" \
@@ -164,9 +168,9 @@ mutant "Notes' slot counts as open" \
 mutant "manifest lets Notes start programs from the SD card" \
   "  | 0 => snoc (snoc (frameCaps 0) (epCap 0 false true true 1)) (epCap 1 false true true 1)" "  | 0 => snoc (snoc (snoc (frameCaps 0) (epCap 0 false true true 1)) (epCap 1 false true true 1)) (launchCap 10)"
 mutant "an open slot may receive the file server's mail" \
-  "  | 10 => snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))" "  | 10 => snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 true true true 10))"
+  "  | 10 => snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))" "  | 10 => snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 true true true 10))"
 mutant "an open slot sends to the file server as Terminal" \
-  "  | 12 => snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))" "  | 12 => snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 5))"
+  "  | 12 => snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))" "  | 12 => snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 5))"
 mutant "a tick wakes sleepers early" \
   "  | .sleeping u => if Nat.ble u now then" "  | .sleeping u => if true then"
 mutant "manifest gives Terminal the power capability" \
@@ -291,7 +295,7 @@ mutant "xHCI: cache maintenance over any memory" \
 mutant "xHCI: the xHCI memory given to the driver writable" \
   "def xhciCap : Cap := runCap xhciFirst xhciPages Rights.ro" "def xhciCap : Cap := runCap xhciFirst xhciPages Rights.rw"
 mutant "xHCI: the driver's spare run still covers the xHCI memory" \
-  "def sparePages (i : Nat) : Nat := if i = usbTask then 228 - xhciPages else 228" "def sparePages (i : Nat) : Nat := 228"
+  "def sparePages (i : Nat) : Nat := if i = usbTask then 228 - xhciPages else 228" "def sparePages (i : Nat) : Nat := if i = usbTask then 1024 - 28 else 228"
 mutant "xHCI: manifest gives mallory the xHCI memory" \
   "| 2 => snoc (frameCaps 2) (epCap 0 false true false 2)" "| 2 => snoc (snoc (frameCaps 2) (epCap 0 false true false 2)) xhciCap"
 mutant "xHCI: input contexts start with no transfer ring" \

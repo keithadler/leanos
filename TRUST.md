@@ -31,7 +31,7 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 | `frame_flow` | A task holds a frame only if a chain of grant edges leads to it from the frame's owner at boot, and never with more rights than the owner had. |
 | `endpoints_fixed` | Endpoint capabilities never gain rights and keep their badge, so no task can forge who it is. |
 | `edge_iff`, `reach_iff` | In the manifest the only grant edges are from the apps (Notes, Terminal, Settings, Security, Files, Apps and the open slots) to the display server, from Notes, Terminal, Files, Apps and the open slots to the file server, and from Terminal, Apps and the open slots to the USB driver, which serves the network. Memory moves at most one step: no server can pass on what it was given. |
-| `confined` | Every task but the three servers (the display server, the file server and the USB driver) only ever holds its own 256 frames. (`mallory_confined`, `carol_confined`, `alice_confined` are the same for those three.) |
+| `confined` | Every task but the three servers (the display server, the file server and the USB driver) only ever holds its own 1,024 frames. (`mallory_confined`, `carol_confined`, `alice_confined` are the same for those three.) |
 | `server_frames`, `file_server_frames`, `net_server_frames` | The display server holds only its own frames, the framebuffer, and frames the apps granted it; the file server, only its own frames and frames its clients granted it; the USB driver, only its own frames and frames its network clients lent it. |
 | `mapping_flow` | A page a task can see belongs, at boot, to a task that can reach it along grant edges. |
 | `file_server_knows_the_sender` | Every capability to the file server's endpoint that a task holds with the send right carries that task's own badge, and the kernel delivers the badge with every message: a program in open slot k arrives as k, and cannot pass for Terminal, Files, Apps or Notes. |
@@ -52,7 +52,7 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 | `reply_wakes_only_caller` | A reply wakes only a task waiting for this replier. |
 | `only_verified_runs` | Every task that can run in a manifest slot was loaded with exactly the code and assets the manifest names. The six open slots (10 to 15) run whatever program Terminal or Apps starts them with; that program is measured and shown, and holds only what the manifest gives the slot. |
 | `verify_refuses_mismatch` | A task in a manifest slot whose measurement differs from the manifest is stopped for good. |
-| `exec_reads_only_readable` | When a program image is loaded, the slot is an open slot, the image is at most 64 KiB, and every byte comes from a page the loader has mapped readable (in its address space as it is after the start). |
+| `exec_reads_only_readable` | When a program image is loaded, the slot is an open slot, the image is at most 512 KiB, and every byte comes from a page the loader has mapped readable (in its address space as it is after the start). |
 | `irqs_fixed` | Interrupt capabilities never move: a task holds one only if it held it at boot. |
 | `only_display_powers` | When a call asks the machine layer to switch off or restart, the caller is the display server. |
 | `clock_monotone`, `syscall_now`, `tick_now`, `time_reads_clock`, `clockOf_spec` | The clock never goes back: no system call changes it, and a timer tick moves it on by exactly one. `time` returns it, as milliseconds and as hours, minutes and seconds that add up to it, and changes nothing else. |
@@ -520,7 +520,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
     the display.
 
   Why a program cannot get around it, from the proofs. A program in an open slot holds
-  capabilities only to its own 256 frames (`confined`), each with no more rights than a
+  capabilities only to its own 1,024 frames (`confined`), each with no more rights than a
   capability to that frame the manifest gave its slot (`frame_flow`), and the manifest gives
   the execute right only on the code run (`frameCaps`: the code run read and execute; the
   data, stack and spare runs read and write). `derive` never adds a right

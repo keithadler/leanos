@@ -88,7 +88,7 @@ they exist only to catch the two halves disagreeing.
   every network packet. The proofs bound what a server can *hold*, not what it does with
   the bytes it is shown.
 - A program from the SD card is trusted by nobody. It runs in an open slot, reaches its own
-  1 MiB, a window, its folder on the card and the files it was handed, and the network only
+  4 MiB, a window, its folder on the card and the files it was handed, and the network only
   if it was allowed.
 
 ## 2. Boot
@@ -150,7 +150,7 @@ sequenceDiagram
     C->>C: leave to user mode with the task Lean picked
 ```
 
-**Measuring.** `load_program` clears all 256 of a slot's frames, copies the program's code
+**Measuring.** `load_program` clears all 1,024 of a slot's frames, copies the program's code
 (from the table `user_progs` that boot.S builds with `.incbin`) to the start of its frames
 and its asset blob (fonts and icons) to the start of its spare run. `measure_and_verify`
 hashes exactly those bytes, code then assets, with SHA-256 ([arch/sha256.c](../arch/sha256.c))
@@ -197,7 +197,7 @@ and `hash` (its measurement).
 
 ### 3.2 Tasks and slots
 
-A slot is a task number. Each has 256 frames (1 MiB) of the frame pool and the capabilities
+A slot is a task number. Each has 1,024 frames (4 MiB) of the frame pool and the capabilities
 `initCaps` gives it; both are fixed. What runs in it may change (`start`, `exec`).
 
 | Task | Program | Source |
@@ -224,7 +224,7 @@ The frame pool has room for 20 slots (`maxTasks`); the manifest uses 18.
 four 64 KiB kernel stacks, and the kernel heap up to 64 MiB (`__heap_start` in
 [arch/kernel.ld](../arch/kernel.ld) to `FRAME_BASE`). The frame pool starts at
 `frameBase` = `0x04000000`: frame `f` is at `0x04000000 + 4096 f`, and task `i` owns frames
-`256 i` to `256 i + 255` (`owner`). After the pool's 5,120 frames (`poolFrames`) come 600
+`1024 i` to `1024 i + 1023` (`owner`). After the pool's 20,480 frames (`poolFrames`) come 600
 framebuffer frames (`fbPages`, mapped to wherever the firmware put the screen) and one device
 page, the PL011 UART (`devBase`, `devicePA`).
 
@@ -236,6 +236,11 @@ page, the PL011 UART (`devBase`, `devicePA`).
 | 1 | data | 8 | read, write | pages 16 to 23 |
 | 2 | stack | 4 | read, write | pages 8188 to 8191 |
 | 3 | spare | 228 (the USB driver: 164) | read, write | not mapped; the task maps it itself |
+
+An open slot has two runs more: capability 7, a second code run of 112 pages (448 KiB, read
+and execute, `moreCode`), and 8, a large run of 512 pages (2 MiB, read and write, `largeRun`).
+Terminal and Apps have a large run too (13), where they make the image of a program they
+start. None is mapped at the start.
 
 The USB driver's last 64 frames are its xHCI memory, which it holds read-only
 (`xhciCap`, capability 9). The machine layer loads a task's assets at the start of its
@@ -345,7 +350,7 @@ dispatch.
 | 16 | `drop(cap)` | lets go of a capability | any |
 | 17 | `blockread(cap, index, va, count)` | reads 1 to 32 blocks into the caller's writable pages | file server |
 | 18 | `blockwrite(cap, index, va, count)` | writes 1 to 32 blocks from its readable pages | file server |
-| 19 | `exec(cap, va, len)` | starts an open slot with the flat image at `va`, at most 64 KiB | Terminal, Apps |
+| 19 | `exec(cap, va, len)` | starts an open slot with the flat image at `va`, at most 512 KiB: the first 64 KiB go in its first code run, the rest in its second | Terminal, Apps |
 | 20 | `sleep(ms)` | sleeps at least that long | any |
 | 21 | `power(cap, action)` | switches off (0) or restarts (1) | display server |
 | 22 | `time()` | ticks, milliseconds, h:m:s since boot, time of day | any |
@@ -438,7 +443,7 @@ The Pi 4 has no IOMMU, so the kernel keeps USB DMA inside the USB driver's own f
 `start` (15) and `exec` (19) both go to `sysStart`. With a launch capability for slot `k`
 that is not running (`startable`: never started, or stopped), not the caller's own slot,
 and an image the caller has mapped readable (`imageOk`: none for a manifest slot, 1 byte to
-64 KiB for an open slot), it:
+512 KiB for an open slot, in its two code runs), it:
 
 1. takes back from every task everything that reaches slot `k`'s frames: capabilities,
    mappings, grants waiting in messages, and reply slots held for its last run
@@ -447,7 +452,7 @@ and an image the caller has mapped readable (`imageOk`: none for a manifest slot
 3. returns `Reply.load = k + 1` (and for `exec`, `loadLen` and `outVa`).
 
 The machine layer then, in this order: makes any other core running slot `k` leave user mode
-(`evict`), rebuilds every task's level-3 tables, clears the slot's 256 frames and copies in
+(`evict`), rebuilds every task's level-3 tables, clears the slot's 1,024 frames and copies in
 the program (`load_program` from the kernel image, or `load_image` from the caller's memory,
 with the open slots' shared fonts at the start of the spare run), measures it
 (`measure_and_verify`), and prints the kernel heap. `start_revokes` proves nothing of the
@@ -669,9 +674,11 @@ each program: files go to the file server, 0, 1 and 2 to a 60 by 18 VT100 termin
 the program's window, and what leanos has not (threads, processes, signals, sockets) answers
 `ENOSYS`. It holds no right the program did not have already. [user/posix/posix.ld](../user/posix/posix.ld)
 gives a program writable globals: `.data`'s first values travel in the code run and are copied
-to the data pages (32 KiB with `.bss`) at the start. The heap, about 160 KiB, is the spare run
-below the window's pixels; the stack is the 16 KiB every program has.
-[tools/mkposix.sh](../tools/mkposix.sh) links one program; `chello` and `kilo` in the Makefile
+to the data pages (32 KiB with `.bss`) at the start. The first page
+of the first code run maps the other two: all the rest of the program's code and constants, up
+to 448 KiB, is in the second code run, and the large run is a 256 KiB stack, with an unmapped
+page below it, and a heap of 1.75 MiB.
+[tools/mkposix.sh](../tools/mkposix.sh) links one program; `chello`, `kilo` and `lua` in the Makefile
 show how.
 
 ### 5.3 The file server and the journal
@@ -739,7 +746,7 @@ stripped). The kernel never parses ELF:
 1. **Loading, in user space.** Terminal (`run [-net] NAME [FILE...]`) or Apps reads the
    file through the file server and builds a flat image (`elf_load` in
    [user/elfload.h](../user/elfload.h), rules in [user/elf.h](../user/elf.h)): entry at
-   `0x80000000`, no writable segment, everything inside the 64 KiB code run, and no page that
+   `0x80000000`, no writable segment, everything inside the two code runs (64 KiB at `0x80000000`, 448 KiB at `0x80400000`), and no page that
    already starts with the icon marker. If the image fits in 48 KiB, the loader writes the
    marker `LNIC`, the icon from `NAME.icon` (if the card has one) and the file's name into
    pages 12 to 15 (`image_add_icon`).
@@ -753,7 +760,7 @@ stripped). The kernel never parses ELF:
    What it may do is fixed by the slot's capabilities, whatever it is.
 4. **The network**, if asked, with `NET_ALLOW` for the slot.
 
-What a program in an open slot can reach: its own 256 frames, a window from the display
+What a program in an open slot can reach: its own 1,024 frames, a window from the display
 server, its folder and handed files through the file server, and the network if allowed.
 `confined` proves it holds only its own frames; everything else is the servers' C.
 
@@ -839,7 +846,7 @@ flowchart LR
   fuzz, edit, web, mines, calendar, view, paint, solitaire) go on an 8 MiB image with their
   icons and `guide.txt` ([tools/mksd.py](../tools/mksd.py)): `build/sd-template.img`, which
   the tests boot. `build/sd-desktop.img` and the Pi's card hold only `CARD_PROGS` (clock,
-  calc, kilo, web), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
+  calc, kilo, lua, web), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.
 - **Pi cards.** `make pi-image` builds `build/pi/kernel8.img` (kmain.c and bootcon.c without
   `LEANOS_QEMU`: switching off is the board's own, and the LED shows the boot) and
   [tools/mkpiimage.py](../tools/mkpiimage.py) writes `build/leanos-pi4.img`: 128 MiB, a
@@ -1019,7 +1026,7 @@ assets/              the fonts and icons, with their licenses
 | call, reply slot | a send that waits for an answer; the receiver holds the caller in one of its 8 reply slots until it replies |
 | endpoint | a message queue, named by number: 0 the display, 1 the file server, 2 the network |
 | frame | one 4 KiB physical page of the frame pool (or the framebuffer, or the UART page) |
-| frame pool | 20 x 256 frames from `0x04000000`; slot `i` owns frames `256 i` to `256 i + 255` |
+| frame pool | 20 x 1,024 frames from `0x04000000`; slot `i` owns frames `1024 i` to `1024 i + 1023` |
 | grant | a frame capability carried by a send through an endpoint with the grant right |
 | grant edge | `Edge A B`: A may grant to B; fixed by the manifest |
 | launch capability | the right to start and stop one slot |

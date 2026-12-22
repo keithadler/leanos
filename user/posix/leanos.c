@@ -46,6 +46,10 @@
 #define WH (ROWS * CH + 2 * PADY)
 #define WIN_PAGES ((WW * WH * 4 + 4095) / 4096)
 #define WIN_AT (FS_BUF_OFFSET - WIN_PAGES)      /* pages into the spare run */
+/* The large run (capability 8), 2 MiB at page 2048: 256 KiB of stack, with the page below it
+   not mapped, so running out of it stops the program; the rest is the heap. */
+#define HEAP PAGE(2048 + 64)
+#define HEAP_END PAGE(2048 + 512)
 #define NFILES 16
 #define NARGS 9
 #define INPUT 4600                              /* a whole paste, and some keys */
@@ -454,7 +458,7 @@ static long do_truncate(long fd, u64 len) {
     long e = stat_of(f->path, &size, &kind);
     if (e || len == size) return e;
     char *keep = (char *)S.brk;
-    u64 room = PAGE(SPARE_PAGE + WIN_AT) - S.brk;
+    u64 room = HEAP_END - S.brk;
     int access = f->flags;
     if (len < size) {
         if (len > room) { f->flags = access; return -ENOSPC; }
@@ -514,7 +518,8 @@ static void done(long code) {
         S.tio.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
         S.tio.c_oflag |= OPOST;
         S.ilen = 0;
-        tty_write((const unsigned char *)"\n\x1b[90m[done: press a key]\x1b[0m", 33);
+        static const char end[] = "\n\x1b[90m[done: press a key]\x1b[0m";
+        tty_write((const unsigned char *)end, sizeof end - 1);
         wait_input(-1);
     }
     exit_task();
@@ -615,7 +620,7 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         memcpy((char *)a + 1, S.own, strlen(S.own) + 1);
         return (long)strlen(S.own) + 2;
     case SYS_brk:
-        if ((u64)a >= S.brk0 && (u64)a <= PAGE(SPARE_PAGE + WIN_AT)) S.brk = (u64)a;
+        if ((u64)a >= S.brk0 && (u64)a <= HEAP_END) S.brk = (u64)a;
         return (long)S.brk;
     case SYS_clock_gettime: {
         struct timespec *t = (struct timespec *)b;
@@ -670,17 +675,8 @@ __attribute__((weak)) const char *const __leanos_default_file = 0;
 
 __attribute__((noreturn, used)) static void begin(void) {
     memcpy(__data_start, __data_load, (size_t)(__data_end - __data_start));
-    /* the one font it needs, moved to the front of the spare run: the rest is heap */
-    struct font f = font_of(app_assets(), 6);
-    const struct glyph *last = &f.glyphs[f.count - 1];
-    u64 bytes = f.count * sizeof(struct glyph) + last->offset + (u64)last->w * last->h;
-    char *to = (char *)PAGE(SPARE_PAGE);
-    memmove(to, f.glyphs, bytes);
-    f.glyphs = (const struct glyph *)to;
-    f.coverage = (const unsigned char *)(f.glyphs + f.count);
-    S.mono = f;
-    S.brk0 = S.brk = ((u64)to + bytes + 15) & ~15UL;
-    memset((void *)S.brk0, 0, PAGE(SPARE_PAGE + WIN_AT) - S.brk0);      /* fresh pages are zero */
+    S.mono = font_of(app_assets(), 6);
+    S.brk0 = S.brk = HEAP;
     fs_init(&S.fs, SPARE_PAGE);
     S.tio = (struct termios){.c_iflag = ICRNL, .c_oflag = OPOST | ONLCR, .c_cflag = CS8, .c_lflag = ICANON | ECHO | ISIG};
     S.tio.c_cc[VMIN] = 1;
@@ -712,6 +708,12 @@ __attribute__((noreturn, used)) static void begin(void) {
     for (;;) {}
 }
 
+/* The first page of the first code run. It maps the second (capability 7), where all the rest
+   is, at page 1024, and the large run at page 2048, and moves to the bigger stack. */
+_Static_assert(SYS_MAP == 2, "the call below");
 __attribute__((section(".text.start"), naked, noreturn)) void _start(void) {
-    __asm__("mov x29, #0\n mov x30, #0\n b %0" :: "S"(begin));
+    __asm__("mov x8, #2\n mov x0, #7\n mov x1, #1024\n svc #0\n"
+            "mov x8, #2\n mov x0, #8\n mov x1, #2048\n svc #0\n"
+            "mov x9, #0x80840000\n mov sp, x9\n"
+            "mov x29, #0\n mov x30, #0\n b %0" :: "S"(begin));
 }

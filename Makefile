@@ -192,9 +192,9 @@ build/user/terminal.elf build/user/launcher.elf: user/net.h
 # Programs that live on the SD card, not in the kernel image: stripped ELF files.
 # What is on the card people use (sd-desktop.img and the Pi's), then what is on the card the
 # tests boot: those, and programs only the tests have a use for.
-CARD_PROGS := clock calc kilo web
+CARD_PROGS := clock calc kilo lua web
 DISK_PROGS := hello clock tour calc snake life tiles fuzz edit web mines calendar view paint solitaire
-DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf
+DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf build/progs/lua.elf
 build/progs/%.elf: user/progs/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/ui.h user/date.h user/zone.h \
   user/user.ld build/user/font.h
 	@mkdir -p build/progs
@@ -236,7 +236,7 @@ ROOTS_SPEC := apps/web/roots.bin=$(WEB_DIR)/roots.bin
 POSIX_CFLAGS := $(TARGET) -ffreestanding -nostdinc -fno-stack-protector -fno-pic -mno-outline-atomics \
   -fno-asynchronous-unwind-tables -Oz -flto -ffunction-sections -fdata-sections -Ibuild/musl/include
 MUSL := build/musl/libc.a
-POSIX := build/posix/leanos.o $(MUSL) user/posix/posix.ld user/user.ld tools/mkposix.sh
+POSIX := build/posix/leanos.o $(MUSL) user/posix/posix.ld user/posix/image.ld tools/mkposix.sh
 MKPOSIX := LLVM=$(LLVM) LD=$(LD) tools/mkposix.sh
 $(MUSL): tools/mkmusl.sh $(shell find third_party/musl user/posix/arch -type f)
 	tools/mkmusl.sh $(CC) $(LLVM)/llvm-ar
@@ -249,6 +249,9 @@ build/progs/chello.elf: user/progs/chello.c $(POSIX)
 build/progs/kilo.elf: third_party/kilo/kilo.c user/posix/kilo.c $(POSIX)
 	mkdir -p build/posix/kilo && cp user/posix/kilo.c build/posix/kilo/port.c
 	$(MKPOSIX) kilo "$(POSIX_CFLAGS) -D__linux__ -w" $< build/posix/kilo/port.c
+
+build/progs/lua.elf: $(wildcard third_party/lua/src/*.c third_party/lua/src/*.h) $(POSIX)
+	$(MKPOSIX) lua "$(POSIX_CFLAGS) -w" $(sort $(filter third_party/lua/src/%.c,$^))
 
 # The self-test (user/progs/selftest.c): on the self-test card only (make pi-selftest), but
 # built and measured with the rest, so it is always known to build and to fit.
@@ -273,6 +276,7 @@ ICON_SRC_hello := waving_hand_3d_default
 ICON_SRC_fuzz := lady_beetle_3d
 ICON_SRC_edit := pencil_3d
 ICON_SRC_kilo := pencil_3d
+ICON_SRC_lua := seedling_3d
 ICON_SRC_web := globe_with_meridians_3d
 ICON_SRC_mines := bomb_3d
 ICON_SRC_calendar := spiral_calendar_3d
@@ -280,7 +284,7 @@ ICON_SRC_view := framed_picture_3d
 ICON_SRC_paint := artist_palette_3d
 ICON_SRC_solitaire := joker_3d
 ICON_SRC_selftest := lady_beetle_3d
-DISK_ICONS := $(patsubst %,build/icons/%.icon,$(DISK_PROGS)) build/icons/kilo.icon
+DISK_ICONS := $(patsubst %,build/icons/%.icon,$(DISK_PROGS)) build/icons/kilo.icon build/icons/lua.icon
 build/icons/%.icon: tools/mkicon.py tools/mkassets.py
 	@mkdir -p build/icons
 	python3 tools/mkicon.py $@ assets/icons/$(ICON_SRC_$*).png 56

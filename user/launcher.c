@@ -41,7 +41,7 @@
    from the name the loader wrote in its image, if it has a window (app_program), and a
    program Apps started before with the same hash is the same program. How long a program
    Apps did not start has run is how long its oldest window has been open, or how long Apps
-   has seen it ("over"). Every program in an open slot has the same memory, 1 MiB of its
+   has seen it ("over"). Every program in an open slot has the same memory, 4 MiB of its
    own (the footer says so): the kernel reports nothing more per program.
 
    It also opens what the user opens in Files (Return, or a double-click, on a file), which
@@ -86,7 +86,6 @@
 #define OPEN_FIRST 10
 #define OPEN_SLOTS 6
 /* the spare run: assets (fonts, built-in icons) first, then */
-#define IMAGE_PAGE 24      /* a program's image, pages 24-39 */
 #define WIN_OFFSET 40      /* the window's pixels, 158 pages */
 #define ICONS_PAGE 198     /* the page's icons, 48 px, one after another up to page 224 */
 #define ICON_BYTES (8 + ICON * ICON * 4)
@@ -107,7 +106,7 @@ _Static_assert(ICON_SLOTS >= PER_PAGE, "a page's icons must fit");
 #define QUIT_X (AW - GRID_X - QUIT_W)
 #define QUIT_Y 276
 #define KEY_CTRL_Q 17
-#define MIB_EACH 1         /* an open slot's frames: 256 pages, the same for every program */
+#define MIB_EACH 4         /* an open slot's frames: 1024 pages, the same for every program */
 /* On the card heading's line: the search field, and the pager's buttons with the page
    between them. */
 #define HEAD_Y (CARD_Y - 26)
@@ -593,14 +592,14 @@ static void start(struct launcher *st, struct line *l, int i, const char *file) 
         flush(l);
         return;
     }
-    unsigned char *image = (unsigned char *)PAGE(SPARE_PAGE + IMAGE_PAGE);
-    u64 len = 0;
-    why = elf_load(&st->fs, p->name, image, &len);
+    unsigned char *image = image_room();
+    u64 len = 0, first = 0;
+    why = elf_load(&st->fs, p->name, image, &len, &first);
     if (!why) {
         char iconname[FS_NAME_MAX + 6];
         icon_name(iconname, p->name);
         long isize = fs_read(&st->fs, iconname);
-        image_add_icon(image, &len, (const unsigned char *)fs_data(&st->fs), isize > 0 ? (u64)isize : 0, p->name);
+        image_add_icon(image, &len, first, (const unsigned char *)fs_data(&st->fs), isize > 0 ? (u64)isize : 0, p->name);
         why = "no free slot: close a program first";
         for (int k = 0; k < OPEN_SLOTS; k++) {
             if (sys1(SYS_BOOTINFO, OPEN_FIRST + (u64)k).x[4] == 1) continue;

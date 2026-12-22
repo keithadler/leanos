@@ -1,5 +1,5 @@
 /* Loading a program straight from the file server into its image, a piece at a time: no
-   copy of the whole file is needed, so a program can be as large as its code run (64 KiB)
+   copy of the whole file is needed, so a program can be as large as its code runs (512 KiB)
    whatever the file server moves in one request. The checks are elf.h's: the same rules,
    applied to the headers from the file's first piece and to each segment as it arrives. */
 #pragma once
@@ -7,7 +7,7 @@
 #include "elf.h"
 
 /* Why the file at `path` is not a program we can run, or 0 (and the image made). */
-static inline const char *elf_load(struct fs_client *c, const char *path, unsigned char *image, u64 *len) {
+static inline const char *elf_load(struct fs_client *c, const char *path, unsigned char *image, u64 *len, u64 *first) {
     u64 size = 0;
     long n = fs_read_at(c, path, 0, &size);
     if (n < 0) return "no such file";
@@ -26,12 +26,13 @@ static inline const char *elf_load(struct fs_client *c, const char *path, unsign
     for (unsigned i = 0; i < nph; i++) ph[i] = ((const struct elf64_phdr *)(file + h->phoff))[i];
     for (u64 i = 0; i < IMAGE_MAX; i++) image[i] = 0;
     u64 end = 0;
+    *first = 0;
     for (unsigned i = 0; i < nph; i++) {
         const struct elf64_phdr *p = &ph[i];
         if (p->type != PT_LOAD || p->memsz == 0) continue;
         if (p->flags & PF_W) return "has a writable segment (keep state in the data pages)";
-        if (p->vaddr < IMAGE_BASE || p->memsz > IMAGE_MAX || p->vaddr - IMAGE_BASE > IMAGE_MAX - p->memsz)
-            return "does not fit in the 64 KiB code run";
+        long at = image_at(p->vaddr, p->memsz);
+        if (at < 0) return "does not fit in its code runs, 64 and 448 KiB";
         if (p->filesz > p->memsz || p->offset > size || p->filesz > size - p->offset)
             return "a segment runs past the end of the file";
         for (u64 done = 0; done < p->filesz;) {
@@ -39,10 +40,11 @@ static inline const char *elf_load(struct fs_client *c, const char *path, unsign
             if (got <= 0) return "could not read it";
             u64 take = (u64)got < p->filesz - done ? (u64)got : p->filesz - done;
             const unsigned char *d = (const unsigned char *)fs_data(c);
-            for (u64 k = 0; k < take; k++) image[p->vaddr - IMAGE_BASE + done + k] = d[k];
+            for (u64 k = 0; k < take; k++) image[(u64)at + done + k] = d[k];
             done += take;
         }
-        if (p->vaddr - IMAGE_BASE + p->memsz > end) end = p->vaddr - IMAGE_BASE + p->memsz;
+        if ((u64)at + p->memsz > end) end = (u64)at + p->memsz;
+        if ((u64)at < FIRST_MAX && (u64)at + p->memsz > *first) *first = (u64)at + p->memsz;
     }
     if (end == 0) return "has nothing to load";
     *len = end;

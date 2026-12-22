@@ -45,7 +45,7 @@ echo "$out" | grep -E "^(selftest|apps): " | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the self-test did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
 echo "$out" | grep -E "^leanos: .* stopped: " | grep -vE "^leanos: (mallory|carol) stopped: " && fail "a task stopped"
-echo "$out" | grep -qx "apps: 5 programs, 5 with icons" || fail "Apps did not list the 5 programs"
+echo "$out" | grep -qx "apps: 6 programs, 6 with icons" || fail "Apps did not list the 6 programs"
 echo "$out" | grep -qE "^apps: selftest started in slot [0-9]+$" || fail "startup.txt did not start selftest"
 
 python3 - "$T" <<'PY' || fail "the self-test's report is wrong"

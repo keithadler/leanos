@@ -63,14 +63,14 @@ This is the start. The next steps, in order:
   click in Files' window, with that window in front, and passes it to Apps, which starts the
   program and hands it that file. No other program can have a program started, or a file
   handed to one, by asking.
-- **Programs from the SD card**: `web` (a text web browser), `kilo` (a text editor), `clock`
+- **Programs from the SD card**: `web` (a text web browser), `kilo` (a text editor), `lua` (the Lua language), `clock`
   and `calc`. (The tests boot a card with more on it: games, a paint program, attackers.)
   Up to six run at once, each confined to its own memory, a window, its
   own folder, the files you hand it, and the network only if you allow it.
 - **Ordinary C programs**: C written for Unix builds against musl, a standard C library, and
   runs in a terminal window, with floating point, `malloc` and files. It is confined like
   any other program: it can break only itself, and reach only the files it was handed. Up
-  to 60 KiB of code; no threads, `fork` or sockets yet.
+  to 448 KiB of code and 2 MiB of memory; no threads, `fork` or sockets yet.
 - **A real file system** on the SD card: folders, large files, and a write-ahead journal so
   a power cut never leaves a change half done (proved for a model of the journal, and
   tested by cutting the power twelve times mid-write).

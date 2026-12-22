@@ -38,14 +38,14 @@ check_order alice \
 
 check_order terminal \
   "terminal: opened a window -> ok" \
-  "terminal: caps -> 14 capabilities" \
+  "terminal: caps -> 15 capabilities" \
   "terminal: boot -> 8 verified" \
   "terminal: write hello.txt -> ok" \
   "terminal: ls -> 20 files" \
   "terminal: ls -a -> 35 files" \
   "terminal: window closed, exiting" \
   "terminal: opened a window -> ok" \
-  "terminal: caps -> 14 capabilities" \
+  "terminal: caps -> 15 capabilities" \
   "terminal: write fast.txt -> ok" \
   "terminal: cat fast.txt -> 36 bytes" \
   "terminal: run welcome.txt -> not an ELF file" \

@@ -241,7 +241,7 @@ static void oracle_start(char **argv) {
         buf_pa[k] = strtoull(line, 0, 10);
         if (buf_pa[k] != buf_pa[0] + (uint64_t)k * BUFB) { printf("FAIL: ethBuf %d is out of place\n", k); exit(1); }
     }
-    if (buf_pa[0] != 0x04000000UL + (256UL * 17 + 28 + 148) * 4096) { printf("FAIL: the driver looks for its buffers elsewhere\n"); exit(1); }
+    if (buf_pa[0] != 0x04000000UL + (1024UL * 17 + 28 + 148) * 4096) { printf("FAIL: the driver looks for its buffers elsewhere\n"); exit(1); }
 }
 
 /* ---- the driver, and what it needs from lib.h and usb.c ---- */
