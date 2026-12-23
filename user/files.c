@@ -11,7 +11,7 @@
              the display (OP_OPEN_WITH, user/app.h), which takes the request only from Files,
              right after the user's key or click here, and passes it to Apps, which starts
              the program in a free open slot and gives it the file, read-write, as
-             Terminal's `run PROG FILE` does. What to open goes in a page Files lends the
+             the shell's `run PROG FILE` does. What to open goes in a page Files lends the
              display for the call (open_file says why).
 
      N       a new folder, "untitled folder" (or "untitled folder 2", ...), named at once
@@ -22,7 +22,7 @@
      C, X    mark the selected file to copy, or the file or folder to move (the same key
              again forgets it; Escape too)
      V       put what is marked in the folder shown: a copy (in pieces into NAME.part~, then
-             one rename, as Terminal's cp makes one; "NAME copy" if the name is taken), or
+             one rename, as the shell's cp makes one; "NAME copy" if the name is taken), or
              the file or folder itself (one rename in the file server: a folder takes all
              in it along)
      Delete  (or Backspace) removes the selected file or empty folder; a folder with things
@@ -555,7 +555,7 @@ COLD static void mark_key(struct files *st, struct line *l, int how) {
     say(l, "files: marked ", p, how == 'x' ? " to move" : " to copy", 0);
 }
 
-/* A copy of the file `from` at `to`, made as Terminal's cp makes one: in pieces into TO.part~,
+/* A copy of the file `from` at `to`, made as the shell's cp makes one: in pieces into TO.part~,
    then put in place by one rename, so no half copy is ever at `to`. TO.part~ is the copy's
    alone, as it is cp's: a file there is one a power cut left, written over (and removed after
    a failure); a folder there is refused and left alone, as is a name too long to take the

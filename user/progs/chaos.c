@@ -1,7 +1,7 @@
 /* chaos: a test program that pushes the trusted base (the runtime's allocator and freeing,
    the machine layer's tables and kernel lock) to the limits the proofs allow, from an open
    slot. test/chaos.sh puts it on a card of its own under several names, and what it does
-   depends on the name it was run as (Terminal writes it into the image, beside the icon):
+   depends on the name it was run as (the shell writes it into the image, beside the icon):
 
      hog    every per-task limit at once: a 16 KiB file written and read back through the
             file server, a window, 100 calls to the display that grant it the whole spare
@@ -75,7 +75,7 @@ static int same(const char *a, const char *b) {
     return *a == *b;
 }
 
-/* Which name it was run as: Terminal puts the card file's name into the image, at the end
+/* Which name it was run as: the shell puts the card file's name into the image, at the end
    of the icon's pages (user/elf.h), so it needs nobody's answer. */
 static void find_name(struct chaos *c) {
     const volatile unsigned char *at = (const volatile unsigned char *)PAGE(ICON_IMAGE_PAGE);

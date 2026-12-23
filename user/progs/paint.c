@@ -1,5 +1,5 @@
 /* paint: a paint program, from the SD card. It edits the picture it was given (`run paint
-   picture.bmp` in Terminal gives it picture.bmp), or, given none, apps/paint/untitled.bmp in
+   picture.bmp` in the shell gives it picture.bmp), or, given none, apps/paint/untitled.bmp in
    its own folder, which it opens if it is there; the file server lets it reach nothing else.
 
    A tool bar at the top, the picture in the middle, the colors and a status line at the

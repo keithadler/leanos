@@ -54,6 +54,7 @@ int main(int argc, char **argv) {
     }
     long r = syscall(5000, &ask);
     if (r > 0) { printf("started %s in slot %ld\n", name, r); return 0; }
+    if (r == 0) { printf("%s is already open: it is in front now\n", name); return 0; }
     /* syscall() makes -N into errno N */
     fprintf(stderr, "run: %s: %s\n", name, errno > 0 && errno < 10 && why[errno][0] ? why[errno] : "no answer");
     return 1;

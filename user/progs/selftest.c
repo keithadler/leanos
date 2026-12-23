@@ -372,7 +372,7 @@ COLD static struct res fs_req(struct selftest *t, u64 op, const char *path, u64 
     return fs_call(&t->fs, op, arg);
 }
 
-/* its folder: the first path it was given to write (Apps and Terminal give apps/NAME) */
+/* its folder: the first path it was given to write (Apps and the shell give apps/NAME) */
 COLD static int find_folder(struct selftest *t) {
     long n = fs_grants(&t->fs);
     const char *d = fs_data(&t->fs);
@@ -399,7 +399,7 @@ COLD static void check_sd(struct selftest *t) {
     struct line d = {.n = 0};
     struct fs_space s0, s1;
     if (!find_folder(t)) {
-        put_s(&d, "no folder of its own on the card (start it from Apps or Terminal)");
+        put_s(&d, "no folder of its own on the card (start it from Apps or the shell)");
         result(t, C_SD, FAIL, &d);
         return;
     }

@@ -17,7 +17,7 @@ echo "$axioms" | grep -v "depends on axioms: \[\(propext\|Classical.choice\|Quot
 echo "ok: $(echo "$axioms" | wc -l | tr -d ' ') theorems rest only on Lean's standard axioms"
 
 rm -f "$T/screen.ppm" "$T/screen.png" "$T/logo.ppm" "$T/logo.png" "$T/console.ppm" "$T/console.png"
-# Boot, wait for the desktop to settle, start Terminal from the dock, type "Hi!" into
+# Boot, wait for the desktop to settle, start the shell from the dock, type "Hi!" into
 # it, drag its window by its title bar, then capture the screen (test/run.py, DEMO_STEPS).
 out=$(python3 test/run.py 40 --demo)
 status=$?
@@ -34,18 +34,18 @@ echo "ok: all four cores are up and every one of them ran tasks"
 check_order() {
   local who=$1; shift
   local got
-  got=$(echo "$out" | grep -E "^($who: |leanos: $who stopped)")
+  got=$(echo "$out" | grep -E "^($who: |leanos: $who stopped)" | sed 's/ [0-9]* KiB free/ N KiB free/')     # as big as the tools are
   local expected
   expected=$(printf '%s\n' "$@")
   [ "$got" = "$expected" ] || { echo "expected for $who:"; echo "$expected"; echo "got:"; echo "$got"; fail "$who"; }
 }
 
-check_order terminal \
-  "terminal: opened a window -> ok"
+check_order sh \
+  "sh: opened a window -> ok"
 
 check_order fs \
-  "fs: ready, 35 files on the SD card" \
-  "fs: checked: 35 files in 3 folders, 5172 KiB free of 6968, journal 128 KiB"
+  "fs: ready, 99 files on the SD card" \
+  "fs: checked: 99 files in 4 folders, N KiB free of 6968, journal 128 KiB"
 
 check_order mallory \
   "mallory: I am task 2" \
@@ -81,24 +81,23 @@ expected_head=$(printf '%s\n' "display: boot checks shown: 6 verified, 0 refused
   "display: desktop drawn on the 1024x600 framebuffer")
 [ "$(echo "$display" | head -3)" = "$expected_head" ] || fail "display did not show the boot checks, logo and desktop"
 for line in \
-  "display: start Apps -> ok" \
-  "display: start Terminal -> ok" \
-  "display: Terminal opened a 460x272 window at 8,38 from a read-only capability to 123 pages" \
+  "display: open sh from the dock" \
+  "display: sh opened a 572x394 window at 8,38 from a read-only capability to 221 pages" \
   "display: mallory sent a copy nobody asked for; refused"; do
   [ "$(echo "$display" | grep -cxF "$line")" = 1 ] || fail "display line missing or repeated: $line"
 done
 # mallory's window without pixels, and her request for the clipboard, which does not exist
 [ "$(echo "$display" | grep -cxF "display: mallory sent a request it cannot make; ignored")" = 2 ] \
   || fail "the display did not refuse mallory's two requests it does not have"
-# the drag (DEMO_STEPS in test/run.py) moves Terminal 180 px right and 132 down, from the top
+# the drag (DEMO_STEPS in test/run.py) moves the shell 180 px right and 132 down, from the top
 # left of the desktop, where the first window goes
-expected_tail=$(printf '%s\n' "display: key 'H' to Terminal" "display: key 'i' to Terminal" "display: key '!' to Terminal" \
-  "display: moved Terminal's window to (188, 170)")
+expected_tail=$(printf '%s\n' "display: key 'H' to a program from the SD card" "display: key 'i' to a program from the SD card" "display: key '!' to a program from the SD card" \
+  "display: moved sh's window to (188, 170)")
 [ "$(echo "$display" | tail -4)" = "$expected_tail" ] || fail "keys or drag not handled"
-[ "$(echo "$display" | wc -l | tr -d ' ')" = 13 ] || fail "display printed unexpected lines"
+[ "$(echo "$display" | wc -l | tr -d ' ')" = 14 ] || fail "display printed unexpected lines"
 # Startup items: the display starts Apps, which finds no startup.txt on this card and leaves.
 echo "$out" | grep -q "^apps: opened a window" && fail "Apps opened a window with no startup.txt"
-for who in terminal display mallory carol input fs; do
+for who in display mallory carol input fs; do
   echo "$out" | grep -q "^leanos: $who verified, sha256 " || fail "$who was not verified at boot"
 done
 
@@ -203,22 +202,22 @@ at = load(os.path.join(sys.argv[1], "screen.ppm"))
 sys.path.insert(0, "test")
 from run import window_pos, OPENED
 log = open(os.path.join(sys.argv[1], "serial.txt")).read().splitlines()
-ox, oy = next((int(m.group(4)), int(m.group(5))) for m in map(OPENED.match, log) if m and m.group(1) == "Terminal")
-mx, my = window_pos(log, "Terminal")          # where the drag left it
+ox, oy = next((int(m.group(4)), int(m.group(5))) for m in map(OPENED.match, log) if m and m.group(1) == "sh")
+mx, my = window_pos(log, "sh")          # where the drag left it
 # mallory wrote 0xbad over the first two pixels of the menu bar; they match their neighbors
 assert at(0, 0) == at(2, 0) == at(3, 0) and at(1, 0) == at(2, 0), ("menu bar", at(0, 0), at(2, 0))
 assert min(at(mx + 224, my + 6)) > 220, ("title bar after the drag", at(mx + 224, my + 6))
 # where the window was: the background pattern again, a dot at every 32 px brighter than
 # the gradient between the dots
-assert not (mx <= ox + 54 < mx + 460), "the window did not move off where it was"
+assert not (mx <= ox + 54 < mx + 572), "the window did not move off where it was"
 r, g, b = at(ox + 54, oy + 74)
 assert b > r + 40 and b > 90, ("background between the dots", (r, g, b))
 for x, y in ((144, 144), (16, 48), (976, 560)):
     dot, between = at(x, y), at(x + 8, y + 8)
     assert sum(dot) > sum(between) + 40, ("pattern dot", (x, y), dot, between)
-# the typed word on Terminal's prompt line, light on dark, after "$ "
-light = sum(1 for y in range(my + 58, my + 78) for x in range(mx + 24, mx + 60) if min(at(x, y)) > 150)
+# the typed word on the shell's prompt line, light on dark, after "$ "
+light = sum(1 for y in range(my + 33, my + 53) for x in range(mx + 30, mx + 66) if min(at(x, y)) > 150)
 assert light > 20, ("typed text", light)
-assert max(at(215, 548)) > 120, ("the Files icon in the dock", at(215, 548))
+assert max(at(248, 548)) > 120, ("the Files icon in the dock", at(248, 548))
 print("ok: the boot console, the boot screen, the desktop, the dock, the typed word and the moved window are on screen; mallory's write never landed")
 PY

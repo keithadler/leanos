@@ -1,5 +1,5 @@
 #!/bin/bash
-# paint, from the card. Terminal runs it with no file: it works on apps/paint/untitled.bmp,
+# paint, from the card. The shell runs it with no file: it works on apps/paint/untitled.bmp,
 # new. Scripted drags draw a red line 3 pixels wide, a blue filled rectangle, a black
 # rectangle's outline, a filled orange ellipse and a green ellipse's outline; a click with
 # the fill tool fills the black rectangle's inside yellow; a purple brush stroke is undone
@@ -52,7 +52,7 @@ head = b"BM" + struct.pack("<IHHI", 54 + len(rows), 0, 0, 54)
 head += struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(rows), 2835, 2835, 0, 0)
 open(sys.argv[1], "wb").write(head + rows)
 PY
-python3 tools/mksd.py "$card2" paint=build/progs/paint.elf paint.icon=build/icons/paint.icon pic.bmp="$pic" \
+python3 test/mkcard.py "$card2" paint=build/progs/paint.elf paint.icon=build/icons/paint.icon pic.bmp="$pic" \
   noise.bmp="$noise" >/dev/null || fail "no card for pic.bmp"
 
 out=$(python3 - "$card" "$card2" <<'PY'
@@ -72,11 +72,11 @@ def color(i, button="du"):               # a swatch of the palette, under the ca
     return [wmouse(k, "paint", 50 + 18 * (i % 8) + 8, TITLE_H + 244 + 6 + 18 * (i // 8) + 8) for k in button]
 RED, BLUE, BLACK, ORANGE, GREEN, YELLOW, PURPLE = 4, 12, 0, 6, 8, 7, 13
 NOISE_LINES = [16 * r + 8 for r in range(13)] + [16 * r + 4 for r in range(3)]   # each in one row of tiles
-start = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         # Terminal to the right: the program's window then opens at the top left, all of it in
+start = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
+         # The shell to the right: the program's window then opens at the top left, all of it in
          # reach of a mouse report (which cannot say an x past 1014)
-         *[wmouse(k, "Terminal", 164 + dx, 12) for k, dx in (("d", 0), ("v", 220), ("v", 440), ("u", 440))],
-         wait_for("display: moved Terminal's window")]
+         *[wmouse(k, "sh", 164 + dx, 12) for k, dx in (("d", 0), ("v", 220), ("v", 440), ("u", 440))],
+         wait_for("display: moved sh's window")]
 steps = start + [*keys("run paint\r"), wait_for("paint: opened a window"),
          *keys("l"), *color(RED), *drag(20, 20, 200, 20), wait_for("paint: line,"),
          *keys("R"), *color(BLUE), *drag(40, 50, 120, 100), wait_for("paint: filled rectangle,"),
@@ -120,7 +120,7 @@ steps += [b"\x7f", wait_for("paint: clear,"), b"\x1a", wait_for("paint: undid th
 boot(120, steps=steps, until="paint: tool pencil", sd=card2)
 PY
 )
-echo "$out" | grep -E "^(paint|-- |check|terminal: gave|display: paint opened|fs: refused|run.py)" | sed 's/^/  | /'
+echo "$out" | grep -E "^(paint|-- |check|sh: gave|display: paint opened|fs: refused|run.py)" | sed 's/^/  | /'
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 echo "$out" | grep -qx "paint: opened apps/paint/untitled.bmp (416x208, new)" || fail "paint did not start a new picture"
 for what in "line" "filled rectangle" "rectangle" "filled ellipse" "ellipse" "fill" "brush"; do

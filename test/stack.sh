@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 fail() { echo "FAIL: $*"; exit 1; }
 make -s build/progs/deep.elf build/progs/hello.elf || fail "deep did not build"
 card=build/sd-deep.img
-python3 tools/mksd.py $card deep=build/progs/deep.elf hello=build/progs/hello.elf || fail "no card"
+python3 test/mkcard.py $card deep=build/progs/deep.elf hello=build/progs/hello.elf || fail "no card"
 
 out=$(python3 - "$card" <<'PY'
 import sys
@@ -21,9 +21,9 @@ from run import boot, mouse, wait_for, DOCK
 card = sys.argv[1]
 click = lambda x, y: [mouse("d", x, y), mouse("u", x, y)]
 keys = lambda s: [c.encode() for c in s]
-steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+steps = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
          *keys("run deep\r"), wait_for("deep: "),
-         *keys("kill 10\r"), wait_for("terminal: kill"),
+         *keys("stop 11\r"), wait_for("proc: stop"),
          *keys("run deep\r"), wait_for("deep: ", 2),
          *keys("run hello\r"), wait_for("hello: opened"),
          *click(40, 15), *click(60, 80), wait_for("leanos: switched off")]
@@ -31,11 +31,11 @@ sys.exit(boot(240, steps=steps, sd=card))
 PY
 )
 status=$?
-echo "$out" | grep -E "^(deep|hello|terminal: (run|kill)|leanos: (idle|switched off))" | sed 's/^/  | /'
+echo "$out" | grep -E "^(deep|hello|sh: (run|kill)|leanos: (idle|switched off))" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 [ "$(echo "$out" | grep -cx "deep: all 8192 pages mapped, 0 calls refused")" = 2 ] || fail "deep did not map its whole window, twice"
-echo "$out" | grep -qx "terminal: kill 10 -> stopped" || fail "deep was not stopped"
+echo "$out" | grep -qx "proc: stop 11 -> stopped" || fail "deep was not stopped"
 echo "$out" | grep -q "^hello: opened a window" || fail "hello did not start after deep"
 peak=$(echo "$out" | sed -n 's/^leanos: switched off (.* stack \([0-9]*\) bytes peak.*/\1/p')
 [ -n "$peak" ] || fail "no stack peak reported"

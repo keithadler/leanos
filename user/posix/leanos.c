@@ -98,7 +98,7 @@ _Static_assert(PAGE(2048 + WIN_AT + WIN_PAGES) == 0x8091d000, "where posix.ld pu
 #define INPUT 4600                              /* a whole paste, and some keys */
 
 struct cell { unsigned char c, fg, bg, bold; };
-enum { T_FREE, T_TTY, T_FILE, T_DIR, T_SOCK, T_PIPE, T_NULL };
+enum { T_FREE, T_TTY, T_FILE, T_DIR, T_SOCK, T_PIPE, T_NULL, T_LOG };
 struct file { int type, refs, flags; u64 off; char path[FS_PATH_MAX + 1]; int obj; };   /* a socket's path: host:port */
 
 static struct {
@@ -803,9 +803,9 @@ static long do_open(long dir, const char *name, long flags) {
     if (k < 0) return -EMFILE;
     struct file *f = &S.f[k];
     if (!strcmp(name, "/dev/tty")) return S.f[0].type ? fd_for(0, 0) : -ENXIO;
-    if (!strcmp(name, "/dev/null")) {
+    if (!strcmp(name, "/dev/null") || !strcmp(name, "/dev/log")) {      /* the log: the serial console, a line at a time */
         long fd = fd_for(k, 0);
-        if (fd >= 0) *f = (struct file){.type = T_NULL, .refs = 1, .flags = (int)(flags & O_ACCMODE)};
+        if (fd >= 0) *f = (struct file){.type = name[5] == 'n' ? T_NULL : T_LOG, .refs = 1, .flags = (int)(flags & O_ACCMODE)};
         return fd;
     }
     u64 size = 0, kind = FS_DIR;
@@ -1060,7 +1060,7 @@ static long do_read(long fd, char *b, u64 n) {
     struct file *f = file_of(fd);
     if (!f) return -EBADF;
     if (f->type == T_PIPE) return pipe_io(f, b, n, 0);
-    if (f->type == T_NULL) return 0;
+    if (f->type == T_NULL || f->type == T_LOG) return 0;
     if (f->type == T_TTY) return tty_read((unsigned char *)b, n, 1);
     if (f->type == T_SOCK) return sock_read(f, b, n, 0);
     if (f->type == T_DIR) return -EISDIR;
@@ -1099,6 +1099,14 @@ static long do_write(long fd, const char *b, u64 n) {
     }
     if (f->type == T_PIPE) return pipe_io(f, (char *)b, n, 1);
     if (f->type == T_NULL) return (long)n;
+    if (f->type == T_LOG) {
+        char l[160];
+        for (u64 i = 0, k = 0; i < n; i++) {
+            if (b[i] != '\n') l[k++] = b[i] >= 32 && b[i] < 127 ? b[i] : '?';
+            if (k && (b[i] == '\n' || k == sizeof l - 1 || i == n - 1)) { l[k] = 0; k = 0; say(l, ""); }
+        }
+        return (long)n;
+    }
     if (f->type == T_SOCK) return sock_write(f, b, n);
     if ((f->flags & O_ACCMODE) == O_RDONLY) return -EBADF;
     place(f);
@@ -1507,7 +1515,7 @@ static long answer_to(long n, long a, long b, long c, long d, long e) {
         struct file *q = file_of(a);
         if (!q) return -EBADF;
         if (q->type == T_TTY || q->type == T_SOCK || q->type == T_PIPE) return -ESPIPE;
-        if (q->type == T_NULL) return 0;
+        if (q->type == T_NULL || q->type == T_LOG) return 0;
         if (q->type == T_DIR) { if (c != SEEK_SET || b < 0) return -EINVAL; q->off = (u64)b; return b; }
         u64 size = 0, kind;
         if (c == SEEK_END) { long r = stat_of(q->path, &size, &kind); if (r) return r; }
@@ -1781,12 +1789,25 @@ static long answer_to(long n, long a, long b, long c, long d, long e) {
     case SYS_mmap: return -ENOMEM;
     /* leanos's own, for run and stop (user/posix/bin): a program by itself, from struct proc_run at a;
        and an end to what runs in slot a. The slot, or minus the server's answer, P_... */
-    case 5000: {
+    case 5000: {                                /* start a program: struct proc_run (user/proc.h) */
+        const struct proc_run *run = (const void *)a;
+        const char *name = run->path;
+        for (const char *p = name; *p; p++) if (*p == '/') name = p + 1;
+        /* one copy is enough; asked either way, so that the display has let go of a slot's last run */
+        if (app_raise(run->files ? "" : name)) { say(name, " is already open"); return 0; }
         memcpy(S.fs.buf, (const void *)a, PROC_CHUNK);
         struct res r = ask(P_RUN, 0, 0, 1);
         return r.x[1] == P_OK ? (long)r.x[2] : -(long)r.x[1];
     }
     case 5001: return -(long)ask(P_STOP, (u64)a, 0, 0).x[1];
+    case 5002: {                                /* one request of the network service: struct net_ask */
+        struct { u64 op, arg, x2, x3; const char *text; char *data; u64 room; } *n = (void *)a;
+        struct res r = net_call(&S.net, n->op, n->arg, n->text);
+        n->x2 = r.x[2], n->x3 = r.x[3];
+        if (n->data) memcpy(n->data, net_data(&S.net), n->room < NET_CHUNK ? n->room : NET_CHUNK);
+        return (long)r.x[1];
+    }
+    case 5003: say((const char *)a, ""); return 0;      /* a line in the serial log */
     default: return -ENOSYS;
     }
 }
@@ -1848,7 +1869,9 @@ __attribute__((noreturn)) static void begin_exec(void) {
     int k = 0;
     for (int i = 0; i < p->argc; i++, t += strlen(t) + 1) args[k++] = (u64)t;
     args[k++] = 0;
-    for (int i = 0; i < p->envc; i++, t += strlen(t) + 1) args[k++] = (u64)t;
+    set_zone();             /* the zone leanos gave the first program may have changed in Settings since */
+    for (int i = 0; i < p->envc; i++, t += strlen(t) + 1)
+        args[k++] = (u64)(!strcmp(t, "TZ=UTC0") || !strncmp(t, "TZ=<", 4) ? S.tz : t);
     args[k++] = 0;
     static u64 seed[2];
     struct res r = sys0(SYS_RANDOM);

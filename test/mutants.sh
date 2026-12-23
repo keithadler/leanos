@@ -105,9 +105,9 @@ mutant "a task may restart itself" \
 mutant "manifest lets mallory start programs" \
   "| 2 => snoc (frameCaps 2) (epCap 0 false true false 2)" "| 2 => snoc (snoc (frameCaps 2) (epCap 0 false true false 2)) (launchCap 0)"
 mutant "manifest lets the display restart the input driver" \
-  "Rights.rw)) (launchCap 5)) (launchCap 6)" "Rights.rw)) (launchCap 4)) (launchCap 6)"
-mutant "manifest lets Terminal receive on the display's endpoint" \
-  "(snoc (frameCaps 5) (epCap 0 false true true 5))" "(snoc (frameCaps 5) (epCap 0 true true true 5))"
+  "Rights.rw)) (launchCap 6)) (launchCap 7)" "Rights.rw)) (launchCap 4)) (launchCap 7)"
+mutant "manifest lets Apps receive on the display's endpoint" \
+  "(snoc (frameCaps 16) (epCap 0 false true true 16))" "(snoc (frameCaps 16) (epCap 0 true true true 16))"
 mutant "drop keeps the pages it can no longer back" \
   "⟨setTask s s.cur { t with caps := cs, maps := keepBacked cs t.maps, result := 0 :: .nil }," "⟨setTask s s.cur { t with caps := cs, maps := t.maps, result := 0 :: .nil },"
 mutant "drop lets a task keep the capability and gain another" \
@@ -168,11 +168,11 @@ mutant "the process server's slot counts as open" \
 mutant "manifest lets Files start programs from the SD card" \
   "  | 9 => snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)" "  | 9 => snoc (snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)) (launchCap 10)"
 mutant "the display may start the process server" \
-  "(runCap poolFrames fbPages Rights.rw)) (launchCap 5))" "(runCap poolFrames fbPages Rights.rw)) (launchCap 0))"
+  "(runCap poolFrames fbPages Rights.rw)) (launchCap 6))" "(runCap poolFrames fbPages Rights.rw)) (launchCap 0))"
 mutant "an open slot may receive the file server's mail" \
   "  | 10 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))" "  | 10 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 true true true 10))"
-mutant "an open slot sends to the file server as Terminal" \
-  "  | 12 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))" "  | 12 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 5))"
+mutant "an open slot sends to the file server as Files" \
+  "  | 12 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 12))" "  | 12 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 12) (epCap 0 false true true 12)) (epCap 1 false true true 9))"
 mutant "an open slot asks the process server as another" \
   "(largeRun 13)) (epCap 3 false true true 13)" "(largeRun 13)) (epCap 3 false true true 14)"
 mutant "an open slot may receive the process server's mail" \
@@ -181,13 +181,13 @@ mutant "a program from the card may start another itself" \
   "(largeRun 15)) (epCap 3 false true true 15)" "(largeRun 15)) (launchCap 14)"
 mutant "the process server may start the file server" \
   "(epCap 1 false true true 0)) (launchCap 10)" "(epCap 1 false true true 0)) (launchCap 8)"
-mutant "the process server speaks to the file server as Terminal" \
-  "(epCap 1 false true true 0)) (launchCap 10)" "(epCap 1 false true true 5)) (launchCap 10)"
+mutant "the process server speaks to the file server as Files" \
+  "(epCap 1 false true true 0)) (launchCap 10)" "(epCap 1 false true true 9)) (launchCap 10)"
 mutant "an endpoint nobody remembers the last sender of" \
   "def servedInit : List Nat := 0 :: 0 :: 0 :: 0 :: .nil" "def servedInit : List Nat := 0 :: 0 :: 0 :: .nil"
 mutant "a tick wakes sleepers early" \
   "  | .sleeping u => if Nat.ble u now then" "  | .sleeping u => if true then"
-mutant "manifest gives Terminal the power capability" \
+mutant "manifest gives the process server the power capability" \
   "           (launchCap 14)) (launchCap 15)" "           (launchCap 14)) powerCap"
 mutant "grant the power capability" \
   "      | .frames _ _ => some (some g)
@@ -224,7 +224,7 @@ mutant "a receiver gives up before its deadline" \
   "    if !(u == 0) && Nat.ble u now then { t with status := .ready, result := eTimeout :: .nil } else t" "    if !(u == 0) then { t with status := .ready, result := eTimeout :: .nil } else t"
 mutant "a receiver told to wait forever gives up" \
   "    if !(u == 0) && Nat.ble u now then { t with status := .ready, result := eTimeout :: .nil } else t" "    if Nat.ble u now then { t with status := .ready, result := eTimeout :: .nil } else t"
-mutant "the network service may pass Terminal's memory on" \
+mutant "the network service may pass a program's memory on" \
   "(frameCaps 17) (epCap 0 false true false 17)" "(frameCaps 17) (epCap 0 false true true 17)"
 mutant "USB DMA check forgets the packet of slack" \
   "(size % 2 ^ 19 + usbSlack)" "(size % 2 ^ 19)"

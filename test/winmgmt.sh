@@ -6,10 +6,10 @@
 #
 # On a card with mwin (three windows, test/windows.sh) and clock (a pinned program):
 #
-#   1. Security, Terminal and Files open, Files in front. Ctrl+O three times: the focus goes to
-#      Terminal, Security, Files (a key typed after each reaches that one), back where it began.
-#   2. Terminal, in front, minimized with its yellow button: it is gone from the screen, the
-#      next window in front (Security) has the keys, and Terminal's dock icon has an amber dot.
+#   1. Security, the shell and Files open, Files in front. Ctrl+O three times: the focus goes to
+#      The shell, Security, Files (a key typed after each reaches that one), back where it began.
+#   2. The shell, in front, minimized with its yellow button: it is gone from the screen, the
+#      next window in front (Security) has the keys, and the shell's dock icon has an amber dot.
 #      Its dock icon brings it back, where it was, in front, with the keys; the dot is white.
 #   3. Files zoomed with its green button: in the middle of the room between the menu bar and
 #      the dock, in front; the green button again puts it back where it was.
@@ -28,7 +28,7 @@ mkdir -p "$T"
 fail() { echo "FAIL: $*"; exit 1; }
 make -s build/progs/mwin.elf || fail "mwin did not build"
 card=$T/sd-winmgmt.img
-python3 tools/mksd.py "$card" mwin=build/progs/mwin.elf clock=build/progs/clock.elf \
+python3 test/mkcard.py "$card" mwin=build/progs/mwin.elf clock=build/progs/clock.elf \
   clock.icon=build/icons/clock.icon >/dev/null || fail "no card"
 
 out=$(python3 - "$card" <<'PY'
@@ -43,8 +43,9 @@ seen = Counter()
 def after(prefix):
     seen[prefix] += 1                        # the same line again waits for its next one
     return wait_for(prefix, seen[prefix])
+SD = "a program from the SD card"      # what the display calls the shell when it passes it a key
 def key_to(name):
-    return [b"q", after(f"display: key 'q' to {name}")] + ([b"\x7f"] if name == "Terminal" else [])
+    return [b"q", after(f"display: key 'q' to {SD if name == "sh" else name}")] + ([b"\x7f"] if name == "sh" else [])
 NEXT = b"\x0f"
 
 def window_menu(item):
@@ -73,34 +74,34 @@ def window_menu(item):
     return [screen_click(at_label), after("display: the Window menu, for "), screen_click(at_item)]
 
 steps = [*click(*DOCK["Security"]), wait_for("security: opened"),
-         *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+         *click(*DOCK["Shell"]), wait_for("sh: opened"),
          *click(*DOCK["Files"]), wait_for("files: opened"), pause(0.5), snap("three"),
          # 1. Ctrl+O through the three
-         NEXT, after("display: focus to Terminal"), *key_to("Terminal"),
+         NEXT, after("display: focus to sh"), *key_to("sh"),
          NEXT, after("display: focus to Security"), *key_to("Security"),
          NEXT, after("display: focus to Files"), *key_to("Files"),
-         # 2. Terminal in front, minimized; keys to the next; the dock brings it back
-         NEXT, after("display: focus to Terminal"),
-         *wclick("Terminal", *YELLOW), after("display: Terminal minimized"), after("display: focus to Security"),
+         # 2. The shell in front, minimized; keys to the next; the dock brings it back
+         NEXT, after("display: focus to sh"),
+         *wclick("sh", *YELLOW), after("display: sh minimized"), after("display: focus to Security"),
          *key_to("Security"), pause(0.5), snap("minimized"),
-         *click(*DOCK["Terminal"]), after("display: Terminal restored"), *key_to("Terminal"),
+         *click(*DOCK["Shell"]), after("display: sh restored"), *key_to("sh"),
          pause(0.5), snap("restored"),
          # 3. Files zoomed, and back
          *click(*DOCK["Files"]), *wclick("Files", *GREEN), after("display: Files zoomed"),
          after("display: moved Files's window"), *key_to("Files"), pause(0.5), snap("zoomed"),
          *wclick("Files", *GREEN), after("display: Files zoomed back"), after("display: moved Files's window"),
-         # 4. the Window menu: Files in front, then Terminal (Next window), minimized; Security zoomed and back
-         *window_menu(2), after("display: focus to Terminal"),
-         *window_menu(0), after("display: Terminal minimized"), after("display: focus to Security"),
+         # 4. the Window menu: Files in front, then the shell (Next window), minimized; Security zoomed and back
+         *window_menu(2), after("display: focus to sh"),
+         *window_menu(0), after("display: sh minimized"), after("display: focus to Security"),
          *window_menu(1), after("display: Security zoomed"), after("display: moved Security's window"),
          pause(0.3), snap("menuzoom"),
          *window_menu(1), after("display: Security zoomed back"), after("display: moved Security's window"),
          # 5. mwin: one of three windows minimized, then brought back by run
-         *click(*DOCK["Terminal"]), after("display: Terminal restored"),
+         *click(*DOCK["Shell"]), after("display: sh restored"),
          b"run mwin\r", after("mwin: opened windows"), pause(0.5), snap("mwin3"),
          *wclick("mwin", *YELLOW, 1), after("display: mwin minimized, its window 1"),
          b"k", after("mwin: window 2: key 'k'"), pause(0.5), snap("mwin2"),
-         *click(*DOCK["Terminal"]), b"run mwin\r", after("display: mwin restored, its window 1"),
+         *click(*DOCK["Shell"]), b"run mwin\r", after("display: mwin restored, its window 1"),
          b"j", after("mwin: window 1: key 'j'"), pause(0.5), snap("mwinback"),
          # 6. the pinned clock
          *click(*DOCK["Clock"]), after("clock: ticked"), pause(0.5), snap("clock"),
@@ -109,14 +110,14 @@ steps = [*click(*DOCK["Security"]), wait_for("security: opened"),
          *click(*DOCK["Clock"]), after("display: clock restored"), pause(0.5), snap("clockback"),
          # 7. mwin minimized, killed, run again
          *wclick("mwin", *YELLOW, 0), wait_for("display: mwin minimized", 2),
-         *click(*DOCK["Terminal"]), b"kill 10\r", after("terminal: kill 10"),
+         *click(*DOCK["Shell"]), b"stop 11\r", after("proc: stop 11"),
          b"run mwin\r", after("mwin: opened windows"), pause(0.5), b"z"]
 sys.exit(boot(120, steps=steps, until="mwin: window 2: key 'z'", sd=card, settle=0.5))
 PY
 )
 status=$?
 echo "$out" > "$T/serial.txt"
-echo "$out" | grep -E "^(mwin: |terminal: (run|kill)|display: (.* (minimized|restored|zoomed|zoomed back|opened .*)(, its window [0-9]+)?$|focus to|moved|the Window menu|key 'q'|a program from the SD card stopped))" \
+echo "$out" | grep -E "^(mwin: |sh: (run|kill)|display: (.* (minimized|restored|zoomed|zoomed back|opened .*)(, its window [0-9]+)?$|focus to|moved|the Window menu|key 'q'|a program from the SD card stopped))" \
   | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
@@ -131,27 +132,27 @@ has() { echo "$out" | grep -qxF "$1" || { echo "FAIL: missing: $1"; failed=1; };
 # room from the menu bar (31 px) to the dock (y 514), y 31 + (483 - 370) / 2; Security is 420 x
 # 422, zoomed to ((1024 - 420) / 2, 31 + (483 - 422) / 2).
 got=$(echo "$out" | grep -E "^display: (.* (minimized|restored|zoomed|zoomed back)(, its window [0-9]+)?$|focus to |key 'q' to |moved Files|moved Security|the Window menu)")
-want="display: focus to Terminal
-display: key 'q' to Terminal
+want="display: focus to sh
+display: key 'q' to a program from the SD card
 display: focus to Security
 display: key 'q' to Security
 display: focus to Files
 display: key 'q' to Files
-display: focus to Terminal
-display: Terminal minimized
+display: focus to sh
+display: sh minimized
 display: focus to Security
 display: key 'q' to Security
-display: Terminal restored
-display: key 'q' to Terminal
+display: sh restored
+display: key 'q' to a program from the SD card
 display: Files zoomed
 display: moved Files's window to (282, 87)
 display: key 'q' to Files
 display: Files zoomed back
-display: moved Files's window to (436, 136)
+display: moved Files's window to (8, 136)
 display: the Window menu, for Files
-display: focus to Terminal
-display: the Window menu, for Terminal
-display: Terminal minimized
+display: focus to sh
+display: the Window menu, for a program from the SD card
+display: sh minimized
 display: focus to Security
 display: the Window menu, for Security
 display: Security zoomed
@@ -159,7 +160,7 @@ display: moved Security's window to (302, 61)
 display: the Window menu, for Security
 display: Security zoomed back
 display: moved Security's window to (8, 38)
-display: Terminal restored
+display: sh restored
 display: mwin minimized, its window 1
 display: mwin restored, its window 1
 display: clock minimized
@@ -167,7 +168,7 @@ display: focus to mwin, its window 1
 display: clock restored
 display: mwin minimized"
 [ "$got" = "$want" ] || { echo "FAIL: what the display did, in order:"; echo "$got" | sed 's/^/  got  | /'; failed=1; }
-has "display: Files opened a 460x340 window at 436,136 from a read-only capability to 153 pages"
+has "display: Files opened a 460x340 window at 8,136 from a read-only capability to 153 pages"
 has "display: Security opened a 420x392 window at 8,38 from a read-only capability to 161 pages"
 # mwin's other windows heard their keys while window 1 was minimized; 1 its own once back
 has "mwin: window 2: key 'k'"
@@ -197,28 +198,28 @@ def count(name, pred, x0, y0, x1, y1):
 def near(c):
     return lambda p: all(abs(p[i] - c[i]) <= 2 for i in range(3))
 # The dock's dot under a program's icon (at the icon's center x): white, or amber (the yellow
-# button's color) while a window of it is minimized. Terminal's and Clock's icons, and mwin's
+# button's color) while a window of it is minimized. The shell's and Clock's icons, and mwin's
 # (the first after the built-in and pinned ones).
 WHITE, AMBER = (230, 232, 240), (254, 188, 46)
-TERMINAL, CLOCK, EXTRA = 281, 611, 869
+SHELL, CLOCK, EXTRA = 776, 578, 836
 def dot(name, x):
     return load(name)(x - 1, 584)
-for icon, shots in ((TERMINAL, ("three", "minimized", "restored")), (EXTRA, ("mwin3", "mwin2", "mwinback")),
+for icon, shots in ((SHELL, ("three", "minimized", "restored")), (EXTRA, ("mwin3", "mwin2", "mwinback")),
                     (CLOCK, ("clock", "clockmin", "clockback"))):
     for shot, want in zip(shots, (WHITE, AMBER, WHITE)):
         assert dot(shot, icon) == want, (shot, "the dock's dot at", icon, dot(shot, icon))
-# Terminal (556, 38; its dark content from y 68, 460 x 272, Files over it from y 136): drawn,
+# The shell (444, 38, 572 x 394; its dark content from y 68, right of the other windows): drawn,
 # gone, back
-dark = lambda p: max(p) < 40
+dark = lambda p: max(p) < 50
 term = {s: count(s, dark, 556, 68, 1016, 136) for s in ("three", "minimized", "restored")}
-assert term["three"] > 25000 and term["restored"] > 25000 and term["minimized"] < 100, ("Terminal's pixels", term)
-# Files zoomed to (282, 87) from (436, 136): its window where it went (light), none where it was
+assert term["three"] > 25000 and term["restored"] > 25000 and term["minimized"] < 100, ("the shell's pixels", term)
+# Files zoomed to (282, 87) from (8, 136): its window where it went (light), none where it was
 z, t = load("zoomed"), load("three")
-assert min(z(432, 440)) > 200 and max(t(432, 440)) < 160, ("Files at its zoomed place", z(432, 440), t(432, 440))
-assert max(z(850, 470)) < 160 and min(t(850, 470)) > 200, ("Files gone from where it was", z(850, 470), t(850, 470))
+assert min(z(600, 440)) > 200 and max(t(600, 440)) < 160, ("Files at its zoomed place", z(600, 440), t(600, 440))
+assert max(z(100, 480)) < 160 and min(t(100, 480)) > 200, ("Files gone from where it was", z(100, 480), t(100, 480))
 # Security zoomed from the Window menu to (302, 61): light where it went
 m = load("menuzoom")
-assert min(m(432, 380)) > 200 and max(t(432, 380)) < 160, ("Security at its zoomed place", m(432, 380), t(432, 380))
+assert min(m(600, 380)) > 200 and max(t(600, 380)) < 160, ("Security at its zoomed place", m(600, 380), t(600, 380))
 # mwin: red, green, blue; green (window 1) gone while minimized, the others shown; green back
 RED, GREEN, BLUE = (0xd0, 0x40, 0x40), (0x40, 0xb0, 0x40), (0x40, 0x60, 0xd0)
 cols = {s: {n: count(s, near(c), 0, 31, 1024, 514) for n, c in (("red", RED), ("green", GREEN), ("blue", BLUE))}
@@ -237,7 +238,7 @@ still = sum(1 for p in box if b(*p) != c(*p))
 gone = sum(1 for p in box if a(*p) != b(*p))
 ticked = sum(1 for p in box if a(*p) != d(*p))
 assert still == 0 and gone > 20000 and ticked > 50, ("the clock minimized", still, gone, ticked)
-print(f"ok: the screen: Terminal's dark pixels {term['three']}, minimized {term['minimized']}, back {term['restored']}; "
+print(f"ok: the screen: the shell's dark pixels {term['three']}, minimized {term['minimized']}, back {term['restored']}; "
       f"Files and Security zoomed to the middle; mwin minimized one window {cols['mwin2']}; the clock not drawn while "
       f"minimized and ticking ({still} pixels changed in 1.5 s, {ticked} changed by the time it was back); "
       f"the dock's dots amber while minimized")

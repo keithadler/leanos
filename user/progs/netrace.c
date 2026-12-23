@@ -26,7 +26,7 @@ __attribute__((section(".text.start"))) void _start(void) {
     sys2(SYS_MAP, SPARE, SPARE_PAGE);
     net_init_open(&c, SPARE_PAGE);
 
-    /* Terminal allows the program just after it starts it: ask until the service says yes. */
+    /* The shell allows the program just after it starts it: ask until the service says yes. */
     u64 code = NET_DENIED;
     for (int i = 0; i < 300 && code == NET_DENIED; i++) {
         code = net_call(&c, NET_INFO, 0, 0).x[1];

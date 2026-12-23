@@ -1,4 +1,4 @@
-/* view: a picture viewer, from the SD card. `run view photo.bmp` in Terminal shows that file
+/* view: a picture viewer, from the SD card. `run view photo.bmp` in the shell shows that file
    (up to 7 files: each one it is given; given a folder, the pictures in it); given none, it
    shows the pictures in its own folder, apps/view/, in the order of their names (the card
    people use comes with two there, colors.bmp and sunset.ppm, which tools/mksamples.py makes
@@ -646,7 +646,7 @@ COLD static void message(struct view *v, const char *title, const char *text) {
 COLD static int draw(struct view *v, struct line *l) {
     bar(v);
     if (!count(v)) {
-        message(v, "No pictures", "Give view one with run view FILE in Terminal, or put BMP, PPM or PGM files "
+        message(v, "No pictures", "Give view one with run view FILE in the shell, or put BMP, PPM or PGM files "
                                   "in its folder, apps/view.");
         return 0;
     }

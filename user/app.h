@@ -142,7 +142,7 @@ static inline int app_raise(const char *name) {
     return r.status == OK && r.x[1] == 0;
 }
 
-/* A launcher (Terminal, Apps) calls this after it finds an open slot not running and just
+/* A launcher (the shell, Apps) calls this after it finds an open slot not running and just
    before it starts a program there. The display forgets the windows of every stopped
    program before it answers any call, so by the time the slot starts again the display
    holds nothing of its last run: not its window (whose pixels the start takes back), not a
@@ -285,10 +285,10 @@ static inline u64 app_program(u64 slot, char name[16], u64 *windows, u64 *age) {
     return ok ? OK : BAD_ARG;
 }
 
-/* A slot's name, as the manifest orders them. */
+/* A slot's name, as the manifest orders them ("": slot 5, which holds nothing). */
 static inline const char *slot_name(u64 k) {
     static const char *const names[NSLOTS] = {"Process server", "Display server", "Test: mallory", "Test: carol",
-                                              "Input driver", "Terminal", "Settings", "Security",
+                                              "Input driver", "", "Settings", "Security",
                                               "File server", "Files", "Open slot 10", "Open slot 11",
                                               "Open slot 12", "Open slot 13", "Open slot 14", "Open slot 15",
                                               "Apps"};

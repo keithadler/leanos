@@ -61,7 +61,7 @@ open(sys.argv[1] + "/bad.bin", "wb").write(b)
 PY
 (cat user/posix/lynx/lynx.cfg; echo ALERTSECS:1; echo MESSAGESECS:0; echo INFOSECS:0) > "$T/lynx.cfg"
 for r in roots bad; do
-  python3 tools/mksd.py "$T/$r.img" lynx="$T/lynx/lynx.elf" apps/lynx/roots.bin="$T/lynx/$r.bin" apps/lynx/lynx.cfg="$T/lynx.cfg" \
+  python3 test/mkcard.py "$T/$r.img" lynx="$T/lynx/lynx.elf" apps/lynx/roots.bin="$T/lynx/$r.bin" apps/lynx/lynx.cfg="$T/lynx.cfg" \
     apps/lynx/start.html=user/posix/lynx/start.html > /dev/null || fail "no card"
 done
 
@@ -147,8 +147,8 @@ keys = lambda s: [c.encode() for c in s]
 P = int(os.environ["P"])
 card = os.environ["CARD"].replace(".img", "-" + os.environ["OUT"] + ".img")
 shutil.copy(os.environ["CARD"], card)
-steps = [wait_for("usb: network: address"), *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         *keys(f"ntp 10.0.2.2:{P}\r"), wait_for("terminal: ntp"),
+steps = [wait_for("usb: network: address"), *click(*DOCK["Shell"]), wait_for("sh: opened"),
+         *keys(f"ntp 10.0.2.2:{P}\r"), wait_for("sh: ntp"),
          *keys("run -net lynx\r"), wait_for("lynx: opened"), pause(2)]
 # A page is there once Lynx says it is done with the connection; one refused, once it says why.
 done = bad = 0

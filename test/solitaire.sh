@@ -1,7 +1,7 @@
 #!/bin/bash
 # Klondike from the card (user/progs/solitaire.c), played by a script on a deal the test knows.
 #
-# Terminal writes apps/solitaire/seed.txt, which seeds every deal (solitaire.c shuffles with a
+# The shell writes apps/solitaire/seed.txt, which seeds every deal (solitaire.c shuffles with a
 # small generator; this test shuffles with a copy of it, below, and deals the same way). Seed
 # 12 deals 9d Ad 9c 5s 8c 4c 2h face up. Then `run solitaire`, in Draw 1:
 #   1. The deal on the screen, read by its pixels: on each pile, the face-down cards' backs,
@@ -174,14 +174,14 @@ def back():
     """An undo: the next move gets the number again."""
     moves[game[0]] -= 1
 
-steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         # Terminal to the right: the program's window then opens at the top left, all of it in
+steps = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
+         # The shell to the right: the program's window then opens at the top left, all of it in
          # reach of a mouse report (which cannot say an x past 1014)
-         *[wmouse(k, "Terminal", 164 + dx, 12) for k, dx in (("d", 0), ("v", 220), ("v", 440), ("u", 440))],
-         wait_for("display: moved Terminal's window"),
-         *line("mkdir apps"), wait_for("terminal: mkdir apps"),
-         *line("mkdir apps/solitaire"), wait_for("terminal: mkdir apps/solitaire"),
-         *line(f"write apps/solitaire/seed.txt {SEED}"), wait_for("terminal: write apps/solitaire/seed.txt"),
+         *[wmouse(k, "sh", 164 + dx, 12) for k, dx in (("d", 0), ("v", 220), ("v", 440), ("u", 440))],
+         wait_for("display: moved sh's window"),
+         *line("mkdir apps"), wait_for("sh: mkdir apps"),
+         *line("mkdir apps/solitaire"), wait_for("sh: mkdir apps/solitaire"),
+         *line(f"write apps/solitaire/seed.txt {SEED}"), wait_for("sh: write apps/solitaire/seed.txt"),
          *line("run solitaire"), wait_for("solitaire: opened a window"), pause(0.5), snap("sol-deal")]
 new_game()
 # 2. a legal drag, then one that is not
@@ -205,7 +205,7 @@ for k in keys:
     steps += [k[0].encode()] + ([k[1].encode()] if len(k) > 1 else []) + [move()]
 steps += [wait_for("solitaire: won in"), pause(1), snap("sol-bounce"), wait_for("solitaire: celebration"), pause(0.5), snap("sol-won"),
           *wclick("solitaire", *CLOSE), wait_for("solitaire: window closed"),
-          *wclick("Terminal", 230, 60), *line("run solitaire")]
+          *wclick("sh", 230, 60), *line("run solitaire")]
 print(f"test: solver {len(keys)} moves, then {auto} by the automatic finish; turned up {turned_t5} and {turned_t2}; draw 3: {three}", flush=True)
 print("test: keys " + "|".join(keys), flush=True)
 sys.exit(boot(240, steps=steps, until="solitaire: stats: played 3", settle=0.5))
@@ -213,7 +213,7 @@ PY
 )
 status=$?
 echo "$out" > "$T/serial.txt"
-echo "$out" | grep -E "^(test: solver|solitaire: |terminal: (run|mkdir|write))" | grep -vE "^solitaire: move ([0-9]*[02-9]|[0-9]+1[0-9]):" | sed 's/^/  | /'
+echo "$out" | grep -E "^(test: solver|solitaire: |sh: (run|mkdir|write))" | grep -vE "^solitaire: move ([0-9]*[02-9]|[0-9]+1[0-9]):" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
 echo "$out" | grep -qx "solitaire: seed $SEED from apps/solitaire/seed.txt, for every deal" || fail "solitaire did not read its seed"

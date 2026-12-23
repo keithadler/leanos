@@ -1,0 +1,35 @@
+# What the shell on the tests' card reads when it starts, in place of user/posix/dash/shrc: the
+# commands tests type, each saying in the serial log (/dev/log: "sh: ...") what came of it,
+# which is what a test can see.
+log() { echo "$*" > /dev/log; }
+said() { if [ "$1" = 0 ]; then shift; log "$* -> ok"; else shift; log "$* -> failed"; fi; }
+write() { f=$1; shift; printf '%s' "$*" > "$f"; said $? write "$f"; }
+mkdir() { command mkdir "$@"; said $? mkdir "$@"; }
+rm() { command rm "$@"; said $? rm "$@"; }
+cp() { command cp "$@"; said $? cp "$@"; }
+mv() { command mv "$@"; said $? mv "$@"; }
+cd() { command cd "$@"; said $? cd "$@"; }
+some() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $2s"; fi; }
+cat() {
+    if [ ! -f "$1" ]; then log "cat $1 -> no such file"; return 1; fi
+    n=$(command wc -c < "$1"); command cat "$1"; log "cat $1 -> $((n)) bytes"
+}
+wc() { set -- "$1" $(command wc "$1"); log "wc $1 -> $(some $2 line), $(some $3 word), $4 bytes"; }
+grep() { n=$(command grep -c -F -e "$1" "$2"); log "grep $1 -> $(some $n line)"; }
+ls() {
+    n=0; w="ls${*:+ $*}"; l=$(command ls "$@") || { log "$w -> failed"; return 1; }
+    for f in $l; do echo "$f"; n=$((n + 1)); done
+    log "$w -> $n files"
+}
+# but for ps itself
+ps() { n=-1; l=$(command ps); for f in $l; do [ "$f" = running ] && n=$((n + 1)); done; echo "$l"; log "ps -> $n running"; }
+clear() { printf '\033[2J\033[H'; }
+date() { command date; log "date -> $(command date "+%Y-%m-%d %H:%M:%S %z")"; }
+find() { n=0; l=$(command find "$@"); for f in $l; do echo "$f"; n=$((n + 1)); done; log "find${*:+ $*} -> $n found"; }
+df() { d=$(command df); echo "$d"; log "df -> $d"; }
+# every file and folder there is of those named, on one line, a / after a folder
+tree() {
+    l=
+    walk() { for w in "$@"; do if [ -d "$w" ]; then l="$l $w/"; walk "$w"/*; elif [ -e "$w" ]; then l="$l $w"; fi; done; }
+    walk "$@"; log "tree$l"
+}

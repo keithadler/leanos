@@ -19,7 +19,8 @@ run() {
 import os, struct, sys
 sys.path[:0] = ["test", "tools"]
 from run import boot, mouse, wait_for, DOCK
-from mksd import mbr, file_system, geometry, SECTOR
+from mksd import mbr, file_system, geometry, SECTOR, program_files
+from mkcard import shell_spec
 kind, card = sys.argv[1:]
 START, SMALL, CARD = 65 * 2048, 63 * 2048, 32 * 2 ** 30
 BIG = CARD // SECTOR - START
@@ -34,7 +35,7 @@ with open(card, "wb") as f:
         f.write(os.urandom(4 * 2 ** 20))
     else:
         f.seek(START * SECTOR)
-        f.write(file_system([("small.txt", b"still here\n"), ("huge", b"")], SMALL))
+        f.write(file_system([("small.txt", b"still here\n"), ("huge", b""), *program_files(shell_spec())[1:]], SMALL))
 
 
 def scatter():
@@ -44,7 +45,7 @@ def scatter():
         at = lambda b: f.seek((START + b) * SECTOR)
         at(g["bitmap_start"])
         bitmap = bytearray(f.read(g["bitmap_blocks"] * SECTOR))
-        taken = [n for n in range(400, g["clusters"]) if n % 8 in (0, 1)]
+        taken = [n for n in range(2048, g["clusters"]) if n % 8 in (0, 1)]
         data, spare = [n for n in taken if n % 8 == 0], iter([n for n in taken if n % 8 == 1])
         def take(n):
             assert not bitmap[n // 8] >> (n % 8) & 1
@@ -68,33 +69,33 @@ def scatter():
 def up(steps, until):
     lines = []
     boot(50, on_line=lines.append, sd=card, settle=0.5, until=until,
-         steps=[*DOCK_TERMINAL, wait_for("terminal: opened"), *steps])
-    got = [l for l in lines if l.startswith(("fs:", "terminal: ", "leanos: PANIC"))]
+         steps=[*DOCK_TERMINAL, wait_for("sh: opened"), *steps] if steps else [])
+    got = [l for l in lines if l.startswith(("fs:", "sh: ", "leanos: PANIC"))]
     print(kind, *got, sep="\n  ")
     return "\n".join(got) + "\n"
 
 
-DOCK_TERMINAL = [mouse("d", *DOCK["Terminal"]), mouse("u", *DOCK["Terminal"])]
+DOCK_TERMINAL = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"])]
 FREE = " KiB free of 31457276, journal"          # 30 GiB, less cluster 0
 if kind == "wreck":
     with open(card, "rb") as f:
         f.seek(START * SECTOR)
         before = f.read(8 * 2 ** 20)
-    out = up(say("ls\r"), "terminal: ls")
+    out = up([], "leanos: idle")
     assert "fs: the file system on the SD card cannot be read; the card is left as it is" in out
     with open(card, "rb") as f:
         f.seek(START * SECTOR)
         assert f.read(8 * 2 ** 20) == before, "the card was written to"
     sys.exit()
-out = up(say("cat small.txt\r"), "terminal: cat")
+out = up(say("cat small.txt\r"), "sh: cat")
 assert "fs: grew to fill the card, from 60 to 30720 MiB" in out, "did not grow"
 scatter()
 if kind == "grow":
-    out = up([*say("rm huge\r"), wait_for("terminal: rm"), *say("fill f 200\r")], "terminal: fill")
-    assert "fs: checked: 2 files" in out and "repaired" not in out and "grew" not in out
-    assert "fs: checked: 2 files in 1 folder, 2830" in out, "the 3 GiB are not counted"
-    out = up(say("verify f\r"), "terminal: verify")
-    assert "repaired" not in out and "fs: checked: 2 files in 1 folder, 314570" in out, "not all of it is free again"
+    out = up([*say("rm huge\r"), wait_for("sh: rm"), *say("fill f 200\r")], "sh: fill")
+    assert "fs: checked: 66 files" in out and "repaired" not in out and "grew" not in out
+    assert "fs: checked: 66 files in 4 folders, 2830" in out, "the 3 GiB are not counted"
+    out = up(say("verify f\r"), "sh: verify")
+    assert "repaired" not in out and "fs: checked: 66 files in 4 folders, 31453" in out, "not all of it is free again"
 else:
     g = geometry(BIG)
     with open(card, "r+b") as f:                 # the top folder's entry for huge, gone
@@ -102,10 +103,10 @@ else:
         c = struct.unpack("<I", f.read(4))[0]
         f.seek((START + g["data_start"] + 8 * c) * SECTOR + 64)
         f.write(bytes(64))
-    out = up(say("cat small.txt\r"), "terminal: cat")
-    assert "fs: repaired " in out and "fs: checked: 1 file in 1 folder, 314572" in out, "the clusters were not freed"
-    out = up(say("cat small.txt\r"), "terminal: cat")
-    assert "repaired" not in out and "fs: checked: 1 file in 1 folder, 314572" in out, "a second start found more to do"
+    out = up(say("cat small.txt\r"), "sh: cat")
+    assert "fs: repaired " in out and "fs: checked: 65 files in 4 folders, 31453" in out, "the clusters were not freed"
+    out = up(say("cat small.txt\r"), "sh: cat")
+    assert "repaired" not in out and "fs: checked: 65 files in 4 folders, 31453" in out, "a second start found more to do"
 PY
 }
 run grow > "$T/big-grow.txt" 2>&1 & a=$!

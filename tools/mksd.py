@@ -2,7 +2,7 @@
 """Writes an SD card image for leanos: a partition table (MBR) and a data partition of type
 0xDA holding the file server's file system (user/fs.c: a superblock, a journal, a bitmap of
 4 KiB clusters, inodes, and the files, all in the top folder), with welcome.txt and the
-programs given, so Terminal can run them (`run NAME`). A NAME with '/' in it goes in folders,
+programs given, so the shell can run them (`run NAME`). A NAME with '/' in it goes in folders,
 made as needed: apps/view/colors.bmp=FILE puts a picture in view's own folder.
 
 The machine layer finds the data partition at boot and keeps every block the file server
@@ -19,7 +19,7 @@ SECTOR = 512
 CARD_BYTES = 8 * 1024 * 1024
 DATA_START = 2048                 # the data partition's first block (1 MiB in)
 WELCOME = (b"Welcome to leanos. Files are kept on the SD card, so they are still here after "
-           b"a restart. Terminal can ls, cat, write and rm, and Files shows "
+           b"a restart. The Shell can ls, cat, cp and rm, and Files shows "
            b"them all.")
 
 # The file system of user/fs.c (keep the two in step): 512-byte blocks, 4 KiB clusters.

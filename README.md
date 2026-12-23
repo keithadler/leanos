@@ -15,7 +15,7 @@ On top of it is a small but real desktop system: windows, a dock, a file system 
 journal, USB, a network stack, the Lynx web browser, and programs you run from the SD card.
 Each of those is confined to exactly what it was given.
 
-![The leanos desktop: Terminal, Clock and the Web browser showing info.cern.ch, with the date in the menu bar](docs/screen.png)
+![The leanos desktop: the Shell with a pipe, a loop and the list of what runs, over Clock and Files](docs/screen.png)
 
 > **Status: a working prototype, and a start.** Everything here runs and is tested on
 > QEMU's emulated Raspberry Pi 4 (`raspi4b`). The SD card image for a real Pi 4 builds and
@@ -46,12 +46,12 @@ This is the start. The next steps, in order:
 ## What it does
 
 - **A desktop** at your monitor's own size, up to 1920×1200 (a larger monitor gets the same shape, scaled up): windows you can drag, minimize, zoom and go through with
-  Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Files, Terminal, Settings,
+  Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Files, Settings,
   Security and Apps (every program on the card, ten to a page; type to find one; Running,
   or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock (tty-clock), Calculator (bc), Web, Shell (dash) and Editor (kilo) from the SD card. It
   starts with a clear desktop; what opens at startup is a list on the SD card (`startup.txt`).
 - **Copy, cut and paste, by hand only**: Ctrl+C, Ctrl+X and Ctrl+V (or the Edit menu in
-  the menu bar) from Terminal, and into Terminal and the C programs. The display server keeps the clipboard.
+  the menu bar) from the programs that know how, and into the Shell and the C programs. The display server keeps the clipboard.
   It asks the window in front for its text only when you press Ctrl+C or Ctrl+X, takes the
   answer only from that window, and hands the text only to the window in front when you
   press Ctrl+V. On a cut the window deletes its own selection; the display never deletes
@@ -179,44 +179,36 @@ make run      # or: the same Pi 4, headless, on this terminal's serial console
 ```
 
 ```bash
-make test     # 62 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
+make test     # 58 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, the shell, its pipes, jobs and tools, windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
 ```
 
 ```bash
-make mutants  # break the kernel 179 ways; the proofs must reject each (a few minutes)
+make mutants  # break the kernel 185 ways; the proofs must reject each (a few minutes)
 ```
 
 Things to try once it is up:
 
-- Open **Terminal** and type `help`, then `caps`, `ps`, `date` or `ping 10.0.2.2`.
-  Tab completes a command or file name, and Up brings back the commands you ran.
-- In Terminal, `grep -i tab guide.txt`, `head -n 5 guide.txt`, `cp guide.txt g.txt`, `find`
-  and `df` (the card's size and what is free: the file server tells any program totals only).
+- Open the **Shell** at the end of the dock and type `help`, then `ls`, `ps`, `date` or `ping 10.0.2.2`.
+  It is dash, unmodified, with some fifty tools in `/bin`, and it reaches every file on the card.
+- `echo hello > hi.txt`, `grep -i tab guide.txt | wc -l`, `seq 5 | sort -r > n; cat n`,
+  `for f in *.txt; do wc $f; done`, `sleep 60 &`, `jobs`, `fg`, then Ctrl+C.
 - In **Files**, press N for a new folder (type its name, Return), select a file and press X,
   open the folder and press V: the file moves there. R renames in place, C marks a copy, and
   Delete on a folder with things in it asks first. The status line says which keys do what.
   Double-click a `.txt` file (or press Return on it) to edit it, a `.bmp` to view it.
-- `echo hello > hi.txt`, `ls >> hi.txt`, `cat guide.txt | grep -i tab | wc` and
-  `history | tail -n 3`: `>` puts a command's output in a file, `>>` adds it at the end, and
-  `|` hands it to grep, head, tail, wc or cat.
-- `ls | sort -r | head -n 3`, `cat guide.txt | tr a-z A-Z | head -n 2`, `seq 10 | sort -n -r`,
-  `cut -d , -f 2 FILE`, `uniq -c`, `nl`, `tee FILE`, `du`, `tree`, `stat FILE`, `touch FILE`,
-  `cal 2 2028`, `calc (2+3)*4`, `time find`, and `!!` or `!3` to run a command from history again.
-- Pick a time zone in **Settings**: the menu bar, Clock and Terminal's `date` show the time there.
+- Pick a time zone in **Settings**: the menu bar, Clock and the Shell's `date` show the time there.
   The zone and the background you pick there are kept on the card (`settings.txt`).
 - Click the **globe** in the dock for Lynx, press `g`, and type an address, such as `en.wikipedia.org`.
-- Click the **pencil** in the dock, or `run kilo hi.txt` in Terminal: kilo edits that one file, and can reach nothing else but its
+- Click the **pencil** in the dock, or `run kilo hi.txt` in the Shell: kilo edits that one file, and can reach nothing else but its
   own folder: Ctrl+S saves, Ctrl+F finds, Ctrl+Q quits. kilo is an ordinary Unix program,
   its source unchanged.
-- Click the **Shell** at the end of the dock: `ls /bin`, `seq 5 | sort -r > n; cat n`, `sleep 60 &`, `jobs`, `fg`, then
-  Ctrl+C. `cat /welcome.txt` is refused: `run sh welcome.txt` in Terminal hands it that file.
-- Run `ls` in Terminal, press Ctrl+C, click the Editor and press Ctrl+V: what `ls` printed is
-  in your file.
+- A program started by `run` gets its own folder, the files you name and nothing else: `run lua`,
+  then `io.open("/welcome.txt")` is refused.
 - `run lynx` (without `-net`) and watch the network refuse it.
 - In **Apps**, click **Running** (or press Ctrl+Q): every program from the card that runs,
-  its slot, how long it has run and its windows, once a second, those Terminal started
+  its slot, how long it has run and its windows, once a second, those the Shell started
   too. Select one and press Quit (or Delete); it asks "Quit NAME?", and Return (or Quit
-  again) stops it, answering or not, as Terminal's `kill SLOT` does. Its window goes.
+  again) stops it, answering or not, as the Shell's `stop SLOT` does. Its window goes.
 - Click a window's yellow button: it leaves the screen, and its dock icon gets an amber dot;
   click the icon to bring it back. The green button (or F11) moves a window to the middle
   and back, and Ctrl+O brings the next window to the front (all three are in the Window

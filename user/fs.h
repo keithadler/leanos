@@ -38,7 +38,7 @@ enum {
     FS_FOR = 14,      /* until the next one, what the process server asks is asked for open slot `arg`:
                          it reaches what that slot may, and bin/; x2 = 1 if that is the whole card */
     FS_HAND = 15,     /* SHARE, by the process server, to another open slot, of what the slot it asks for
-                         may reach itself; (arg >> 17 & 1): first take back what the other had */
+                         may reach itself. It may UNSHARE too, for a slot that has the whole card */
 };
 enum { FS_OK = 0, FS_NOT_FOUND = 1, FS_FULL = 2, FS_BAD = 3, FS_NO_SERVER = 4, FS_EXISTS = 5,
        FS_NOT_EMPTY = 6, FS_NOT_DIR = 7, FS_IS_DIR = 8, FS_IO = 9, FS_DENIED = 10 };
@@ -190,7 +190,7 @@ static inline long fs_list_dir(struct fs_client *c, const char *dir, u64 from, u
 }
 
 /* Give open slot `slot` the path, with rights FS_R and/or FS_W; `folder`: make it a folder
-   first. Only Terminal, Files and Apps may. */
+   first. Only the shell, Files and Apps may. */
 static inline u64 fs_share(struct fs_client *c, const char *path, u64 slot, u64 rights, int folder) {
     fs_path(c, path);
     return fs_call(c, FS_SHARE, slot | rights << 8 | (u64)(folder ? 1 : 0) << 16).x[1];
@@ -226,7 +226,7 @@ static inline const struct fs_entry *fs_entries(struct fs_client *c) {
 static inline const char *fs_data(struct fs_client *c) { return c->buf + FS_DATA_OFF; }
 
 /* NAME.icon is a program's icon, which the loader adds to program NAME when it runs it
-   (elf.h): how the program looks, not a file anyone opens. Files and Terminal's ls leave
+   (elf.h): how the program looks, not a file anyone opens. Files and the shell's ls leave
    them out of their lists (ls -a shows them); cat, rm and the rest reach them as any file. */
 static inline int fs_is_icon(const struct fs_entry *e) {
     int n = 0;

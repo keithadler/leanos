@@ -1,7 +1,7 @@
 #!/bin/bash
 # Minesweeper from the card (user/progs/mines.c), played by a script on a board the test knows.
 #
-# Terminal writes apps/mines/seed.txt, which seeds every game's mines (mines.c places them
+# The shell writes apps/mines/seed.txt, which seeds every game's mines (mines.c places them
 # after the first click with a small generator; this test places them with a copy of it,
 # below, and works out the board). Then `run mines`, on Beginner (9 x 9, 10 mines):
 #   1. The first click, in the middle, opens an area: on the screen exactly the cells the
@@ -111,10 +111,10 @@ for c in closed:
         clicks.append(c)
         got |= flood(c, mines, got, 9, 9)
 assert len(got) == 81 - 10
-steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         *line("mkdir apps"), wait_for("terminal: mkdir apps"),
-         *line("mkdir apps/mines"), wait_for("terminal: mkdir apps/mines"),
-         *line(f"write apps/mines/seed.txt {SEED}"), wait_for("terminal: write apps/mines/seed.txt"),
+steps = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
+         *line("mkdir apps"), wait_for("sh: mkdir apps"),
+         *line("mkdir apps/mines"), wait_for("sh: mkdir apps/mines"),
+         *line(f"write apps/mines/seed.txt {SEED}"), wait_for("sh: write apps/mines/seed.txt"),
          *line("run mines"), wait_for("mines: opened a window"),
          # 1. the first click
          *cell(FIRST), wait_for(f"mines: opened {len(opened)} cells at 4,4"), pause(0.3), snap("mines-first"),
@@ -137,7 +137,7 @@ steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          b"3", wait_for("mines: new game, expert"), pause(0.3), snap("mines-expert"),
          *BEGINNER, wait_for("mines: new game, beginner", 3),
          *wclick("mines", *CLOSE), wait_for("mines: window closed"),
-         *wclick("Terminal", 230, 60), *line("run mines"), wait_for("mines: best times", 2),
+         *wclick("sh", 230, 60), *line("run mines"), wait_for("mines: best times", 2),
          wait_for("mines: opened a window", 2), b"2"]
 print("test: board " + " ".join(f"{x},{y}" for x, y in sorted(mines)) +
       f" first-open {len(opened)} m1 {m1[0]},{m1[1]} m2 {m2[0]},{m2[1]} other {other[0]},{other[1]} third {third[0]},{third[1]}"
@@ -147,7 +147,7 @@ PY
 )
 status=$?
 echo "$out" > "$T/serial.txt"
-echo "$out" | grep -E "^(test: |mines: |terminal: (run|mkdir|write))" | sed 's/^/  | /'
+echo "$out" | grep -E "^(test: |mines: |sh: (run|mkdir|write))" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
 echo "$out" | grep -qx "mines: seed $SEED from apps/mines/seed.txt, for every game" || fail "mines did not read its seed"

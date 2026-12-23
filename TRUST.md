@@ -30,12 +30,12 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 |---|---|
 | `frame_flow` | A task holds a frame only if a chain of grant edges leads to it from the frame's owner at boot, and never with more rights than the owner had. |
 | `endpoints_fixed` | Endpoint capabilities never gain rights and keep their badge, so no task can forge who it is. |
-| `edge_iff`, `reach_iff` | In the manifest the only grant edges are from the apps (Terminal, Settings, Security, Files, Apps and the open slots) to the display server, from Terminal, Files, Apps and the open slots to the file server, from Terminal, Apps and the open slots to the USB driver, which serves the network, and from the open slots to the process server, itself a client of the file server. No server can pass on what it was given but the process server, and it only to the file server, which the open slots reach themselves. |
+| `edge_iff`, `reach_iff` | In the manifest the only grant edges are from the apps (Settings, Security, Files, Apps and the open slots) to the display server, from the process server, Files, Apps and the open slots to the file server, from the process server, Apps and the open slots to the USB driver, which serves the network, and from the open slots to the process server, itself a client of the file server. No server can pass on what it was given but the process server, and it only to the file server, which the open slots reach themselves. |
 | `confined` | Every task but the four servers (the display server, the file server, the USB driver and the process server) only ever holds its own 1,024 frames. (`mallory_confined`, `carol_confined`, `files_confined` are the same for those three.) |
 | `server_frames`, `file_server_frames`, `net_server_frames`, `process_server_frames` | The display server holds only its own frames, the framebuffer, and frames the apps granted it; the file server, only its own frames and frames its clients granted it; the USB driver, only its own frames and frames its network clients lent it; the process server, only its own frames and frames programs in the open slots lent it. |
 | `mapping_flow` | A page a task can see belongs, at boot, to a task that can reach it along grant edges. |
 | `process_server_knows_the_sender` | The same for the process server's endpoint: a request to start, wait for or stop a program comes from the slot it says. |
-| `file_server_knows_the_sender` | Every capability to the file server's endpoint that a task holds with the send right carries that task's own badge, and the kernel delivers the badge with every message: a program in open slot k arrives as k, and cannot pass for Terminal, Files or Apps. |
+| `file_server_knows_the_sender` | Every capability to the file server's endpoint that a task holds with the send right carries that task's own badge, and the kernel delivers the badge with every message: a program in open slot k arrives as k, and cannot pass for the shell, Files or Apps. |
 | `blocks_fixed`, `disk_only_file_server` | Block capabilities never move and never gain rights: only the file server ever holds one, for the manifest's 67,108,864 blocks (32 GiB; the machine layer keeps every access inside the card's data partition). |
 | `block_io_confined`, `block_run_confined` | When a call asks the machine layer for block I/O, it asks for a run of 1 to 32 blocks (`maxRun`), and every block of the run is inside one block capability the caller holds with the right it needs; every byte the run moves, 512 a block, is in the user window, in a page the caller has mapped writable (a read fills it) or readable (a write sends it). `block_io_confined` says the same of the run's first block, as it did when a call moved one block. |
 | `drop_only_shrinks` | After `drop`, every task holds a subset of the capabilities and mappings it held before. |
@@ -51,7 +51,7 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 | `irq_runs_holder`, `irq_not_on_other_core` | An interrupt that wakes the task waiting for it runs that task at once on the core that took it (unless another core runs it), and the task it took the core from runs after it. An interrupt never gives a core a task another core is running. |
 | `reply_grants_nothing` | A reply changes no task's capabilities or mappings. |
 | `reply_wakes_only_caller` | A reply wakes only a task waiting for this replier. |
-| `only_verified_runs` | Every task that can run in a manifest slot was loaded with exactly the code and assets the manifest names. The six open slots (10 to 15) run whatever program Terminal or Apps starts them with; that program is measured and shown, and holds only what the manifest gives the slot. |
+| `only_verified_runs` | Every task that can run in a manifest slot was loaded with exactly the code and assets the manifest names. The six open slots (10 to 15) run whatever program the process server or Apps starts them with; that program is measured and shown, and holds only what the manifest gives the slot. |
 | `verify_refuses_mismatch` | A task in a manifest slot whose measurement differs from the manifest is stopped for good. |
 | `exec_reads_only_readable` | When a program image is loaded, the slot is an open slot, the image is at most 2 MiB, and every byte comes from a page the loader has mapped readable (in its address space as it is after the start). |
 | `irqs_fixed` | Interrupt capabilities never move: a task holds one only if it held it at boot. |
@@ -70,8 +70,8 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 | `start_revokes` | When `start` has the machine layer load slot `k`, the slot holds the manifest's fresh, unverified task, and no other task holds a capability to or a mapping of any of the slot's frames, is waiting to send a message granting one, or holds a reply slot for the old run. |
 | `task_bounded` | Every task holds at most 64 capabilities, at most 8192 mappings (no two for the same virtual page), at most 8 reply slots and at most 7 result registers. |
 | `state_bounded`, `stateSize_le` | When the machine layer calls the kernel as it does (`Driven`: a boot check hands over the eight words of a SHA-256, as `exVerify` does, and only the lines in `irqLines` fire), the state also has exactly 18 tasks, each measured with at most eight words, at most one pending entry per interrupt line, eight DMA addresses and eight transfer sizes for the USB channels, three other cores, and one last-served task for each of the three endpoints: in all, at most 447,560 heap objects. (The scheduler's two task numbers, whom a wake-up chose and where the round robin is, take none.) What that means in bytes is below, under `rt/runtime.c`. |
-| `launch_fixed`, `only_display_launches` | Launch capabilities never move: only the display server starts the manifest's apps, and only Terminal, Apps and the process server start the open slots. Nothing can restart the display server, the input driver, the file server, the process server (`nobody_starts_slot0`) or the tests. |
-| `sysStop_only`, `only_launchers_stop` | A stop changes only the program it names, and only the display server (the apps it starts), Terminal, Apps or the process server (the open slots) can stop one: nothing can stop the display server, the input driver, the file server, the USB driver, the process server or the tests. |
+| `launch_fixed`, `only_display_launches` | Launch capabilities never move: only the display server starts the manifest's apps, and only Apps and the process server start the open slots. Nothing can restart the display server, the input driver, the file server, the process server (`nobody_starts_slot0`) or the tests. |
+| `sysStop_only`, `only_launchers_stop` | A stop changes only the program it names, and only the display server (the apps it starts), Apps or the process server (the open slots) can stop one: nothing can stop the display server, the input driver, the file server, the USB driver, the process server or the tests. |
 
 Fair receive, in `LeanOS/Fair.lean`. Several tasks can be blocked sending to one endpoint
 (the display server's, the file server's or the network service's) while its server is
@@ -392,7 +392,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   pixels that run lent the display (`start_revokes`). The display cannot ask which run a
   program is: bootinfo says only not started, running or stopped, and the same program
   measures the same. So it keeps its records true this way: before it answers any call it
-  forgets the windows of stopped programs, answering any call it held for them; Terminal
+  forgets the windows of stopped programs, answering any call it held for them; the shell
   and Apps, which hold the open slots' launch capabilities, call it after they find a slot
   stopped and just before they start it (`app_before_start` in `user/app.h`); and it starts
   the built-in apps itself, after dropping their windows. Then no answer meant for a
@@ -404,7 +404,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   (`lost_runs`: the slot whose grants number what is missing, or whose program's hash
   changed; if it cannot tell, it lets every granted capability go and closes every
   window). Trusted C, not proved. Before it, a program that stopped by itself while
-  Terminal was loading another left its window behind: the next program started in its
+  the shell was loading another left its window behind: the next program started in its
   slot had its wait held on the dead window, and the display stopped when it drew the old
   pixels (`test/restart.sh`).
 - What else the display server is trusted to do, tested by `test/dfuzz.sh`, not proved. It
@@ -433,7 +433,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   an answer past the clipboard's 4 KiB, a late one and one after the close button must be
   refused, and the paste must be exactly what was taken. While the two fuzz, the user's hand
   does 30 things at random: Ctrl+O, the yellow and green buttons of the window in front, and
-  the fuzzers' and Terminal's dock icons; then a fuzzer's windows are minimized before it is
+  the fuzzers' and the shell's dock icons; then a fuzzer's windows are minimized before it is
   killed. The screen is checked too: with
   every fuzzer window up, the menu bar and the dock's opaque icon pixels are as at the end,
   and a window a pixel wide changes nothing past its frame and shadow. The seed is printed,
@@ -445,7 +445,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   - A window took a grant of any size and the display mapped all of it at the window's
     slot, so a small window from a grant of 200 pages reached 16 pages into the next
     window's slot: that window then showed this program's pixels (a red band over the top of
-    Terminal, in the test's first form). A grant longer than a window's slot is refused.
+    the shell, in the test's first form). A grant longer than a window's slot is refused.
   - An icon took a grant of four pages or more, and a longer one reached over the next
     windows' icons the same way. An icon's grant must be its four pages.
   - A window the display refused, and a RAISE that found its window, were each logged every
@@ -471,7 +471,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   caller's badge, which the kernel sets (`endpoints_fixed`), and the number together, so a
   program can close, and hear the events of, only its own windows; a number it does not
   hold is refused (the whole word counts: 2^32 is not 0). A click on a
-  running program in the dock, RAISE (Terminal's `run`), or a pinned program's icon brings
+  running program in the dock, RAISE (the shell's `run`), or a pinned program's icon brings
   all its windows forward, the one of them in front last in front, and its minimized ones
   back (next entry); the dock shows one icon per program. Keys, copy and paste go to the window in front, and the program learns which
   from the event. Trusted C (`on_wait`, `next_event`, `on_close` in `user/display.c`), not
@@ -488,7 +488,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   stops) and EV_LAUNCH if it is Apps (the display's own request to start a pinned program or
   save the settings, which the user asked for elsewhere; it is not input to the window);
   events queued before the click are still handed out. Its program's dock icon (built-in,
-  pinned or from the card) and RAISE (`run` in Terminal and Apps) bring back all its
+  pinned or from the card) and RAISE (`run` in the shell and Apps) bring back all its
   minimized windows, where they were, in front; its dot in the dock is amber while any is
   minimized. No request minimizes a window; RAISE, which anyone may send, brings back the
   minimized windows of the program it names, as it already brought its windows forward. A
@@ -508,7 +508,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   a window is named clock, clicking Clock in the dock or typing `run clock` brings that
   window forward instead of starting Clock. So the name must be the one the loader wrote,
   and no program may write one. What is enforced:
-  - The loaders, Terminal's `run` and Apps (`elf_load` in `user/elfload.h`), write the
+  - The loaders, the process server and Apps (`elf_load` in `user/elfload.h`), write the
     icon's marker, the icon from NAME.icon and the name of the file they ran at pages 12 to
     15 of the image (`image_add_icon` in `user/elf.h`; an image over 48 KiB gets neither),
     and refuse an image in which a page already starts with the marker (`image_marked`).
@@ -535,7 +535,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   the only page starting with the marker is the loader's, which ends with the name it
   wrote. So a window's name is the name of the file the loader ran, or none.
 
-  What is trusted: the loaders (user-space C in Terminal and Apps, in the kernel image and
+  What is trusted: the loaders (user-space C in the process server and Apps, in the kernel image and
   measured) to write the name of the file they ran and to refuse an image with a marker of
   its own; the display's check; and the machine layer's loading of the image. And the name
   is a file name, no more: a program called `evil` cannot make its window `clock`, but any
@@ -638,10 +638,15 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
 - The load address: the kernel runs only at 0x80000, where `arch/kernel.ld` links it and
   `config.txt` (`kernel_address`) has the firmware load it; `_start` checks, and anywhere
   else lights the activity light and stops, since nothing else can run there.
+- The shell, and what it runs in its own window, reach every file on the card: a mistake or a hostile
+  program typed there can read, change or delete any of them (`run` starts a program that cannot). That is
+  the file server's and the process server's C (`allowed`, `FS_FOR` in user/fs.c; `ask_for` in user/proc.c),
+  tested by test/shell.sh, test/proc.sh, test/grants.sh and test/fsfuzz.sh, not proved. The proofs still hold
+  for it as for any program: it reaches no other program's memory and no device.
 - Programs from the SD card: for an open slot the machine layer copies the image from the
   starting task's memory (the Reply's `outVa` and `loadLen`, which
   `exec_reads_only_readable` bounds) into the slot's code frames, after rebuilding the
-  tables and clearing the frames, and measures it. Parsing ELF happens in Terminal, in user
+  tables and clearing the frames, and measures it. Parsing ELF happens in the process server and Apps, in user
   space; the kernel only ever sees a flat image.
 - Loading on demand: at boot only the programs `autostart` names are loaded; the apps are
   loaded when a `start` Reply names their slot (`load`). The machine layer must then, in
@@ -805,9 +810,9 @@ the kernel.
   started app that is ready is picked within 18 timer interrupts, but nothing proves that the
   display server starts what the user clicked.
 - The network stack (`user/netstack.h`, in the USB driver) is trusted C, not proved: it
-  sees each network request and Terminal's buffer while it answers it, as the file server
+  sees each network request and the shell's buffer while it answers it, as the file server
   does. It is the same task as the USB keyboard and mouse, and it answers one request at a
-  time, so what stops it or holds it stops them too, and every program Terminal or Apps
+  time, so what stops it or holds it stops them too, and every program the shell or Apps
   starts next (each start asks it who may use the network). Three things it is trusted
   with for that, tested by `test/netsafe.sh`, not proved:
   - Only a call is a request. It used to act on a plain send too, whose sender is not
@@ -827,12 +832,12 @@ the kernel.
     30 seconds, and a name lookup and a connection before them, nothing else is answered.
   What `test/netsafe.sh` does: a program from the card (`user/progs/netrace.c`) sends 200
   plain sends with the buffer changing under each, and must then be answered; a server
-  that sends a byte every 2 seconds for ever is asked by Terminal, which must hear "no
+  that sends a byte every 2 seconds for ever is asked by the shell, which must hear "no
   answer" after about 30 seconds, and by a program from the card, which is then killed, after which the next
   program must start within seconds. With the service as it was, the first part stops the
   USB driver. What is proved is where its memory can go: the adapter's DMA only into the driver's
   own frames (`usb_dma_own_memory`, now over `dmaOk`'s own-frames check), and what
-  Terminal lends it never further (`net_server_frames`). The USB driver polls its devices
+  the shell lends it never further (`net_server_frames`). The USB driver polls its devices
   every 8 ms instead of taking the controller's interrupt, so it can wait for requests
   with `recvt` at the same time.
 - The Ethernet port (`arch/genet.c`, `user/genet.c`). Proved: only the USB driver drives it,
@@ -846,7 +851,7 @@ the kernel.
   authenticated: someone on your network could turn it back to when a stolen certificate was
   still good), and Mozilla's list, whose hash is built in. None of it is proved, and
   revocation is not checked. It runs in Lynx's own task, so a mistake there reaches what
-  Lynx holds and no more. `get` in Terminal is still plain http.
+  Lynx holds and no more. `get` in the shell is still plain http.
 - Floating point: every trap saves the program's 32 SIMD registers, FPSR, FPCR and TPIDR_EL0,
   and every return loads the next program's (`trap_common` and `restore` in `arch/boot.S`),
   so none is a way for one program to see or tell another anything. That is assembly,
@@ -854,7 +859,7 @@ the kernel.
 - Programs written for Unix trust musl and `user/posix/leanos.c`, which run inside them, with
   their rights: a mistake there reaches what that program holds and no more.
 - The file server decides what each program from the card may reach: its own folder
-  (`apps/NAME`) and the paths Terminal, Files or Apps shared with its slot, read and/or
+  (`apps/NAME`) and the paths Files, Apps or the process server (what the shell named) shared with its slot, read and/or
   write. The kernel proves who is asking (`file_server_knows_the_sender`); the rule itself
   is the file server's C (`allowed` in `user/fs.c`), trusted, not proved.
 - **Programs that start programs.** That a child reaches no more than its parent, that a family has
@@ -902,18 +907,18 @@ the kernel.
   indirect clusters, 4 GiB, 2^63 and 2^64 - 1; buffers missing, of the wrong size or
   rights, not mapped, or not memory at all (the kernel refuses to grant those). Then the card
   filled until the file server says full, and emptied. Then random requests in its folder
-  checked against a model of every file, from three programs at once, with Terminal writing
+  checked against a model of every file, from three programs at once, with the shell writing
   beside them and requests for what is not theirs mixed in. Every answer must be the one
   allowed and come within 2 seconds, none may hold a secret kept outside their folders, and
   after a restart the card must check clean, with every file as the fuzzer left it and
-  Terminal's files unchanged. The seed is printed, so a run can be repeated. What
+  the shell's files unchanged. The seed is printed, so a run can be repeated. What
   it does not show: that its requests reach every path through the code (nothing measures
   that), or anything about power cuts, which `test/crash.sh` covers. It found four bugs, now
   fixed and kept in its fixed requests:
   - The check at every start walked folders only 32 deep. It freed what was deeper as if it
     were in no folder, but kept the entries that named it, so the next file made anywhere
     could take a freed inode and be reached through a name in another program's folder: a
-    folder 34 down, after a restart, read the file Terminal had just written in the top
+    folder 34 down, after a restart, read the file the shell had just written in the top
     folder. The check now walks a tree of any depth, in rounds, without recursion.
   - A cluster freed and given out again in the same request (a file rewritten on a card
     nearly full) was not zeroed when the request still held it in memory: past the end of
@@ -921,7 +926,7 @@ the kernel.
   - Every write asked for 4 free clusters, even one that needed none, so on a full card a
     rename, deleting an empty file or making a folder where its folder had room was refused
     as full. A write now counts only the clusters it does not have yet.
-  - Making a program's folder as it starts (Terminal and Apps share `apps/NAME`) did not
+  - Making a program's folder as it starts (the shell and Apps share `apps/NAME`) did not
     drop what a failed attempt changed in memory, as every other request does: on a full
     card the inode it took stayed taken, until a later change wrote it to the card and the
     next start repaired it.
@@ -941,8 +946,8 @@ the kernel.
 - The file server keeps 48 records of what the open slots were given (SHARE). One `run`
   could take them all by naming many files, and a program started after it got no folder.
   Each open slot may now hold 8 (its folder and 7 more), and there are 8 for each of the 6,
-  so no slot can crowd out another; Terminal's `run` refuses more than 7 files and says so.
-  What a slot was given is taken back when Terminal kills its program and before anything
+  so no slot can crowd out another; the shell's `run` refuses more than 7 files and says so.
+  What a slot was given is taken back when the shell's `stop` ends its program and before anything
   starts in the slot again. A program that ends by itself keeps its 8 until one of those,
   unused, since no program runs there. `test/grants.sh` refuses a run naming 20 files,
   fills all six slots twice with a program and 7 files each, kills them in a jumbled order
@@ -953,7 +958,7 @@ the kernel.
   server and the network service do. The file server did not, for a plain send (which
   it does not answer), until `test/chaos.sh` found it: a program from the card sent it 58
   grants that way, its 64 capabilities were full, and since every file request carries a
-  grant, from then on no program could read or write a file, and Terminal could run
+  grant, from then on no program could read or write a file, and the shell could run
   nothing, until the machine restarted. A client that floods a server with grants between
   the server's drops is not stopped by the kernel.
 - Confinement is about capabilities. A task that holds a frame can still copy its bytes

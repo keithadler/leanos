@@ -1682,19 +1682,19 @@ theorem reply_wakes_only_caller {s : KState} {t : Task} (_ht : nth? s.tasks s.cu
 
 /-! ## The demo manifest: who can reach whom -/
 
-/-- The apps that may open windows: Terminal (5), Settings (6),
+/-- The apps that may open windows: Settings (6),
 Security (7), Files (9), the programs in the open slots (10 to 15), and Apps (16). -/
 def App (A : Nat) : Prop :=
-  A = 5 ∨ A = 6 ∨ A = 7 ∨ A = 9 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15 ∨ A = 16
+  A = 6 ∨ A = 7 ∨ A = 9 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15 ∨ A = 16
 
 /-- The tasks that may use the network service (endpoint 2, received by the USB driver):
-the process server, Terminal and Apps (which say which program may use it), and the open slots (10 to 15), which the USB driver answers only if one of those
+the process server and Apps (which say which program may use it), and the open slots (10 to 15), which the USB driver answers only if one of those
 allowed the program running there. -/
-def NetClient (A : Nat) : Prop := A = 0 ∨ A = 5 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
+def NetClient (A : Nat) : Prop := A = 0 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
 
-/-- The tasks that may use the file server: the process server (0), Terminal (5), Files (9), Apps (16), and
+/-- The tasks that may use the file server: the process server (0), Files (9), Apps (16), and
 the open slots (10 to 15), which the file server lets reach only what they were given. -/
-def FsClient (A : Nat) : Prop := A = 0 ∨ A = 5 ∨ A = 9 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
+def FsClient (A : Nat) : Prop := A = 0 ∨ A = 9 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
 
 /-- The tasks that may use the process server (endpoint 3, received by task 0): the open slots. -/
 def ProcClient (A : Nat) : Prop := A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
@@ -1742,9 +1742,7 @@ theorem edge_iff {A B : Nat} :
     have hd2 : epCap 2 true false false 0 ∈ initCaps 17 := by decide
     have hd3 : epCap 3 true false false 0 ∈ initCaps 0 := by decide
     rintro (⟨hA, rfl⟩ | ⟨hA, rfl⟩ | ⟨hA, rfl⟩ | ⟨hA, rfl⟩)
-    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 5,
-          by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
+    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 6,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 7,
@@ -1765,10 +1763,8 @@ theorem edge_iff {A B : Nat} :
           by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 0, ⟨epCap 0 false true true 16,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd0, rfl, rfl⟩⟩
-    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 0,
-          by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
-      · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 5,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 9,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
@@ -1786,10 +1782,8 @@ theorem edge_iff {A B : Nat} :
           by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 15,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
-    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact ⟨by decide, by decide, 2, ⟨epCap 2 false true true 0,
-          by decide, rfl, rfl, rfl⟩, ⟨_, hd2, rfl, rfl⟩⟩
-      · exact ⟨by decide, by decide, 2, ⟨epCap 2 false true true 5,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd2, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 2, ⟨epCap 2 false true true 16,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd2, rfl, rfl⟩⟩
@@ -1875,7 +1869,7 @@ theorem file_server_frames {s : KState} (h : Reachable s) {t : Task}
   · simp [fileServer] at h
   · simp [fileServer] at h
 
-/-- The USB driver, which serves the network, holds only its own frames and frames Terminal
+/-- The USB driver, which serves the network, holds only its own frames and frames its clients
 lent it for a request. -/
 theorem net_server_frames {s : KState} (h : Reachable s) {t : Task}
     (ht : nth? s.tasks usbTask = some t) {c : Cap} (hc : c ∈ t.caps) {f : Nat}
@@ -2085,16 +2079,16 @@ theorem launch_fixed {s : KState} (h : Reachable s) {j : Nat} {t : Task}
     ∃ c0 ∈ initCaps j, c0.obj = .launch k :=
   ((reachable_inv h).tasks j t ht).caps c hc |>.launch k hk
 
-/-- **Who starts programs.** Only the display server starts the manifest's apps (Terminal, Settings, Security, Files, Apps), and only Terminal, Apps and the process server start the open
+/-- **Who starts programs.** Only the display server starts the manifest's apps (Settings, Security, Files, Apps), and only Apps and the process server start the open
 slots. No task can
 start (or restart) the display server, the input driver, the file server, mallory or
 carol. -/
 theorem only_display_launches {s : KState} (h : Reachable s) {j : Nat} {t : Task}
     (ht : nth? s.tasks j = some t) {c : Cap} (hc : c ∈ t.caps) {k : Nat} (hk : c.obj = .launch k) :
-    (j = displayTask ∧ App k ∧ openSlot k = false) ∨ ((j = 0 ∨ j = 5 ∨ j = 16) ∧ openSlot k = true) := by
+    (j = displayTask ∧ App k ∧ openSlot k = false) ∨ ((j = 0 ∨ j = 16) ∧ openSlot k = true) := by
   obtain ⟨c0, hc0, ho⟩ := launch_fixed h ht hc hk
   have := manifestAll_spec (p := fun j c => match c.obj with
-    | .launch k => (j == displayTask && (decide (App k) && !openSlot k)) || ((j == 0 || (j == 5 || j == 16)) && openSlot k)
+    | .launch k => (j == displayTask && (decide (App k) && !openSlot k)) || ((j == 0 || j == 16) && openSlot k)
     | _ => true) (by decide) ((reachable_inv h).lt ht) hc0
   simpa [ho] using this
 
@@ -2740,7 +2734,7 @@ theorem loadLen_pos {s : KState} {num a0 a1 a2 a3 a4 : Nat}
 /-- **A program from the SD card is read only from memory its loader may read.** When a
 call asks the machine layer to load a program image into a slot, the slot is an open slot,
 the image is at most `maxImage` bytes, and every byte of it is in the user window, in a page
-the calling task (Terminal) has mapped readable, in its address space as it is after the
+the calling task (Apps) has mapped readable, in its address space as it is after the
 start. Whatever the program then does, it holds only what the manifest gives an open
 slot: `confined` and the other guarantees hold for it as for any task. -/
 theorem exec_reads_only_readable (s : KState) (num a0 a1 a2 a3 a4 : Nat)
@@ -3492,7 +3486,7 @@ theorem usb_writes_safe {s : KState} {num a0 a1 a2 a3 a4 : Nat}
 file server's endpoint (endpoint 1) that task `j` holds with the send right carries `j`'s own
 badge, and the kernel delivers that badge with every message. So the file server can decide
 what each program may reach by its badge: a program from the card, in open slot `k`,
-arrives as `k` and nothing else, and cannot pass for Terminal, Files or Apps. -/
+arrives as `k` and nothing else, and cannot pass for Files or Apps. -/
 theorem file_server_knows_the_sender {s : KState} (h : Reachable s) {j : Nat} {t : Task}
     (ht : nth? s.tasks j = some t) {c : Cap} (hc : c ∈ t.caps) (he : c.obj = .endpoint 1)
     (hw : c.rights.w = true) : c.badge = j := by
@@ -3543,13 +3537,13 @@ theorem sysStop_only {s : KState} {t : Task} {ci j : Nat} (hj : j ≠ s.cur)
     · simp [ret, setTask, nth?_setNth, Ne.symm hj] at hch
 
 /-- **Only the right task can stop a program.** When `stop` changes any task but the caller,
-the caller is the display server stopping one of the apps it starts, or Terminal, Apps or the process
+the caller is the display server stopping one of the apps it starts, or Apps or the process
 server stopping a program from the card: nothing can stop the display server, the input driver,
 the file server, the USB driver, the process server or the tests. -/
 theorem only_launchers_stop {s : KState} (h : Reachable s) {t : Task} (ht : nth? s.tasks s.cur = some t)
     (hrd : t.status = .ready) {a0 a1 a2 a3 a4 j : Nat} (hj : j ≠ s.cur)
     (hch : nth? (syscall s 26 a0 a1 a2 a3 a4).state.tasks j ≠ nth? s.tasks j) :
-    (s.cur = displayTask ∧ App j ∧ openSlot j = false) ∨ ((s.cur = 0 ∨ s.cur = 5 ∨ s.cur = 16) ∧ openSlot j = true) := by
+    (s.cur = displayTask ∧ App j ∧ openSlot j = false) ∨ ((s.cur = 0 ∨ s.cur = 16) ∧ openSlot j = true) := by
   have hs : syscall s 26 a0 a1 a2 a3 a4 = sysStop s t a0 := by
     unfold syscall; rw [ht]; simp only [hrd]; rfl
   rw [hs] at hch

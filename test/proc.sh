@@ -10,20 +10,20 @@ mkdir -p "$T"
 fail() { echo "FAIL: $*"; exit 1; }
 make -s build/progs/cproc.elf || fail "cproc did not build"
 card=$T/sd-proc.img
-python3 tools/mksd.py "$card" cproc=build/progs/cproc.elf bin/cproc=build/progs/cproc.elf >/dev/null || fail "no card"
+python3 test/mkcard.py "$card" cproc=build/progs/cproc.elf bin/cproc=build/progs/cproc.elf >/dev/null || fail "no card"
 out=$(python3 - "$card" <<'PY'
 import sys
 sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, pause, snap, DOCK
-steps = [mouse("d", *DOCK["Terminal"]), mouse("u", *DOCK["Terminal"]), wait_for("terminal: opened"),
+steps = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: opened"),
          b"run cproc\r", wait_for("cproc: at the terminal"), pause(0.5), b"hello\r", wait_for("cproc: exit 0", 5),
-         pause(0.3), b"bye\r", wait_for("cproc: opened"), wait_for("proc: process 18 forked"), pause(0.5),
-         snap("proc"), b"x", wait_for("proc: process 18 ended")]
-sys.exit(boot(60, steps=steps, until="proc: process 18 ended", sd=sys.argv[1], settle=0.5))
+         pause(0.3), b"bye\r", wait_for("cproc: opened"), wait_for("proc: process 20 forked"), pause(0.5),
+         snap("proc"), b"x", wait_for("proc: process 20 ended")]
+sys.exit(boot(60, steps=steps, until="proc: process 20 ended", sd=sys.argv[1], settle=0.5))
 PY
 )
 status=$?
-echo "$out" | grep -E "^(cproc|proc|terminal: run|leanos: .*(stopped|PANIC))" | sed 's/^/  | /'
+echo "$out" | grep -E "^(cproc|proc|proc: run|leanos: .*(stopped|PANIC))" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 echo "$out" | grep -qx "cproc: all well" || fail "cproc found something wrong: $(echo "$out" | grep '^cproc: WRONG')"

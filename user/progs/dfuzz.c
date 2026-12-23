@@ -1,5 +1,5 @@
 /* dfuzz: a fuzzer for the display server (user/display.c), from an open slot. test/dfuzz.sh
-   puts it on a card of its own under several names and Terminal runs each into an open slot,
+   puts it on a card of its own under several names and the shell runs each into an open slot,
    where a program reaches only the display (endpoint 0, its capability 4), its own memory
    and its folder apps/NAME. The name picks what it does: dfuzz and dfuzz2 the whole run
    below, dfuzzx and dfuzzf the same until they exit or fault in the middle of it, dfuzzc
@@ -689,9 +689,9 @@ __attribute__((section(".text.start"))) void _start(void) {
     }
 
     /* A moment: a new window takes the focus, and the test may still be typing into
-       Terminal to start the next dfuzz. Then requests made near the display's limits, which
+       the shell to start the next dfuzz. Then requests made near the display's limits, which
        open windows until its table is full. */
-    sleep_ms(narrow ? 6000 : 1500);     /* the first run: the test types into Terminal meanwhile */
+    sleep_ms(narrow ? 6000 : 1500);     /* the first run: the test types into the shell meanwhile */
     f->t0 = millis();
     for (u64 i = 0; i < rcount / 4 + 1; i++) structured(f);
     say(f, "near the limits: windows taken ", f->taken, ", checked");

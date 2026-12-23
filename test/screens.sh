@@ -29,7 +29,9 @@ data = open(f"{SCRATCH}/end.ppm", "rb").read()
 head = f"P6\n{w} {h}\n255\n".encode()
 assert data.startswith(head), (monitor, data[:20])
 px = data[len(head):]
-get = lambda x, y: tuple(px[3 * (y * w + x):3 * (y * w + x) + 3])
+row = len(px) // h                 # QEMU may pad a row to 4 bytes (1366 pixels are 4098)
+assert row in (3 * w, (3 * w + 3) // 4 * 4), (monitor, "rows of", row)
+get = lambda x, y: tuple(px[y * row + 3 * x:y * row + 3 * x + 3])
 # the background reaches every edge, each corner its own color, and none is black or white
 for x, y in ((2, h - 40), (w - 60, h - 60), (w - 3, h // 2), (w // 2, h - 3)):
     assert 20 < sum(get(x, y)) < 500, (monitor, "not drawn at", x, y, get(x, y))

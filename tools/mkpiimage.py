@@ -6,7 +6,7 @@
                      fixup4.dat), config.txt, kernel8.img, and licenses.txt: the
                      notices of everything in the image
   partition 2        type 0xDA, the rest of 128 MiB, the file server's data
-                     (tools/mksd.py): welcome.txt and the programs Terminal can run
+                     (tools/mksd.py): welcome.txt and the programs the shell can run
 
 Write it to a card with Raspberry Pi Imager ("Use custom") or dd. The firmware files are the
 Raspberry Pi Foundation's, not part of leanos: tools/fetch-firmware.sh downloads them into

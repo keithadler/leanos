@@ -117,8 +117,8 @@ def usb_touch(x, y, down=None):
 
 
 # Where each dock icon's center is (user/display.c: DOCK_X + DOCK_PAD + ICON / 2 + 66 i).
-DOCK = {name: (215 + 66 * i, 548) for i, name in enumerate(
-    ["Files", "Terminal", "Settings", "Security", "Apps", "Editor", "Clock", "Calculator", "Web", "Shell"])}
+DOCK = {name: (248 + 66 * i, 548) for i, name in enumerate(
+    ["Files", "Settings", "Security", "Apps", "Editor", "Clock", "Calculator", "Web", "Shell"])}
 
 
 # Where the display put each window: it logs "display: NAME opened a WxH window at X,Y from
@@ -245,6 +245,11 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
     comes, the run may take up to a minute more."""
     if sd is None:
         sd = fresh_card()
+    # what every run said is kept, for when it fails: serial.txt, in the test's directory
+    serial, said = open(os.path.join(SCRATCH, "serial.txt"), "w", buffering=1), on_line
+    on_line = lambda text: (serial.write(text + "\n"), said(text))
+    if os.environ.get("LEANOS_TEST_MAX"):        # to look into a failure: give up sooner
+        timeout = min(timeout, float(os.environ["LEANOS_TEST_MAX"]))
     """steps: bytes to type once the system is idle, each followed by a short pause, or
     wait_for(prefix) steps, which wait for a serial line.
     until: after the steps, wait for a serial line starting with this before the capture.
@@ -412,16 +417,16 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
     return proc.returncode if status is None else status
 
 
-# The interaction `make test` performs: start Terminal from the dock and type a word, then drag
+# The interaction `make test` performs: start the shell from the dock and type a word, then drag
 # its window by its title bar, 180 px right and 132 down.
 DEMO_DRAG = (180, 132)
-DEMO_STEPS = [mouse("d", *DOCK["Terminal"]), mouse("u", *DOCK["Terminal"]), wait_for("terminal: opened"), b"H", b"i", b"!",
-              wait_for("display: key '!' to Terminal"), wmouse("v", "Terminal", 24, 12), wmouse("d", "Terminal", 24, 12),
-              wmouse("v", "Terminal", 104, 74), wmouse("v", "Terminal", 24 + DEMO_DRAG[0], 12 + DEMO_DRAG[1]),
-              wmouse("u", "Terminal", 24 + DEMO_DRAG[0], 12 + DEMO_DRAG[1])]
+DEMO_STEPS = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: opened"), b"H", b"i", b"!",
+              wait_for("display: key '!' to a program from the SD card"), wmouse("v", "sh", 24, 12), wmouse("d", "sh", 24, 12),
+              wmouse("v", "sh", 104, 74), wmouse("v", "sh", 24 + DEMO_DRAG[0], 12 + DEMO_DRAG[1]),
+              wmouse("u", "sh", 24 + DEMO_DRAG[0], 12 + DEMO_DRAG[1])]
 
-# The apps: start Terminal from the dock, ask it things and write a file; pick a background in
-# Settings; close Terminal with its red button and start it again; open Files and show the
+# The apps: start the shell from the dock, ask it things and write a file; pick a background in
+# Settings; close the shell with its red button and start it again; open Files and show the
 # new file; then open Security.
 def keys(s):
     return [c.encode() for c in s]
@@ -439,27 +444,25 @@ def disk_programs():
     return []
 
 
-APP_STEPS = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-             *keys("caps\r"), wait_for("terminal: caps"), *keys("boot\r"), wait_for("terminal: boot"),
-             *keys("write hello.txt Hello from Terminal\r"), wait_for("terminal: write"),
-             *keys("ls\r"), wait_for("terminal: ls"), *keys("ls -a\r"), wait_for("terminal: ls -a"),
+APP_STEPS = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
+             *keys("write hello.txt Hello from the shell\r"), wait_for("sh: write"),
+             *keys("ls\r"), wait_for("sh: ls"),
              *click(*DOCK["Settings"]), wait_for("settings: opened"),
              *wclick("Settings", 160, TITLE_H + 62), wait_for("settings: background"),         # Graphite
              *wclick("Settings", 387, TITLE_H + 166), wait_for("settings: the firmware reports"),   # 600 MHz
              *wclick("Settings", 351, TITLE_H + 300), wait_for("settings: activity light"),    # on
-             *wclick("Terminal", *CLOSE), wait_for("terminal: window closed"),
-             mouse("v", 300, 300), *click(*DOCK["Terminal"]), wait_for("terminal: opened", 2),
-             *keys("caps\r"), wait_for("terminal: caps"),
-             b"write fast.txt 0123456789abcdefghijklmnopqrstuvwxyz\r", wait_for("terminal: write fast.txt"),
-             b"cat fast.txt\r", wait_for("terminal: cat fast.txt"),
-             b"run welcome.txt\r", wait_for("terminal: run welcome.txt"),
+             *wclick("sh", *CLOSE), wait_for("sh: window closed"),
+             mouse("v", 300, 300), *click(*DOCK["Shell"]), wait_for("sh: opened", 2),
+             b"write fast.txt 0123456789abcdefghijklmnopqrstuvwxyz\r", wait_for("sh: write fast.txt"),
+             b"cat fast.txt\r", wait_for("sh: cat fast.txt"),
+             b"run welcome.txt\r", wait_for("proc: run welcome.txt"),
              b"run hello\r", wait_for("hello: opened"),
              *keys("abc"),
-             *wclick("Terminal", 230, 280), b"run clock\r", wait_for("clock: ticked 3 times"),
+             *wclick("sh", 230, 280), b"run clock\r", wait_for("clock: ticked 3 times"),
              *click(*DOCK["Files"]), wait_for("files: opened"),
-             # down Files' list, past welcome.txt, the programs, guide.txt and apps/
-             *[b"\x1b[B"] * (len(disk_programs()) + 3), wait_for("files: showing hello.txt"),
-             *click(*DOCK["Security"]), wait_for("security: 13")]
+             # down Files' list, past welcome.txt, the programs, guide.txt, apps/, sh and bin/
+             *[b"\x1b[B"] * (len(disk_programs()) + 5), wait_for("files: showing hello.txt"),
+             *click(*DOCK["Security"]), wait_for("security: 1")]
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -470,6 +473,6 @@ if __name__ == "__main__":
     # --keep-sd: boot with the card the last run left (sd-test.img); --no-sd: no card
     sd = (TEST_CARD if "--keep-sd" in sys.argv else "" if "--no-sd" in sys.argv
           else blank_card() if "--blank-sd" in sys.argv else raw_card() if "--raw-sd" in sys.argv else None)
-    until = "display: the drag drew" if demo else "security: 13" if apps else None
+    until = "display: the drag drew" if demo else "security: 1" if apps else None
     sys.exit(boot(float(args[0]) if args else 30, steps=steps, until=until,
                   snaps={"leanos: [13/13]": "console", "display: boot logo drawn": "logo"}, image=image, settle=2 if apps else 0.3, sd=sd))

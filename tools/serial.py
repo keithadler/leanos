@@ -141,7 +141,7 @@ class Keys:
     the arrows as ESC [ A..D (a terminal in application mode sends ESC O A..D); Home and End
     as ESC [ H and ESC [ F (terminals send those, ESC O H and F, or ESC [ 1 ~ and 4 ~, or
     7 ~ and 8 ~); Delete as ESC [ 3 ~, Page Up and Page Down as ESC [ 5 ~ and 6 ~ (the Mac's
-    Terminal keeps Home, End and the page keys to scroll its own window, unless Shift is
+    the shell keeps Home, End and the page keys to scroll its own window, unless Shift is
     held); Backspace as 127; Enter as a carriage return; a left click or drag, with `screen`
     set, as ESC m d/v/u and x, y in three digits each, scaled from this terminal's cells to
     the Pi's screen (xterm's SGR mouse reports). Other escape sequences and non-ASCII bytes have no

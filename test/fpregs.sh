@@ -12,21 +12,21 @@ fail() { echo "FAIL: $*"; exit 1; }
 make -s build/progs/fpregs.elf build/progs/fuzz.elf || fail "the programs did not build"
 card=$T/sd-fpregs.img
 E=build/progs/fpregs.elf
-python3 tools/mksd.py "$card" fa=$E fb=$E fc=$E fd=$E fe=$E ff=$E fuzz=build/progs/fuzz.elf >/dev/null || fail "no card"
+python3 test/mkcard.py "$card" fa=$E fb=$E fc=$E fd=$E fe=$E ff=$E fuzz=build/progs/fuzz.elf >/dev/null || fail "no card"
 out=$(python3 - "$card" <<'PY'
 import sys
 sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, pause, DOCK
-run = lambda p: [f"run {p}\r".encode(), wait_for(f"terminal: run {p} ")]
+run = lambda p: [f"run {p}\r".encode(), wait_for(f"proc: run {p} ")]
 done = lambda n: wait_for("fpregs: slot", n)      # each says two lines: as it starts, as it ends
-steps = [mouse("d", *DOCK["Terminal"]), mouse("u", *DOCK["Terminal"]), wait_for("terminal: opened"),
-         *run("fa"), *run("fb"), *run("fc"), *run("fd"), *run("fuzz"), done(8),
-         mouse("d", *DOCK["Terminal"]), mouse("u", *DOCK["Terminal"]), *run("fe"), *run("ff"), done(11), pause(1.5), b"ps\r"]
-sys.exit(boot(60, steps=steps, until="terminal: ps", sd=sys.argv[1], settle=0.5))
+steps = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: opened"),
+         *run("fa"), *run("fb"), *run("fc"), *run("fuzz"), done(6),
+         mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), *run("fd"), *run("fe"), *run("ff"), done(11), pause(1.5), b"ps\r"]
+sys.exit(boot(60, steps=steps, until="sh: ps", sd=sys.argv[1], settle=0.5))
 PY
 )
 status=$?
-echo "$out" | grep -E "^(fpregs|terminal: run|leanos: slot)" | sed 's/^/  | /'
+echo "$out" | grep -E "^(fpregs|proc: run|leanos: slot)" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
 [ "$(echo "$out" | grep -c ": started with every register zero$")" = 6 ] || fail "a program started with something in its registers"

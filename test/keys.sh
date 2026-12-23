@@ -20,7 +20,7 @@ mkdir -p "$T"
 fail() { echo "FAIL: $*"; exit 1; }
 make -s build/progs/restart.elf || fail "restart did not build"
 card=$T/sd-keys.img
-python3 tools/mksd.py "$card" keys=build/progs/restart.elf >/dev/null || fail "no card"
+python3 test/mkcard.py "$card" keys=build/progs/restart.elf >/dev/null || fail "no card"
 
 out=$(python3 - "$card" <<'PY'
 import sys
@@ -35,15 +35,15 @@ serial = [E("OP"), E("OQ"), E("OR"), E("OS"), E("[11~"), E("[12~"), E("[13~"), E
 usb = [*usb_key("f1"), *usb_key("f2"), *usb_key("f5"), *usb_key("f12"),
        *[x for k in ("up", "down", "right", "left", "home", "end", "pgup", "pgdn") for x in usb_key(k, shift=True)],
        *usb_key("delete", shift=True), *usb_key("f3", shift=True), *usb_key("right", ctrl=True), *usb_key("u")]
-steps = [wait_for("usb: ready"), *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         b"run keys\r", wait_for("restart: keys in slot 10: opened"),
-         *serial, wait_for("restart: keys in slot 10: event 1 s"), pause(0.3),
-         *usb, wait_for("restart: keys in slot 10: event 1 u"), pause(0.3),
+steps = [wait_for("usb: ready"), *click(*DOCK["Shell"]), wait_for("sh: opened"),
+         b"run keys\r", wait_for("restart: keys in slot 11: opened"),
+         *serial, wait_for("restart: keys in slot 11: event 1 s"), pause(0.3),
+         *usb, wait_for("restart: keys in slot 11: event 1 u"), pause(0.3),
          E("[23~"), wait_for("display: keys zoomed"), pause(0.3),
          *usb_key("f11"), wait_for("display: keys zoomed back"), pause(0.3),
-         b"\x18", wait_for("restart: keys in slot 10: event 7 1"), pause(2.3),
-         b"\x03", wait_for("restart: keys in slot 10: event 7 0"), b"e"]
-sys.exit(boot(90, usb=True, steps=steps, until="restart: keys in slot 10: event 1 e", sd=sys.argv[1], settle=0.3))
+         b"\x18", wait_for("restart: keys in slot 11: event 7 1"), pause(2.3),
+         b"\x03", wait_for("restart: keys in slot 11: event 7 0"), b"e"]
+sys.exit(boot(90, usb=True, steps=steps, until="restart: keys in slot 11: event 1 e", sd=sys.argv[1], settle=0.3))
 PY
 )
 status=$?
@@ -52,7 +52,7 @@ echo "$out" | grep -E "^(restart: keys|display: (keys zoomed|cut|copy))" | sed '
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
 
-got=$(echo "$out" | grep "^restart: keys in slot 10: event " | sed 's/^restart: keys in slot 10: event //')
+got=$(echo "$out" | grep "^restart: keys in slot 11: event " | sed 's/^restart: keys in slot 11: event //')
 want="1 145 0
 1 146 0
 1 147 0

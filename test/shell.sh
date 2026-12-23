@@ -97,7 +97,7 @@ sys.exit(boot(240, steps=steps, until="proc: process 2 ended", sd=sys.argv[1], s
 PY
 )
 status=$?
-echo "$out" | grep -E "^(sh: (opened|exit [1-9])|terminal: run|leanos: .*(stopped|PANIC))" | sed 's/^/  | /'
+echo "$out" | grep -E "^(sh: (opened|exit [1-9])|proc: run|leanos: .*(stopped|PANIC))" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 python3 test/cardfile.py "$card" apps/sh/out > "$T/shell-out.txt" || fail "no output from the script"

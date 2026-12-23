@@ -1,7 +1,7 @@
 /* fsfuzz: a fuzzer for the file server (user/fs.c), from an open slot. test/fsfuzz.sh puts
-   it on a card of its own under five names, fsfuzz to fsfuzz5, and Terminal gives each its
+   it on a card of its own under five names, fsfuzz to fsfuzz5, and the shell gives each its
    own folder, apps/NAME, and nothing else unless it names more. What it does depends on the
-   name it was run as (Terminal writes it into the image, beside the icon):
+   name it was run as (the shell writes it into the image, beside the icon):
 
      fsfuzz   1. Fixed requests, each with the one answer the protocol allows: every
                  operation, and numbers that are none; paths that are empty, too long, all
@@ -29,7 +29,7 @@
               file 40 folders deep must still be there.
      fsfuzz2, fsfuzz3: 3 alone, at the same time, each in its own folder.
      fsfuzz4: given apps as well (run fsfuzz4 apps), fills it to 64 entries, one cluster.
-     fsfuzz5: says what it was given (nothing, on a full card).
+     fsfuzz5: says what it was given; on a full card the shell's run refuses to start it.
      fsg*:    (test/grants.sh) says how many paths it was given and how many of them it
               reaches, then waits to be stopped; fsgx ends by itself instead.
      fsfuzz, when its folder has expect (after a restart): every file as expect says.
@@ -334,7 +334,7 @@ static void fixed_hostile(struct fz *f) {
     at(f, own, FS_DELETE, 0, FS_OK, "its own file");
 }
 
-/* Operations that do not exist, and those only Terminal, Files and Apps may make. */
+/* Operations that do not exist, and those only the shell, Files and Apps may make. */
 static void fixed_ops(struct fz *f) {
     char p[64];
     full_path(f, "t", p);
@@ -833,7 +833,7 @@ static void timed_failures(struct fz *f, int full) {
    - What needs no new cluster must still work: bytes written over, a rename, an empty file
      deleted, a folder made where its folder has room. Each asked for 4 free clusters and
      was refused as full.
-   - A program started then whose folder cannot be made (Terminal's share of apps/fsfuzz5,
+   - A program started then whose folder cannot be made (the shell's share of apps/fsfuzz5,
      with apps a whole cluster of entries) must leave nothing behind. The file server kept
      the inode it took for the folder, in memory, until a later change wrote it to the card,
      and the next boot repaired it.
@@ -916,7 +916,7 @@ static void regress_full(struct fz *f) {
     }
     /* full, but what needs no new cluster still works: bytes written over, a name
        changed, an empty file deleted, a folder made where its folder has room */
-    full_path(f, "r2/f1", fk);
+    full_path(f, "r2/f0", fk);          /* (the fill's first file: there on a card of any size) */
     set_path(f, fk);
     set_off(f, 100);
     fill_data(f, 10, 7);
@@ -1400,7 +1400,7 @@ __attribute__((section(".text.start"))) void _start(void) {
             if (same(f->name, "fsgx")) exit_task();
         } else if (f->mode == LATE) say(f, "given ", given, given ? " paths" : " paths (the card was full)");
         else {
-            /* given apps too (Terminal: run fsfuzz4 apps): fill apps to 64 entries, one cluster */
+            /* given apps too (the shell: run fsfuzz4 apps): fill apps to 64 entries, one cluster */
             u64 total = 0;
             for (u64 k = 0;; k++) {
                 r = at(f, "apps", FS_LIST, 0, FS_OK, "apps, listed");

@@ -1,5 +1,5 @@
 /* The network service's protocol, both sides. The USB driver serves it on endpoint 2
-   (it owns the network adapter); Terminal calls it, as capability 12, and so may a program
+   (it owns the network adapter); the shell calls it, as capability 12, and so may a program
    from the card (capability 6 in an open slot), granting its 4-page buffer with every
    request, as with the file server: a host name or URL at byte 0, data from byte 256. The
    reply: x1 = status, x2 and x3 as each request says.
@@ -14,10 +14,10 @@
    does for https: the service carries bytes and never sees what is in them. A program's
    connection is closed when the program is gone.
 
-   A program from the card is answered only if Terminal allowed it (`run -net`): the USB
+   A program from the card is answered only if the shell allowed it (`run -net`): the USB
    driver keeps, per open slot, the hash of the program allowed there (the kernel measured
    it, `bootinfo`), and refuses anything else in that slot with NET_DENIED. Setting the
-   time is Terminal's alone; allowing, Terminal's (`run -net`) and Apps' (for lynx, started
+   time is the shell's alone; allowing, the shell's (`run -net`) and Apps' (for lynx, started
    from the dock or the Apps window). */
 #pragma once
 #include "lib.h"
@@ -27,7 +27,8 @@ enum {
     NET_PING = 2,     /* ping the host at byte 0 once: x2 = milliseconds */
     NET_GET = 3,      /* fetch the http:// URL at byte 0: x2 = the body's size, x3 = the HTTP status */
     NET_READ = 4,     /* the body of the last GET, from offset `arg`, into the data area: x2 = bytes */
-    NET_ALLOW = 6,    /* Apps and the process server: allow (arg >> 8 & 1) the program now in open slot (arg & 255) */
+    NET_ALLOW = 6,    /* Apps and the process server: allow (arg >> 8 & 1) the program now in open slot (arg & 255);
+                         (arg >> 9 & 1): and to set the time */
     NET_OPEN = 8,     /* connect over TCP to host:port at byte 0: x2 = the connection. A program has
                          one: opening another closes it */
     NET_SEND = 9,     /* send (arg >> 8) bytes, at most NET_SEND_MAX, of the data area on connection
@@ -58,7 +59,7 @@ struct net_info {
 #define NET_SEND_MAX 4096
 
 #ifndef NET_SERVER
-#define NET_ENDPOINT 12     /* Terminal's and Apps' capability to endpoint 2 */
+#define NET_ENDPOINT 12     /* Apps' capability to endpoint 2 */
 #define NET_ENDPOINT_OPEN 6 /* an open slot's */
 
 struct net_client { u64 cap, ep; char *buf; };

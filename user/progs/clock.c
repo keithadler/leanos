@@ -26,7 +26,7 @@
 #include "../ui.h"
 #include "../zone.h"
 
-/* All of it runs a few dozen times a second at most: compiled for size (as Terminal's
+/* All of it runs a few dozen times a second at most: compiled for size (as the shell's
    commands are), but for the drawing of text and rounded rectangles, the one part that
    loops over pixels. `make` prints each program's size and what is left of its run. */
 #define COLD __attribute__((cold, minsize))

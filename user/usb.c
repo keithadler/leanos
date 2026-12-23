@@ -22,7 +22,7 @@
 #define EP 4
 #define IRQ 5
 #define USB 6
-#define NETEP 7              /* endpoint 2: the network service, which Terminal calls */
+#define NETEP 7              /* endpoint 2: the network service, which the shell calls */
 #define WALL 8               /* the time of day: this driver says what it is (setwall) */
 #define SPARE 3
 #define REQ_PAGE 3000        /* where a request's buffer is mapped */
@@ -588,7 +588,7 @@ static unsigned net_random(void) {
 /* Should the connection a request waits on stop waiting? Yes once the request has had
    NET_REQUEST_MS in all, however the other side spends them, and yes once the program that
    asked is gone (stopped, or another started in its slot): nobody will read the answer, and
-   while this service waits it answers nobody else, Terminal and Apps starting a program
+   while this service waits it answers nobody else, the shell and Apps starting a program
    among them. A program from the card is looked at ten times a second. */
 static int net_give_up(void) {
     struct usb *u = U;
@@ -615,7 +615,7 @@ static void net_poll(void) {
     if (!got) sleep_ms(1);
 }
 
-/* ---- the service: requests from Terminal, and polling in between ---- */
+/* ---- the service: requests from the shell, and polling in between ---- */
 
 static void put_ip(struct line *l, unsigned ip) {
     for (int k = 3; k >= 0; k--) { put_dec(l, (ip >> (8 * k)) & 255); if (k) put_s(l, "."); }
@@ -645,10 +645,9 @@ static unsigned set_time(struct usb *u, const char *host, int tries) {
     return secs;
 }
 
-/* May the caller with this badge use the network? Terminal, yes; a program from the card,
-   only the one Terminal allowed in its slot (the same program: the kernel's hash of it). */
+/* May the caller with this badge use the network? A program from the card, only
+   the one allowed in its slot (the same program: the kernel's hash of it). */
 static int allowed(struct usb *u, u64 badge) {
-    if (badge == 5) return 1;
     if (badge < 10 || badge > 15) return 0;
     struct res b = sys1(SYS_BOOTINFO, badge);
     int k = (int)badge - 10;
@@ -713,14 +712,14 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
     char text[NET_TEXT_MAX];
     for (int i = 0; i < NET_TEXT_MAX - 1; i++) text[i] = buf[i];
     text[NET_TEXT_MAX - 1] = 0;
-    if (!allowed(u, badge) && !((badge == 16 || badge == 0) && op == NET_ALLOW)) return NET_DENIED;   /* Apps, the process server: only to allow */
-    if ((op == NET_TIME && badge != 5) || (op == NET_ALLOW && badge != 5 && badge != 16 && badge != 0)) return NET_DENIED;
+    if (!allowed(u, badge) && !((badge == 16 || badge == 0) && op == NET_ALLOW)) return NET_DENIED;   /* Apps, the process server: only to allow; past here, unless it is that, the badge is an open slot's */
+    if ((op == NET_TIME && !(u->allow[badge - 10].on & 2)) || (op == NET_ALLOW && badge != 16 && badge != 0)) return NET_DENIED;
     if (op == NET_ALLOW) {
         u64 slot = arg & 255;
         if (slot < 10 || slot > 15) return NET_BAD;
         struct res b = sys1(SYS_BOOTINFO, slot);
         int k = (int)slot - 10;
-        u->allow[k].on = (int)(arg >> 8 & 1) && b.x[4] == 1;
+        u->allow[k].on = b.x[4] == 1 ? (int)(arg >> 8 & 3) : 0;
         u->allow[k].h0 = b.x[2];
         u->allow[k].h1 = b.x[3];
         put_s(&u->l, "usb: network: slot ");
@@ -807,8 +806,8 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         u->req_until = 0;
         if (late) {
             put_s(&u->l, "usb: network: gave up a page for ");
-            if (badge >= 10 && badge <= 15) { put_s(&u->l, "slot "); put_dec(&u->l, badge); }
-            else put_s(&u->l, "Terminal");
+            put_s(&u->l, "slot ");
+            put_dec(&u->l, badge);
             put_s(&u->l, u->req_gone ? ": its program is gone" : ": it took too long");
             say(u);
         }

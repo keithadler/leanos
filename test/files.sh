@@ -1,7 +1,7 @@
 #!/bin/bash
 # Files as a file manager, on a card of its own (tools/mksd.py) holding welcome.txt, a.txt,
 # b.txt and c.txt, with a USB keyboard for Escape (the serial line has no Escape key alone).
-# Everything is done with Files' keys and clicks, and checked in its log and through Terminal:
+# Everything is done with Files' keys and clicks, and checked in its log and through the shell:
 #
 #   N makes "untitled folder", named at once: box. N again, left as it is, then the + Folder
 #   button makes "untitled folder 2", named sub. R on box refuses a/b, an empty name, a.txt
@@ -10,10 +10,10 @@
 #   and V again "a copy.txt", which R renames to pear.txt (typing replaces the name without its
 #   extension); R and Escape leave it so. X marks b.txt, V in box moves it; X marks box, V in
 #   sub moves the folder with all in it; X marks sub, V inside sub is refused (a folder cannot
-#   go inside itself). Delete removes the empty "untitled folder"; Terminal's find, ls, cat and
+#   go inside itself). Delete removes the empty "untitled folder"; the shell's find, ls, cat and
 #   df see all of it. Delete on sub asks first; another key keeps it; Delete twice removes it
-#   and the 4 things in it. Then text copied in Terminal is pasted (Ctrl+V) into a name.
-#   Last, a copy is made in NAME.part~, as Terminal's cp makes one: in a folder t that holds
+#   and the 4 things in it. Then text copied in edit is pasted (Ctrl+V) into a name.
+#   Last, a copy is made in NAME.part~, as the shell's cp makes one: in a folder t that holds
 #   the user's file c.txt.tmp, a folder kiwi.txt.tmp, a file c.txt.part~ (what a power cut
 #   leaves) and a folder welcome.txt.part~, V copies c.txt and kiwi.txt there and leaves the
 #   .tmp ones alone and no .part~ file behind, and refuses welcome.txt, whose folder stays.
@@ -32,7 +32,7 @@ printf 'apple\n' > "$files/a.txt"
 printf 'banana split\n' > "$files/b.txt"
 printf 'cherry\n' > "$files/c.txt"
 card=$T/sd-files.img
-python3 tools/mksd.py "$card" a.txt="$files/a.txt" b.txt="$files/b.txt" c.txt="$files/c.txt" >/dev/null || fail "no card"
+python3 test/mkcard.py --shell-first "$card" edit=build/progs/edit.elf a.txt="$files/a.txt" b.txt="$files/b.txt" c.txt="$files/c.txt" >/dev/null || fail "no card"
 
 out=$(python3 - "$card" <<'PY'
 import sys
@@ -50,13 +50,19 @@ def after(prefix):
 def row(r):
     """A click on row r of Files' list (user/files.c: rows of 22 from 40 down). Keys and clicks
     on the serial line reach Files in order, so nothing waits for it; the USB keyboard's
-    Escape comes another way, and waits for what came before it."""
+    Escape comes another way, and waits for what came before it. In the top folder sh, bin,
+    apps and edit stand between welcome.txt and the rest: r counts without them."""
+    r += 4 if r else 0
     return wclick("Files", 60, TITLE_H + 40 + 22 * r + 10)
 def cmd(line, done=None):
-    return [(line + "\r").encode(), after(done or "terminal: " + line.split()[0] + " ")]
-def shown():
-    """What the last command printed, copied, and pasted onto the command line after echo."""
-    return [COPY, after("terminal: copied the last command's output"), b"echo ", PASTE, after("terminal: pasted"), b"\r"]
+    return [(line + "\r").encode(), after(done or "sh: " + line.split()[0] + " ")]
+OURS = "welcome.txt a.txt b.txt c.txt kiwi.txt sub t"
+def tree(what=OURS):
+    """What is there of `what`, in the log: folders with a / after them."""
+    return cmd(f"tree {what}", "sh: tree")
+def text(name):
+    """What a file holds, in the log."""
+    return cmd(f"log holds $(command cat {name})", "sh: holds")
 steps = [wait_for("usb: ready"), *click(*DOCK["Files"]), wait_for("files: opened a window"),
          # a new folder, named box as it is made: the field drawn with its name selected, and
          # while box is typed
@@ -88,43 +94,42 @@ steps = [wait_for("usb: ready"), *click(*DOCK["Files"]), wait_for("files: opened
          # the empty untitled folder goes at once, by the USB keyboard's Delete (forward
          # delete) key, as Backspace does
          *row(3), *usb_key("delete"), after("files: deleted "),
-         # what Terminal sees
-         *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         *cmd("find"), *shown(), *cmd("ls"), *cmd("cat sub/box/pear.txt"), *shown(), *cmd("cat sub/box/b.txt"), *shown(),
+         # what the shell sees
+         *click(*DOCK["Shell"]), wait_for("sh: opened"),
+         *tree(), *cmd("cat sub/box/pear.txt"), *text("sub/box/pear.txt"), *cmd("cat sub/box/b.txt"), *text("sub/box/b.txt"),
          *cmd("df"),
          # sub, with all in it: Delete asks; q keeps it; Delete twice deletes it
          *click(*DOCK["Files"]), pause(0.5), *row(2), *row(3), DEL, after("files: sub is not empty"), pause(0.5), snap("files-confirm"),
          b"q", DEL, after("files: sub is not empty"), DEL, after("files: deleted "),
-         *click(*DOCK["Terminal"]), pause(0.5), *cmd("find"), *shown(), *cmd("df"),
-         # a name pasted from Terminal's command line
-         b"kiwi", COPY, after("terminal: copied the command line"),
+         *click(*DOCK["Shell"]), pause(0.5), *tree(), *cmd("df"),
+         # a name pasted: typed into edit, copied there
+         *cmd("run edit", "edit: opened a window"), b"kiwi", COPY, after("display: copied"),
          *click(*DOCK["Files"]), pause(0.5), *row(1), b"r", after("files: renaming "), PASTE,
          after("files: pasted into the name"), b"\r", after("files: renamed "),
-         # a copy is made in NAME.part~, as Terminal's cp makes one: in t, a file c.txt.tmp of
+         # a copy is made in NAME.part~, as the shell's cp makes one: in t, a file c.txt.tmp of
          # the user's and a folder kiwi.txt.tmp are left alone, a file c.txt.part~ (what a
          # power cut leaves) is written over, and a folder welcome.txt.part~ refuses the copy
-         *click(*DOCK["Terminal"]), pause(0.5), DEL * 4,
+         *click(*DOCK["Shell"]), pause(0.5),
          *cmd("mkdir t"), *cmd("write t/c.txt.tmp mine"), *cmd("write t/c.txt.part~ left by a power cut"),
          *cmd("mkdir t/kiwi.txt.tmp"), *cmd("mkdir t/welcome.txt.part~"),
          *click(*DOCK["Files"]), pause(0.5),
          *row(3), b"c", after("files: marked "), *row(2), b"\r", after("files: opened t"), b"v", after("files: copied "),
          LEFT, *row(1), b"c", after("files: marked "), *row(2), b"\r", after("files: opened t"), b"v", after("files: copied "),
          LEFT, *row(0), b"c", after("files: marked "), *row(2), b"\r", after("files: opened t"), b"v", after("files: copied "),
-         *click(*DOCK["Terminal"]), pause(0.5),
-         *cmd("find t"), *shown(), *cmd("cat t/c.txt.tmp"), *shown(), *cmd("cat t/c.txt"), *shown(),
+         *click(*DOCK["Shell"]), pause(0.5),
+         *tree("t/*"), *cmd("cat t/c.txt.tmp"), *text("t/c.txt.tmp"), *cmd("cat t/c.txt"), *text("t/c.txt"),
          *cmd("cat t/kiwi.txt")]
-sys.exit(boot(200, steps=steps, until="terminal: cat t/kiwi.txt ", sd=card, usb=True, settle=1))
+sys.exit(boot(200, steps=steps, until="sh: cat t/kiwi.txt ", sd=card, usb=True, settle=1))
 PY
 )
 status=$?
 echo "$out" > "$T/serial.txt"
-echo "$out" | grep -E "^(files: |terminal: )" | sed 's/^/  | /'
+echo "$out" | grep -E "^(files: |sh: )" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
 
 has() { echo "$out" | grep -qxF "$1" || fail "missing: $1"; }
 count() { [ "$(echo "$out" | grep -cxF "$2")" = "$1" ] || fail "not $1 times: $2"; }
-pasted() { local n; n=$(printf '%s' "$1" | wc -c | tr -d ' '); has "terminal: pasted $n bytes: $1"; }
 
 # new folders, named as they are made; the second is "untitled folder 2", from the button
 count 2 "files: made folder untitled folder -> ok"
@@ -155,42 +160,37 @@ has "files: forgot sub"
 has "files: deleted untitled folder -> ok"
 count 2 "files: sub is not empty (1 in it): asked before deleting it"
 has "files: deleted sub and the 4 things in it -> ok"
-# a name pasted from Terminal (kiwi, over a.txt's name without its extension)
-has "terminal: copied the command line, 4 bytes -> ok"
+# a name pasted from the shell (kiwi, over a.txt's name without its extension)
 has "files: pasted into the name: kiwi.txt"
 has "files: renamed a.txt to kiwi.txt -> ok"
 
-# what Terminal saw: the tree after the moves, the copies' contents, and the tree after the delete
-has "terminal: find -> 8 found"
-pasted "welcome.txt a.txt c.txt sub/ sub/box/ sub/box/a.txt sub/box/pear.txt sub/box/b.txt"
-has "terminal: ls -> 4 files"
-has "terminal: cat sub/box/pear.txt -> 6 bytes"
-pasted "apple"
-has "terminal: cat sub/box/b.txt -> 13 bytes"
-pasted "banana split"
-has "terminal: find -> 3 found"
-pasted "welcome.txt a.txt c.txt"
+# what the shell saw: the tree after the moves, the copies' contents, and the tree after the delete
+has "sh: tree welcome.txt a.txt c.txt sub/ sub/box/ sub/box/a.txt sub/box/b.txt sub/box/pear.txt"
+has "sh: cat sub/box/pear.txt -> 6 bytes"
+has "sh: holds apple"
+has "sh: cat sub/box/b.txt -> 13 bytes"
+has "sh: holds banana split"
+has "sh: tree welcome.txt a.txt c.txt"
 # the free space Files logs is the file server's, as df tells it
-dfs=$(echo "$out" | sed -n 's/^terminal: df -> \([0-9]*\) KiB free of .*/\1/p')
-frees=$(echo "$out" | sed -n '/^terminal: mkdir t /q;p' | sed -n 's/^files: \([0-9]*\) KiB free$/\1/p')
+dfs=$(echo "$out" | sed -n 's/^sh: df -> \([0-9]*\) KiB free of .*/\1/p')
+frees=$(echo "$out" | sed -n '/^edit: opened/q;p' | sed -n 's/^files: \([0-9]*\) KiB free$/\1/p')
 [ "$(echo "$dfs" | wc -l | tr -d ' ')" = 2 ] || fail "df did not answer twice"
-before=$(echo "$out" | sed -n '/^terminal: df /q;p' | sed -n 's/^files: \([0-9]*\) KiB free$/\1/p' | tail -1)
+before=$(echo "$out" | sed -n '/^sh: df /q;p' | sed -n 's/^files: \([0-9]*\) KiB free$/\1/p' | tail -1)
 [ "$before" = "$(echo "$dfs" | sed -n 1p)" ] || fail "Files said $before KiB free, df $(echo "$dfs" | sed -n 1p)"
 [ "$(echo "$frees" | tail -1)" = "$(echo "$dfs" | sed -n 2p)" ] || fail "after the delete, Files said $(echo "$frees" | tail -1) KiB free, df $(echo "$dfs" | sed -n 2p)"
 [ "$(echo "$frees" | head -1)" -lt "$(echo "$frees" | tail -1)" ] || fail "b.txt gone, no more is free"
-# a copy is made in NAME.part~, as Terminal's cp makes one: the user's c.txt.tmp (a file) and
+# a copy is made in NAME.part~, as the shell's cp makes one: the user's c.txt.tmp (a file) and
 # kiwi.txt.tmp (a folder) stay as they were; the file c.txt.part~ a power cut left is written
 # over and gone once the copy is in place; a folder welcome.txt.part~ refuses the copy, and stays
 has "files: copied c.txt to t/c.txt -> ok, 7 bytes"
 has "files: copied kiwi.txt to t/kiwi.txt -> ok, 6 bytes"
 has "files: copied welcome.txt to t/welcome.txt -> refused, NAME.part~ is a folder: rename it first"
-has "terminal: find t -> 5 found"
-pasted "t/c.txt.tmp t/c.txt t/kiwi.txt.tmp/ t/welcome.txt.part~/ t/kiwi.txt"
-has "terminal: cat t/c.txt.tmp -> 4 bytes"
-pasted "mine"
-has "terminal: cat t/c.txt -> 7 bytes"
-pasted "cherry"
-has "terminal: cat t/kiwi.txt -> 6 bytes"
+has "sh: tree t/c.txt t/c.txt.tmp t/kiwi.txt t/kiwi.txt.tmp/ t/welcome.txt.part~/"
+has "sh: cat t/c.txt.tmp -> 4 bytes"
+has "sh: holds mine"
+has "sh: cat t/c.txt -> 7 bytes"
+has "sh: holds cherry"
+has "sh: cat t/kiwi.txt -> 6 bytes"
 
 python3 - "$T" <<'PY' || fail "the screen is not what Files drew"
 import os, sys
@@ -204,7 +204,7 @@ def load(name):
 log = open(os.path.join(sys.argv[1], "serial.txt")).read()
 wx, wy = window_pos(log, "Files")
 top = wy + TITLE_H
-row4 = top + 40 + 22 * 4                     # box's row: the field, 20 high, from x 8 to 176
+row4 = top + 40 + 22 * 8                     # box's row: the field, 20 high, from x 8 to 176
 dark = lambda p: max(p) < 90
 blue = lambda p: p[2] > 200 and p[0] < 90    # the selection's blue, and the field's edge
 red = lambda p: p[0] > 170 and p[1] < 110 and p[2] < 110
@@ -235,7 +235,7 @@ m = load("files-marked")
 assert area(m, wx + 12, status + 5, wx + 50, status + 22, blue) > 250, "the Move mark"
 assert area(m, wx + 10, status + 4, wx + 440, status + 24, red) == 0, "no red while all is well"
 # b.txt, marked, in its row (selected): "move" where its size was, in white on the blue
-assert area(m, wx + 130, top + 40 + 44 + 3, wx + 176, top + 40 + 44 + 17, lambda p: min(p) > 230) > 20, "move, in b.txt's row"
+assert area(m, wx + 130, top + 40 + 132 + 3, wx + 176, top + 40 + 132 + 17, lambda p: min(p) > 230) > 20, "move, in b.txt's row"
 print("ok: the name field with its cursor and its selection, red refusals and the Move mark are on screen")
 PY
-echo "ok: Files makes, renames, copies, moves and deletes, refuses what it should, and Terminal sees each change"
+echo "ok: Files makes, renames, copies, moves and deletes, refuses what it should, and the shell sees each change"

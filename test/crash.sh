@@ -1,5 +1,5 @@
 #!/bin/bash
-# Power cuts. Terminal rewrites a 200 KB file over and over (fill: written in pieces to
+# Power cuts. The shell rewrites a 200 KB file over and over (fill: written in pieces to
 # f.part~, then renamed over f in one step), and the machine is killed at a random moment,
 # twelve times. After each cut, the card must check clean on the next boot (the journal
 # either finishes or drops the interrupted change: nothing to repair), and f must be one
@@ -38,21 +38,21 @@ for i in range(12):
     cut = random.uniform(9, 22)
     if i % lanes != lane:
         continue                # another card's cut
-    steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened")]
+    steps = [*click(*DOCK["Shell"]), wait_for("sh: opened")]
     for k in range(40):     # one at a time: a typed-ahead queue only holds so much
-        steps += keys(f"fill f 200 {'abcdefghij'[k % 10]}\r") + [wait_for("terminal: fill f", k + 1)]
+        steps += keys(f"fill f 200 {'abcdefghij'[k % 10]}\r") + [wait_for("sh: fill f", k + 1)]
     lines = []
-    # timed from Terminal's window, not QEMU's start: on a quiet host Terminal opens about
+    # timed from the shell's window, not QEMU's start: on a quiet host the shell opens about
     # 3.5 s in, so the cut falls as it always did; on a busy one a slow boot does not use up
     # the time the fills should have
     boot(cut - 3.5, on_line=lines.append, steps=steps, until="never", sd=card, cut=True,
-         clock_from="terminal: opened")
-    fills = sum(l.startswith("terminal: fill f -> ok") for l in lines)
+         clock_from="sh: opened")
+    fills = sum(l.startswith("sh: fill f -> ok") for l in lines)
     # the next boot: check the card, then look at f
     lines = []
-    boot(60, on_line=lines.append, sd=card, until="terminal: verify", settle=0.5,
-         steps=[*click(*DOCK["Terminal"]), wait_for("terminal: opened"), *keys("verify f\r")])
-    got = [l for l in lines if l.startswith(("fs:", "terminal: verify", "leanos: PANIC"))]
+    boot(60, on_line=lines.append, sd=card, until="sh: verify", settle=0.5,
+         steps=[*click(*DOCK["Shell"]), wait_for("sh: opened"), *keys("verify f\r")])
+    got = [l for l in lines if l.startswith(("fs:", "sh: verify", "leanos: PANIC"))]
     finished += any(l.startswith("fs: finished") for l in got)
     dropped += any(l.startswith("fs: dropped") for l in got)
     # durable: f is the last fill the log saw finish, or the one after (its commit made it,
@@ -82,7 +82,7 @@ echo "$out" | grep "^cut " | grep -vq "fs: checked" && fail "a boot did not chec
 echo "$out" | grep "^cut " | grep -q ", LOST;" && fail "a change the file server had committed was lost"
 # a cut before the first fill finished leaves no f yet (and then no fill was logged: a
 # logged fill with f missing is caught as LOST above)
-bad=$(echo "$out" | grep "^cut " | grep "terminal: verify f -> " | grep -v "terminal: verify f -> 204800 bytes of '[a-j]'" | grep -v "verify f -> no such file")
+bad=$(echo "$out" | grep "^cut " | grep "sh: verify f -> " | grep -v "sh: verify f -> 204800 bytes of '[a-j]'" | grep -v "verify f -> no such file")
 [ -z "$bad" ] || fail "f was not one whole version: $bad"
 # and the rewrites really happened: most cuts find a whole f (a fill that never succeeds
 # would leave no f at all, and prove nothing)

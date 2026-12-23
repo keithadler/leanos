@@ -328,8 +328,9 @@ static u64 do_run(int k, u64 grant, u64 *slot) {
     for (int s = FIRST; s < FIRST + SLOTS && to < 0; s++)
         if (!S->now[s - FIRST] && sys1(SYS_BOOTINFO, (u64)s).x[4] != 1) to = s;
     if (to < 0) return P_FULL;
+    fs_unshare(&S->fs, (u64)to);                  /* what the slot's last program was given */
     fs_path(&S->fs, folder);
-    if (fs_call(&S->fs, FS_HAND, (u64)to | 3 << 8 | 1 << 16 | 1 << 17).x[1] != FS_OK) return P_REFUSED;
+    if (fs_call(&S->fs, FS_HAND, (u64)to | 3 << 8 | 1 << 16).x[1] != FS_OK) return P_REFUSED;
     const char *f = x->rest;
     int refused = 0;
     for (unsigned i = 0; i < x->files && f < (char *)x + PROC_CHUNK; i++) {
@@ -349,7 +350,7 @@ static u64 do_run(int k, u64 grant, u64 *slot) {
     if (refused) return P_REFUSED;
     if (sys(SYS_EXEC, LAUNCH + (u64)to - FIRST, IMG, len, 0, 0).status != OK) return P_FULL;
     /* the network: for this program, or taken from what ran in the slot before */
-    struct res r = sys(SYS_CALL, MY_NET, NET_ALLOW, (u64)to | (u64)(x->net == 1) << 8, 0, S->fs.cap + 1);
+    struct res r = sys(SYS_CALL, MY_NET, NET_ALLOW, (u64)to | (u64)(x->net == 1) << 8, 0, S->fs.cap);
     struct line l = {.n = 0};
     put_s(&l, "proc: run ");
     put_s(&l, name);
@@ -362,6 +363,11 @@ static u64 do_run(int k, u64 grant, u64 *slot) {
     return P_OK;
 }
 
+static int same_path(const char *a, const char *b) {
+    while (*a && *a == *b) a++, b++;
+    return *a == *b;
+}
+
 static u64 do_exec(int k, int i, u64 grant) {
     struct proc *p = &S->p[i];
     char *buf = lent_buffer(grant);
@@ -371,7 +377,7 @@ static u64 do_exec(int k, int i, u64 grant) {
     unmap_buffer();
     x->path[sizeof x->path - 1] = 0;
     u64 len = 0, first = 0;
-    ask_for(k);
+    int whole = ask_for(k);
     if (fs_stat(&S->fs, x->path, 0) != FS_FILE) return P_NOT_FOUND;
     S->image = 0;
     if (elf_load(&S->fs, x->path, (unsigned char *)IMG, &len, &first)) return P_NOT_PROGRAM;
@@ -381,6 +387,11 @@ static u64 do_exec(int k, int i, u64 grant) {
     sys1(SYS_STOP, LAUNCH + (u64)k);
     answer(k, P_BAD, 0, 0);                       /* the one that asked is gone */
     if (sys(SYS_EXEC, LAUNCH + (u64)k, IMG, len, 0, 0).status != OK) { ended(i, SIGKILLED); return P_OK; }
+    /* the shell's own network commands, and nothing else it starts, may use the network */
+    static const char nets[][10] = {"bin/ping", "bin/get", "bin/ip", "bin/ntp"};
+    for (int n = 0; whole && n < 4; n++)
+        if (same_path(x->path, nets[n]))
+            sys(SYS_CALL, MY_NET, NET_ALLOW, (u64)(FIRST + k) | (n == 3 ? 3UL : 1UL) << 8, 0, S->fs.cap);
     p->state = STARTING;
     p->start = START_EXEC;
     measure(p);
@@ -514,6 +525,7 @@ static void serve(int k, u64 grant) {
         if (arg < FIRST || arg >= FIRST + SLOTS) { answer(k, P_BAD, 0, 0); return; }
         if (!ask_for(k)) { answer(k, P_DENIED, 0, 0); return; }
         int was = sys1(SYS_STOP, LAUNCH + arg - FIRST).status == OK;
+        fs_unshare(&S->fs, arg);              /* its files are its no more */
         struct line l = {.n = 0};
         put_s(&l, "proc: stop ");
         put_dec(&l, arg);
