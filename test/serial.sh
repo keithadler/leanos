@@ -48,7 +48,7 @@ try:
         line = re.sub(r"\x1b\[\?\d+[hl]", "", line)     # --mouse switches mouse reports on and off
         out.append(line.rstrip("\n"))
         if not opened and "  leanos: idle" in line:
-            os.write(kb_m, b"\x1b[<0;31;28M\x1b[<0;31;28m")   # a click on Terminal in the dock
+            os.write(kb_m, b"\x1b[<0;28;28M\x1b[<0;28;28m")   # a click on Terminal in the dock
             opened = True
         if not typed and "  terminal: opened" in line:
             os.write(kb_m, b"Hi")        # typed at the terminal, sent down the serial line

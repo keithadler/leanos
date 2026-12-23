@@ -30,10 +30,11 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 |---|---|
 | `frame_flow` | A task holds a frame only if a chain of grant edges leads to it from the frame's owner at boot, and never with more rights than the owner had. |
 | `endpoints_fixed` | Endpoint capabilities never gain rights and keep their badge, so no task can forge who it is. |
-| `edge_iff`, `reach_iff` | In the manifest the only grant edges are from the apps (Terminal, Settings, Security, Files, Apps and the open slots) to the display server, from Terminal, Files, Apps and the open slots to the file server, and from Terminal, Apps and the open slots to the USB driver, which serves the network. Memory moves at most one step: no server can pass on what it was given. |
-| `confined` | Every task but the three servers (the display server, the file server and the USB driver) only ever holds its own 1,024 frames. (`mallory_confined`, `carol_confined`, `files_confined` are the same for those three.) |
-| `server_frames`, `file_server_frames`, `net_server_frames` | The display server holds only its own frames, the framebuffer, and frames the apps granted it; the file server, only its own frames and frames its clients granted it; the USB driver, only its own frames and frames its network clients lent it. |
+| `edge_iff`, `reach_iff` | In the manifest the only grant edges are from the apps (Terminal, Settings, Security, Files, Apps and the open slots) to the display server, from Terminal, Files, Apps and the open slots to the file server, from Terminal, Apps and the open slots to the USB driver, which serves the network, and from the open slots to the process server, itself a client of the file server. No server can pass on what it was given but the process server, and it only to the file server, which the open slots reach themselves. |
+| `confined` | Every task but the four servers (the display server, the file server, the USB driver and the process server) only ever holds its own 1,024 frames. (`mallory_confined`, `carol_confined`, `files_confined` are the same for those three.) |
+| `server_frames`, `file_server_frames`, `net_server_frames`, `process_server_frames` | The display server holds only its own frames, the framebuffer, and frames the apps granted it; the file server, only its own frames and frames its clients granted it; the USB driver, only its own frames and frames its network clients lent it; the process server, only its own frames and frames programs in the open slots lent it. |
 | `mapping_flow` | A page a task can see belongs, at boot, to a task that can reach it along grant edges. |
+| `process_server_knows_the_sender` | The same for the process server's endpoint: a request to start, wait for or stop a program comes from the slot it says. |
 | `file_server_knows_the_sender` | Every capability to the file server's endpoint that a task holds with the send right carries that task's own badge, and the kernel delivers the badge with every message: a program in open slot k arrives as k, and cannot pass for Terminal, Files or Apps. |
 | `blocks_fixed`, `disk_only_file_server` | Block capabilities never move and never gain rights: only the file server ever holds one, for the manifest's 1,048,576 blocks (512 MiB; the machine layer keeps every access inside the card's data partition). |
 | `block_io_confined`, `block_run_confined` | When a call asks the machine layer for block I/O, it asks for a run of 1 to 32 blocks (`maxRun`), and every block of the run is inside one block capability the caller holds with the right it needs; every byte the run moves, 512 a block, is in the user window, in a page the caller has mapped writable (a read fills it) or readable (a write sends it). `block_io_confined` says the same of the run's first block, as it did when a call moved one block. |
@@ -68,9 +69,9 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 | `xhci_writes_in_memory`, `xhci_sync_own_memory` | The machine layer writes for the controller only in the command ring, the transfer rings and the input contexts, and its cache maintenance covers only the driver's own memory. |
 | `start_revokes` | When `start` has the machine layer load slot `k`, the slot holds the manifest's fresh, unverified task, and no other task holds a capability to or a mapping of any of the slot's frames, is waiting to send a message granting one, or holds a reply slot for the old run. |
 | `task_bounded` | Every task holds at most 64 capabilities, at most 8192 mappings (no two for the same virtual page), at most 8 reply slots and at most 7 result registers. |
-| `state_bounded`, `stateSize_le` | When the machine layer calls the kernel as it does (`Driven`: a boot check hands over the eight words of a SHA-256, as `exVerify` does, and only the lines in `irqLines` fire), the state also has exactly 18 tasks, each measured with at most eight words, at most one pending entry per interrupt line, eight DMA addresses and eight transfer sizes for the USB channels, three other cores, and one last-served task for each of the three endpoints: in all, at most 447,559 heap objects. (The scheduler's two task numbers, whom a wake-up chose and where the round robin is, take none.) What that means in bytes is below, under `rt/runtime.c`. |
-| `launch_fixed`, `only_display_launches` | Launch capabilities never move: only the display server starts the manifest's apps, and only Terminal and Apps start the open slots. Nothing can restart the display server, the input driver, the file server or the tests. |
-| `sysStop_only`, `only_launchers_stop` | A stop changes only the program it names, and only the display server (the apps it starts), Terminal or Apps (the open slots) can stop one: nothing can stop the display server, the input driver, the file server, the USB driver or the tests. |
+| `state_bounded`, `stateSize_le` | When the machine layer calls the kernel as it does (`Driven`: a boot check hands over the eight words of a SHA-256, as `exVerify` does, and only the lines in `irqLines` fire), the state also has exactly 18 tasks, each measured with at most eight words, at most one pending entry per interrupt line, eight DMA addresses and eight transfer sizes for the USB channels, three other cores, and one last-served task for each of the three endpoints: in all, at most 447,560 heap objects. (The scheduler's two task numbers, whom a wake-up chose and where the round robin is, take none.) What that means in bytes is below, under `rt/runtime.c`. |
+| `launch_fixed`, `only_display_launches` | Launch capabilities never move: only the display server starts the manifest's apps, and only Terminal, Apps and the process server start the open slots. Nothing can restart the display server, the input driver, the file server, the process server (`nobody_starts_slot0`) or the tests. |
+| `sysStop_only`, `only_launchers_stop` | A stop changes only the program it names, and only the display server (the apps it starts), Terminal, Apps or the process server (the open slots) can stop one: nothing can stop the display server, the input driver, the file server, the USB driver, the process server or the tests. |
 
 Fair receive, in `LeanOS/Fair.lean`. Several tasks can be blocked sending to one endpoint
 (the display server's, the file server's or the network service's) while its server is
@@ -182,7 +183,7 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
 - The kernel heap has a fixed size: from the end of the kernel image and its stacks
   (`__heap_start`, `arch/kernel.ld`; 0x331000 in this build) to the frame pool at 64 MiB
   (`FRAME_BASE`, `arch/arch.h`), 63,762,432 bytes (60.8 MiB). `stateSize_le` proves that
-  the kernel's state, between two kernel entries, is at most 447,559 heap objects, whatever
+  the kernel's state, between two kernel entries, is at most 447,560 heap objects, whatever
   the tasks do. What that is in bytes rests on the runtime's object layout, which is
   trusted, not proved:
   - A number below 2^63 is stored in the pointer itself (`lean_box`), not on the heap, and
@@ -856,6 +857,12 @@ the kernel.
   (`apps/NAME`) and the paths Terminal, Files or Apps shared with its slot, read and/or
   write. The kernel proves who is asking (`file_server_knows_the_sender`); the rule itself
   is the file server's C (`allowed` in `user/fs.c`), trusted, not proved.
+- **Programs that start programs.** That a child reaches no more than its parent, that a family has
+  at most four slots, and that one family cannot touch another's pipes or processes are the process
+  server's C (`user/proc.c`) and the file server's (`FS_INHERIT`): trusted, and tested by
+  `test/proc.sh` and `test/shell.sh`, not proved. What is proved is that a program holds no right to start one, and
+  that the process server knows who asks. It notices that a program stopped by asking the kernel, at
+  most 50 ms later.
 - The file server is trusted with what its clients store: it can read and change any
   file, and it sees each client's buffer while it answers that client. The proofs bound
   what it can *hold* (its own frames, a client's buffer only as that client granted it,

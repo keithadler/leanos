@@ -16,16 +16,22 @@
    say, not this file's.
 
    A program started with `run -net` may connect sockets, one at a time (TCP, no listening).
-   There are no threads, processes or signals; what is missing answers ENOSYS. */
+   Processes: fork, exec, wait, kill and pipes, by asking the process server (user/proc.h). The
+   first program of a family has the window; the others' terminal is two pipes to it, which it
+   serves while it waits (pump). There are no threads and no signal handlers: a signal ends a
+   process or does nothing. What is missing answers ENOSYS. */
 #define memset leanos_memset            /* lib.h's own copies, beside musl's */
 #define memcpy leanos_memcpy
 #include "../app.h"
 #include "../fs.h"
 #include "../net.h"
+#include "../proc.h"
 #include "../zone.h"
 #undef memset
 #undef memcpy
 #include <errno.h>
+#include <grp.h>
+#include <pwd.h>
 #include <fcntl.h>
 #include <dirent.h>
 #include <elf.h>
@@ -34,19 +40,24 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sched.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/random.h>
+#include <sys/resource.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#include <sys/wait.h>
 #include <sys/utsname.h>
 #include <termios.h>
+#include <unistd.h>
 #include <time.h>
 #include "kstat.h"
 
@@ -71,17 +82,24 @@ _Static_assert(PAGE(2048 + WIN_AT + WIN_PAGES) == 0x8091d000, "where posix.ld pu
 #define FONT_PAGES 40
 #define MORE_HEAP 3072
 #define HEAP_END PAGE(MORE_HEAP + FS_BUF_OFFSET - FONT_PAGES)
+#define LARGE_END PAGE(MORE_HEAP)
+#define FIRST_IMAGE (16 * 4096UL)               /* the first code run, in a program's image */
+#define NSTRINGS 256                            /* arguments and environment, for exec */
 #define NFILES 16                               /* files open at once, the terminal one of them */
 #define NFDS 32                                 /* descriptors: dup gives one file several */
+#define NSIGNALS 31
 #define NHOSTS 8                                /* names getaddrinfo has been asked for */
 #define NETIN 2048                              /* what came on the connection and was not read */
 #define NARGS 9
 #define NOPTS 12                                /* __leanos_options, at most */
+#define LINE_MAX_ 1024                          /* a line being typed */
+#define NHIST 24                                /* lines the up arrow brings back */
+#define HIST_LINE 256
 #define INPUT 4600                              /* a whole paste, and some keys */
 
 struct cell { unsigned char c, fg, bg, bold; };
-enum { T_FREE, T_TTY, T_FILE, T_DIR, T_SOCK };
-struct file { int type, refs, flags; u64 off; char path[FS_PATH_MAX + 1]; };   /* a socket's path: host:port */
+enum { T_FREE, T_TTY, T_FILE, T_DIR, T_SOCK, T_PIPE, T_NULL };
+struct file { int type, refs, flags; u64 off; char path[FS_PATH_MAX + 1]; int obj; };   /* a socket's path: host:port */
 
 static struct {
     struct fs_client fs;
@@ -111,7 +129,20 @@ static struct {
     u64 tz_at;
     unsigned char in[INPUT];
     int ihead, ilen, eof;
-    int line_len;                               /* a line being typed, at in's end */
+    /* processes (user/proc.h) */
+    long pid;
+    int child;                                  /* the terminal is the pipes below, not the window */
+    int out, keys, modes;                       /* + 1 (0: none yet): what children print, what they
+                                                   read, and the terminal's modes, a shared number */
+    int front;                                  /* + 1: the shared number of the group in front, */
+    u64 front_group;                            /* which Ctrl-C stops and which may read the terminal */
+    int children, ended;                        /* not waited for; and of those, how many SIGCHLD has told of */
+    /* signals: raised here, by the program itself, its terminal or a child's end, and delivered as
+       a system call returns */
+    struct action { void (*fn)(int); u64 flags; void *restorer; u64 mask; } act[NSIGNALS + 1];
+    u64 pending, mask;                          /* a bit each */
+    u64 polled;                                 /* when a program that only prints last looked at its keys */
+    unsigned closing;                           /* descriptors exec closes, a bit each */
 } S;
 
 static void say(const char *a, const char *b) {
@@ -125,6 +156,109 @@ static void say(const char *a, const char *b) {
 }
 /* For a port that has something to say in the log. */
 void __leanos_log(const char *a, const char *b) { say(a, b); }
+
+/* ---- the process server ---- */
+
+static void moved(struct file *f);
+extern const int __leanos_shell;
+/* Ask it; `lend`: with the 4-page buffer, whose first byte is S.fs.buf. */
+static struct res ask(u64 op, u64 a, u64 b, int lend) {
+    struct res r = sys(SYS_CALL, PROC_ENDPOINT, op, a, b, lend ? S.fs.cap : 0);
+    if (r.status != OK) r.x[1] = P_BAD;
+    return r;
+}
+static u64 shared(int obj) { return ask(P_GET, (u64)obj - 1, 0, 0).x[2]; }
+static void share(int obj, u64 v) { ask(P_SET, (u64)obj - 1, v, 0); }
+
+/* Some of b into pipe `obj`, or some of it into b: as read() and write() answer. With `wait`, not
+   -EAGAIN. */
+static void ready(int obj, u64 end) { ask(P_READY, (u64)obj - 1, end, 0); }
+static long pipe_write(int obj, const void *b, u64 n, int wait) {
+    if (n > PROC_CHUNK) n = PROC_CHUNK;
+    memcpy(S.fs.buf, b, n);
+    struct res r;
+    while ((r = ask(P_WRITE, (u64)obj - 1, n, 1)).x[1] == P_AGAIN && wait) ready(obj, 2);
+    return r.x[1] == P_OK ? (long)r.x[2] : r.x[1] == P_AGAIN ? -EAGAIN : r.x[1] == P_BROKEN ? -EPIPE : -EBADF;
+}
+static long pipe_read(int obj, void *b, u64 n, int wait) {
+    struct res r;
+    while ((r = ask(P_READ, (u64)obj - 1, n > PROC_CHUNK ? PROC_CHUNK : n, 1)).x[1] == P_AGAIN && wait) ready(obj, 1);
+    if (r.x[1] != P_OK) return r.x[1] == P_AGAIN ? -EAGAIN : -EBADF;
+    memcpy(b, S.fs.buf, r.x[2]);
+    return (long)r.x[2];
+}
+
+/* ---- signals ---- */
+
+#define BIT(sig) (1UL << ((sig) - 1))
+static int catches(int sig) { return S.act[sig].fn != SIG_DFL && S.act[sig].fn != SIG_IGN; }
+static int ends_it(long sig) { return sig != SIGCHLD && sig != SIGCONT && sig != SIGURG && sig != SIGWINCH && !(sig >= SIGSTOP && sig <= SIGTTOU); }
+static void raise_here(int sig) { if (sig > 0 && sig <= NSIGNALS) S.pending |= BIT(sig); }
+/* Whether a signal is waiting that the program would hear: what a wait stops for. */
+static int heard(void) {
+    for (int s = 1; s <= NSIGNALS; s++)
+        if ((S.pending & ~S.mask) >> (s - 1) & 1 && (catches(s) || (S.act[s].fn == SIG_DFL && ends_it(s)))) return 1;
+    return 0;
+}
+/* SIGCHLD, for children that ended since it was last looked at. */
+static void notice_children(void) {
+    if (!S.children || !catches(SIGCHLD)) return;
+    int n = (int)ask(P_WAIT, 0, 2, 0).x[3];
+    if (n > S.ended) raise_here(SIGCHLD);
+    S.ended = n;
+}
+static u64 ignored(void) {
+    u64 v = 0;
+    for (int s = 1; s <= NSIGNALS; s++) if (S.act[s].fn == SIG_IGN) v |= BIT(s);
+    return v;
+}
+__attribute__((noreturn)) static void end_process(int status);
+/* Runs the handlers. Whether a call one of them interrupted is to go on. A handler may leave by
+   longjmp: nothing here is in the middle of anything. */
+static int deliver(void) {
+    int go_on = 1;
+    for (u64 due; (due = S.pending & ~S.mask);) {
+        int s = __builtin_ctzl(due) + 1;
+        S.pending &= ~BIT(s);
+        struct action a = S.act[s];
+        if (a.fn == SIG_IGN || (a.fn == SIG_DFL && !ends_it(s))) continue;
+        if (a.fn == SIG_DFL) { if (S.child) end_process(s); exit_task(); }
+        if (!(a.flags & SA_RESTART)) go_on = 0;
+        if (a.flags & SA_RESETHAND) S.act[s].fn = SIG_DFL;
+        u64 before = S.mask;
+        S.mask |= a.mask | (a.flags & SA_NODEFER ? 0 : BIT(s));
+        if (a.flags & SA_SIGINFO) {
+            siginfo_t info = {.si_signo = s};
+            ucontext_t context;
+            memset(&context, 0, sizeof context);
+            ((void (*)(int, siginfo_t *, void *))(void *)a.fn)(s, &info, &context);
+        } else a.fn(s);
+        S.mask = before;
+    }
+    return go_on;
+}
+
+/* The terminal's modes as one number, for a family to share: what programs here change. */
+static const struct { int field; unsigned bit; } MODES[] = {
+    {0, ICRNL}, {0, IXON}, {1, OPOST}, {1, ONLCR}, {3, ICANON}, {3, ECHO}, {3, ISIG}, {3, IEXTEN}};
+static u64 modes_of(const struct termios *t) {
+    const tcflag_t f[4] = {t->c_iflag, t->c_oflag, t->c_cflag, t->c_lflag};
+    u64 v = (u64)t->c_cc[VMIN] << 8 | (u64)t->c_cc[VTIME] << 16;
+    for (unsigned i = 0; i < sizeof MODES / sizeof *MODES; i++) v |= (u64)!!(f[MODES[i].field] & MODES[i].bit) << i;
+    return v;
+}
+static void set_modes(struct termios *t, u64 v) {
+    tcflag_t *f[4] = {&t->c_iflag, &t->c_oflag, &t->c_cflag, &t->c_lflag};
+    for (unsigned i = 0; i < sizeof MODES / sizeof *MODES; i++)
+        *f[MODES[i].field] = v >> i & 1 ? *f[MODES[i].field] | MODES[i].bit : *f[MODES[i].field] & ~MODES[i].bit;
+    t->c_cc[VMIN] = v >> 8 & 255;
+    t->c_cc[VTIME] = v >> 16 & 255;
+}
+static u64 front_group(void) { return S.front ? shared(S.front) : S.front_group; }
+static struct termios *modes(void) {
+    if (S.modes) set_modes(&S.tio, shared(S.modes));
+    return &S.tio;
+}
 
 /* ---- the terminal's screen ---- */
 
@@ -282,6 +416,14 @@ static void put(unsigned char c) {
 }
 
 static long tty_write(const unsigned char *b, u64 n) {
+    if (S.child) {
+        for (u64 at = 0; at < n;) {
+            long k = pipe_write(S.out, b + at, n - at, 1);
+            if (k < 0) return at ? (long)at : -EIO;
+            at += (u64)k;
+        }
+        return (long)n;
+    }
     open_window();
     S.printed = 1;
     for (u64 i = 0; i < n; i++) put(b[i]);
@@ -307,6 +449,7 @@ static void take(struct event e) {
         say("window closed, exiting", "");
         exit_task();
     } else if (e.kind == EV_KEY) key(e.a);
+    else if (e.kind == EV_COPY && e.b) put_in(e.a ? "\x18" : "\x03");       /* Ctrl-X, Ctrl-C: there is nothing to select */
     else if (e.kind == EV_PASTE) {
         char t[17] = {0};
         paste_text(e, t);
@@ -315,8 +458,21 @@ static void take(struct event e) {
 }
 
 /* Wait for input: for good, or `ms`. Whether there is any. */
+static void pump(void);
 static int wait_input(long ms) {
+    if (S.child) {                              /* the first program puts them in the pipe */
+        for (u64 end = millis() + (u64)(ms < 0 ? 0 : ms);;) {
+            struct res r = ask(P_STATE, (u64)S.keys - 1, 0, 0);
+            if (r.x[1] != P_OK || r.x[2] || (r.x[3] & STATE_NO_WRITER)) return 1;
+            if (ms >= 0 && millis() >= end) return 0;
+            sleep_ms(10);
+        }
+    }
     open_window();
+    if (S.out && ms < 0) {                      /* a child may still print */
+        while (!S.ilen) { pump(); if (!S.ilen) wait_input(20); }
+        return 1;
+    }
     u64 end = millis() + (u64)(ms < 0 ? 0 : ms);
     while (!S.ilen) {
         int d = S.dirty;
@@ -330,6 +486,22 @@ static int wait_input(long ms) {
     return 1;
 }
 
+/* Ctrl-C among the keys that came: it stops the children, and is SIGINT here if the program
+   catches that. Whether there was one. */
+static int ctrl_c(void) {
+    if (S.child || !S.ilen || (!S.out && !catches(SIGINT)) || !(modes()->c_lflag & ISIG)) return 0;
+    for (int i = 0; i < S.ilen; i++)
+        if (S.in[(S.ihead + i) % INPUT] == 3) {
+            S.ilen = 0;
+            tty_write((const unsigned char *)"^C\n", __leanos_shell ? 2 : 3);       /* a shell ends the line itself */
+            u64 g = front_group();
+            if (S.out) ask(P_KILL, g == 1 ? 0 : PROC_GROUP | g, SIGINT, 0);
+            if (g == 1 && catches(SIGINT)) raise_here(SIGINT);
+            return 1;
+        }
+    return 0;
+}
+
 static int next_in(void) {
     int c = S.in[S.ihead];
     S.ihead = (S.ihead + 1) % INPUT;
@@ -337,13 +509,127 @@ static int next_in(void) {
     return c;
 }
 
-static long tty_read(unsigned char *b, u64 n) {
-    static unsigned char typed[256];            /* a line, in canonical mode */
-    static int len, at;
+/* A line being typed, in canonical mode: drawn into the cells itself, since it may be longer than a
+   row. (x0, y0) is where it starts. */
+static struct {
+    unsigned char b[LINE_MAX_];
+    int len, pos, at;                           /* at: how much of a finished line was read */
+    int x0, y0, shown;
+    char past[NHIST][HIST_LINE], draft[HIST_LINE];
+    int npast, back;                            /* back: how many lines up from the draft */
+} L;
+
+/* Draw it from character `from` on, and the cursor in its place. */
+static void line_show(int from) {
+    if (!(S.tio.c_lflag & ECHO)) return;
+    int end = L.x0 + (L.len > L.shown ? L.len : L.shown);
+    for (; L.y0 + (L.x0 + L.len) / COLS > ROWS - 1; L.y0--) scroll();
+    for (int k = L.x0 + from; k < end; k++) {
+        int y = L.y0 + k / COLS, i = k - L.x0;
+        if (y < 0 || y >= ROWS) continue;
+        unsigned char c = i < L.len ? L.b[i] : ' ';
+        S.cell[y][k % COLS] = (struct cell){c < 32 ? ' ' : c, S.fg, S.bg, S.bold};
+        S.touched |= 1u << y;
+    }
+    L.shown = L.len;
+    S.wrap = 0;
+    S.x = (L.x0 + L.pos) % COLS;
+    S.y = clamp(L.y0 + (L.x0 + L.pos) / COLS, ROWS - 1);
+    draw();
+}
+static void line_cut(int from, int to) {
+    memmove(L.b + from, L.b + to, (size_t)(L.len - to));
+    L.len -= to - from;
+    L.pos = from;
+    line_show(from);
+}
+static void line_set(const char *t) {
+    L.len = L.pos = (int)strlen(t);
+    memcpy(L.b, t, (size_t)L.len);
+    line_show(0);
+}
+/* Another line from before: `by` 1 further back, -1 nearer. */
+static void line_past(int by) {
+    int to = L.back + by;
+    if (to < 0 || to > L.npast || to > NHIST) return;
+    if (!L.back) {
+        int n = L.len < HIST_LINE - 1 ? L.len : HIST_LINE - 1;
+        memcpy(L.draft, L.b, (size_t)n);
+        L.draft[n] = 0;
+    }
+    L.back = to;
+    line_set(to ? L.past[(L.npast - to) % NHIST] : L.draft);
+}
+static void line_keep(void) {
+    if (!L.len || L.len >= HIST_LINE || !(S.tio.c_lflag & ECHO)) return;
+    L.b[L.len] = 0;
+    if (L.npast && !strcmp(L.past[(L.npast - 1) % NHIST], (char *)L.b)) return;
+    strcpy(L.past[L.npast++ % NHIST], (char *)L.b);
+}
+
+/* One key of it. 1 the line is done, 2 the input is at its end. `mine`: it is for this program, not
+   for a child, and the arrows bring its lines back. */
+static int line_key(int c, int mine) {
+    if (c == 27) {
+        if (!S.ilen || (c = next_in()) != '[') return 0;
+        int n = 0;
+        while (S.ilen && (c = next_in()) < '@') if (c >= '0' && c <= '9') n = c - '0';
+        c = c == 'A' ? 16 : c == 'B' ? 14 : c == 'C' ? 6 : c == 'D' ? 2 : c == 'H' ? 1 : c == 'F' ? 5 : c == '~' && n == 3 ? 256 : 0;
+    }
+    if (c == 4 && !L.len) return 2;
+    if (c == 4) c = 256;
+    int word = L.pos;
+    switch (c) {
+    case '\r': case '\n':
+        if (mine) line_keep();
+        L.pos = L.len;
+        line_show(L.len);
+        L.b[L.len++] = '\n';
+        if (S.tio.c_lflag & ECHO) tty_write((const unsigned char *)"\n", 1);
+        return 1;
+    case 1: L.pos = 0; break;
+    case 5: L.pos = L.len; break;
+    case 2: if (L.pos) L.pos--; break;
+    case 6: if (L.pos < L.len) L.pos++; break;
+    case 8: case 127: if (L.pos) line_cut(L.pos - 1, L.pos); return 0;
+    case 256: if (L.pos < L.len) line_cut(L.pos, L.pos + 1); return 0;
+    case 11: L.len = L.pos; break;
+    case 21: line_cut(0, L.pos); return 0;
+    case 23:
+        while (word && L.b[word - 1] == ' ') word--;
+        while (word && L.b[word - 1] != ' ') word--;
+        line_cut(word, L.pos);
+        return 0;
+    case 16: if (mine) line_past(1); return 0;
+    case 14: if (mine) line_past(-1); return 0;
+    default:
+        if ((c < 32 && c != '\t') || c > 255 || L.len >= LINE_MAX_ - 2) return 0;
+        memmove(L.b + L.pos + 1, L.b + L.pos, (size_t)(L.len - L.pos));
+        L.b[L.pos++] = (unsigned char)c;
+        L.len++;
+        line_show(L.pos - 1);
+        return 0;
+    }
+    line_show(L.pos < L.len ? L.pos : L.len);
+    return 0;
+}
+
+static long tty_read(unsigned char *b, u64 n, int mine) {
     if (!n) return 0;
+    if (S.child) {
+        if (ask(P_GROUP, 0, 0, 0).x[2] != front_group()) return -EIO;     /* a job in the background */
+        struct termios *t = modes();
+        if (!(t->c_lflag & ICANON) && !t->c_cc[VMIN] && !wait_input(t->c_cc[VTIME] * 100)) return 0;
+        long k = pipe_read(S.keys, b, n, 1);
+        return k < 0 ? 0 : k;
+    }
+    modes();
     if (!(S.tio.c_lflag & ICANON)) {
         int min = S.tio.c_cc[VMIN], tenths = S.tio.c_cc[VTIME];
-        if (!wait_input(min ? -1 : tenths * 100)) return 0;
+        do {
+            if (!wait_input(min ? -1 : tenths * 100)) return 0;
+            if (ctrl_c() && (heard() || !mine)) return -EINTR;
+        } while (!S.ilen);
         u64 k = 0;
         while (k < n && S.ilen) {
             int c = next_in();
@@ -351,30 +637,69 @@ static long tty_read(unsigned char *b, u64 n) {
         }
         return (long)k;
     }
-    if (at == len) {
-        at = len = 0;
-        for (;;) {
+    if (L.at == L.len) {
+        L.at = L.len = L.pos = L.shown = L.back = 0;
+        open_window();
+        if (S.wrap) { S.wrap = 0; S.x = 0; newline(); }
+        int x = L.x0 = S.x, y = L.y0 = S.y;
+        for (int done = 0; !done;) {
             wait_input(-1);
-            int c = next_in();
-            if (c == 27) {                      /* an arrow, or the like: nothing to do with a line */
-                while (S.ilen && (c = next_in()) != 0 && (c == '[' || c < '@')) {}
+            if (ctrl_c()) {
+                L.at = L.len = L.pos = L.shown = 0;
+                if (heard() || !mine) return -EINTR;
+                x = L.x0 = S.x, y = L.y0 = S.y;
                 continue;
             }
-            if (c == '\r') c = '\n';
-            if (c == 4) { if (!len) return 0; break; }
-            if (c == 127 || c == 8) {
-                if (len) { len--; if (S.tio.c_lflag & ECHO) tty_write((const unsigned char *)"\b \b", 3); }
-                continue;
-            }
-            if ((c < 32 && c != '\n' && c != '\t') || len == (int)sizeof typed - 1 + (c == '\n')) continue;
-            typed[len++] = (unsigned char)c;
-            if (S.tio.c_lflag & ECHO) { unsigned char e = (unsigned char)c; tty_write(&e, 1); }
-            if (c == '\n') break;
+            if (S.x != x || S.y != y) { L.x0 = S.x; L.y0 = S.y; L.shown = 0; line_show(0); }     /* a child printed */
+            done = line_key(next_in(), mine);
+            x = S.x, y = S.y;
+            if (done == 2) return 0;
         }
     }
     u64 k = 0;
-    while (k < n && at < len) b[k++] = typed[at++];
+    while (k < n && L.at < L.len) b[k++] = L.b[L.at++];
     return (long)k;
+}
+
+/* What the first program does for its children while it waits: draw what they printed, and
+   hand them what is typed, a line once one of them reads, or key by key when the terminal is raw.
+   Ctrl-C stops them all. */
+static void pump(void) {
+    if (S.child || !S.out) return;
+    static unsigned char b[2048];
+    for (long k; (k = pipe_read(S.out, b, sizeof b, 0)) > 0;) tty_write(b, (u64)k);
+    if (!S.open) return;
+    int d = S.dirty;
+    S.dirty = 0;
+    for (struct event e; e = app_poll(d), e.kind != EV_NONE; d = 0) take(e);
+}
+static void hand_keys(void) {
+    if (S.child || !S.out || !S.ilen) {
+        if (S.child || !S.out) return;
+        struct res r = ask(P_STATE, (u64)S.keys - 1, 0, 0);
+        if (S.open || !(r.x[3] & STATE_READER_WAITS)) return;
+        open_window();                          /* a child reads: there must be a window to type in */
+        return;
+    }
+    if (ctrl_c()) return;
+    struct termios *t = modes();
+    unsigned char b[256];
+    if (t->c_lflag & ICANON) {
+        if (!(ask(P_STATE, (u64)S.keys - 1, 0, 0).x[3] & STATE_READER_WAITS)) return;
+        long k = tty_read(b, sizeof b, 0);
+        if (k >= 0) pipe_write(S.keys, b, (u64)k, 0);
+    } else {
+        t->c_cc[VMIN] = 1;
+        long k = tty_read(b, sizeof b, 0);
+        if (k > 0) pipe_write(S.keys, b, (u64)k, 0);
+    }
+}
+
+/* Wait a little for something a child does, serving its terminal meanwhile. */
+static void serve_children(void) {
+    pump();
+    hand_keys();
+    sleep_ms(10);
 }
 
 /* ---- files ---- */
@@ -395,11 +720,9 @@ static long err_of(u64 st) {
 }
 
 /* A Unix name as the file server's: no "." or "..", and no // . 0 if it is too long. */
-static int name_of(const char *from, char to[FS_PATH_MAX + 1]) {
+static int name_in(const char *base, const char *from, char to[FS_PATH_MAX + 1]) {
     int n = 0;
-    if (from[0] != '/') {
-        for (; S.cwd[n]; n++) to[n] = S.cwd[n];
-    }
+    if (from[0] != '/') for (; base[n]; n++) to[n] = base[n];
     while (*from) {
         while (*from == '/') from++;
         int k = 0;
@@ -420,6 +743,8 @@ static int name_of(const char *from, char to[FS_PATH_MAX + 1]) {
     return 1;
 }
 
+static int name_of(const char *from, char to[FS_PATH_MAX + 1]) { return name_in(S.cwd, from, to); }
+
 static long stat_of(const char *path, u64 *size, u64 *kind) {
     fs_path(&S.fs, path);
     struct res r = fs_call(&S.fs, FS_STAT, 0);
@@ -430,6 +755,14 @@ static long stat_of(const char *path, u64 *size, u64 *kind) {
 
 static struct file *file_of(long fd) {
     return fd >= 0 && fd < NFDS && S.fd[fd] ? &S.f[S.fd[fd] - 1] : 0;
+}
+
+/* A name as the ...at() calls give it: from the folder open at `dir`, or the one the program is in. */
+static long name_at(long dir, const char *from, char to[FS_PATH_MAX + 1]) {
+    struct file *d = (int)dir == AT_FDCWD || from[0] == '/' ? 0 : file_of(dir);
+    if ((int)dir != AT_FDCWD && from[0] != '/' && !d) return -EBADF;
+    if (d && d->type != T_DIR) return -ENOTDIR;
+    return name_in(d ? d->path : S.cwd, from, to) ? 0 : -ENAMETOOLONG;
 }
 
 /* A descriptor, the first free from `from`, for file k. */
@@ -453,7 +786,10 @@ static long do_close(long fd) {
     struct file *f = file_of(fd);
     if (!f) return -EBADF;
     S.fd[fd] = 0;
+    S.closing &= ~(1u << fd);
     if (--f->refs) return 0;
+    if (f->obj) ask(P_CLOSE, (u64)f->obj - 1, f->type != T_PIPE ? 3 : (f->flags & O_ACCMODE) == O_WRONLY ? 2 : 1, 0);
+    f->obj = 0;
     if (f->type == T_SOCK && f->path[0] && S.conn) {
         net_call(&S.net, NET_CLOSE, (u64)S.conn - 1, 0);
         S.conn = 0;
@@ -462,14 +798,20 @@ static long do_close(long fd) {
     return 0;
 }
 
-static long do_open(const char *name, long flags) {
+static long do_open(long dir, const char *name, long flags) {
     int k = free_file();
     if (k < 0) return -EMFILE;
     struct file *f = &S.f[k];
-    if (!strcmp(name, "/dev/tty")) return fd_for(0, 0);
-    if (!name_of(name, f->path)) return -ENAMETOOLONG;
+    if (!strcmp(name, "/dev/tty")) return S.f[0].type ? fd_for(0, 0) : -ENXIO;
+    if (!strcmp(name, "/dev/null")) {
+        long fd = fd_for(k, 0);
+        if (fd >= 0) *f = (struct file){.type = T_NULL, .refs = 1, .flags = (int)(flags & O_ACCMODE)};
+        return fd;
+    }
     u64 size = 0, kind = FS_DIR;
-    long e = f->path[0] ? stat_of(f->path, &size, &kind) : 0;
+    long e = name_at(dir, name, f->path);
+    if (e) return e;
+    e = f->path[0] ? stat_of(f->path, &size, &kind) : 0;
     if (e == -ENOENT && (flags & O_CREAT)) { kind = FS_FILE; e = err_of(fs_write(&S.fs, f->path, "", 0)); }
     else if (e == 0 && (flags & O_CREAT) && (flags & O_EXCL)) return -EEXIST;
     else if (e == 0 && kind == FS_DIR && (flags & O_ACCMODE) != O_RDONLY) return -EISDIR;
@@ -481,6 +823,8 @@ static long do_open(const char *name, long flags) {
     f->type = kind == FS_DIR ? T_DIR : T_FILE;
     f->flags = (int)(flags & (O_ACCMODE | O_APPEND));
     f->off = 0;
+    f->obj = 0;
+    if (flags & O_CLOEXEC) S.closing |= 1u << fd;
     return fd;
 }
 
@@ -685,14 +1029,44 @@ struct hostent *gethostbyname(const char *name) {
     return &h;
 }
 
+/* A pipe's end. The first program does not wait in the server: its children may need the
+   terminal before they write or read. */
+static long pipe_io(struct file *f, char *b, u64 n, int writes) {
+    if ((f->flags & O_ACCMODE) != (writes ? O_WRONLY : O_RDONLY)) return -EBADF;
+    int how = !(f->flags & O_NONBLOCK) && S.child;
+    for (u64 done = 0; n;) {
+        long k = writes ? pipe_write(f->obj, b + done, n - done, how) : pipe_read(f->obj, b, n, how);
+        if (k == -EAGAIN && !(f->flags & O_NONBLOCK)) {
+            serve_children();
+            if (heard()) return done ? (long)done : -EINTR;
+            continue;
+        }
+        if (k == -EPIPE && (S.child || catches(SIGPIPE))) raise_here(SIGPIPE);
+        if (k < 0) return done ? (long)done : k;
+        done += (u64)k;
+        if (!writes || done == n || (f->flags & O_NONBLOCK)) return (long)done;
+    }
+    return 0;
+}
+
+/* Where an open file is: once shared with a child, the process server knows. */
+static u64 *place(struct file *f) {
+    if (f->obj) f->off = shared(f->obj);
+    return &f->off;
+}
+static void moved(struct file *f) { if (f->obj) share(f->obj, f->off); }
+
 static long do_read(long fd, char *b, u64 n) {
     struct file *f = file_of(fd);
     if (!f) return -EBADF;
-    if (f->type == T_TTY) return tty_read((unsigned char *)b, n);
+    if (f->type == T_PIPE) return pipe_io(f, b, n, 0);
+    if (f->type == T_NULL) return 0;
+    if (f->type == T_TTY) return tty_read((unsigned char *)b, n, 1);
     if (f->type == T_SOCK) return sock_read(f, b, n, 0);
     if (f->type == T_DIR) return -EISDIR;
     if ((f->flags & O_ACCMODE) == O_WRONLY) return -EBADF;
     u64 done = 0;
+    place(f);
     while (done < n) {
         fs_path(&S.fs, f->path);
         fs_offset(&S.fs, f->off);
@@ -704,15 +1078,30 @@ static long do_read(long fd, char *b, u64 n) {
         f->off += k;
         done += k;
     }
+    moved(f);
     return (long)done;
+}
+
+/* A program that only prints hears its window's close button and Ctrl-C all the same. */
+static void look_at_keys(void) {
+    if (S.child || !S.open || millis() < S.polled + 50) return;
+    S.polled = millis();
+    for (struct event e; e = app_poll(S.dirty), S.dirty = 0, e.kind != EV_NONE;) take(e);
+    ctrl_c();
 }
 
 static long do_write(long fd, const char *b, u64 n) {
     struct file *f = file_of(fd);
     if (!f) return -EBADF;
-    if (f->type == T_TTY) return tty_write((const unsigned char *)b, n);
+    if (f->type == T_TTY) {
+        look_at_keys();
+        return tty_write((const unsigned char *)b, n);
+    }
+    if (f->type == T_PIPE) return pipe_io(f, (char *)b, n, 1);
+    if (f->type == T_NULL) return (long)n;
     if (f->type == T_SOCK) return sock_write(f, b, n);
     if ((f->flags & O_ACCMODE) == O_RDONLY) return -EBADF;
+    place(f);
     if (f->flags & O_APPEND) {
         u64 kind;
         long e = stat_of(f->path, &f->off, &kind);
@@ -725,6 +1114,7 @@ static long do_write(long fd, const char *b, u64 n) {
         f->off += k;
         done += k;
     }
+    moved(f);
     return (long)n;
 }
 
@@ -759,6 +1149,7 @@ static long do_truncate(long fd, u64 len) {
     }
     f->flags = access;
     f->off = at;
+    moved(f);
     return e;
 }
 
@@ -771,19 +1162,34 @@ static void fill_stat(struct kstat *s, u64 size, u64 kind) {
     s->st_blocks = (blkcnt_t)((size + 511) / 512);
 }
 
+/* A file's number: its path's hash. Programs tell files apart by it (cp, du). */
+static void fill_ino(struct kstat *s, const char *path) {
+    u64 h = 0xcbf29ce484222325UL;
+    for (; *path; path++) h = (h ^ (unsigned char)*path) * 0x100000001b3UL;
+    s->st_ino = h | 1;
+    s->st_dev = 1;
+}
+
 static long do_ioctl(long fd, u64 op, void *arg) {
     struct file *f = file_of(fd);
     if (!f) return -EBADF;
-    if (op == FIONREAD) { *(int *)arg = f->type == T_SOCK ? (net_fill(), S.netlen) : f->type == T_TTY ? S.ilen : 0; return 0; }
+    if (op == FIONREAD) { *(int *)arg = f->type == T_SOCK ? (net_fill(), S.netlen) : f->type == T_TTY ? S.ilen : f->type == T_PIPE ? (int)ask(P_STATE, (u64)f->obj - 1, 0, 0).x[2] : 0; return 0; }
     if (op == FIONBIO) { f->flags = *(int *)arg ? f->flags | O_NONBLOCK : f->flags & ~O_NONBLOCK; return 0; }
     if (f->type != T_TTY) return -ENOTTY;
     if (op == TIOCGWINSZ) {
         *(struct winsize *)arg = (struct winsize){.ws_row = ROWS, .ws_col = COLS, .ws_xpixel = WW, .ws_ypixel = WH};
         return 0;
     }
-    if (op == TCGETS) { memcpy(arg, &S.tio, offsetof(struct termios, c_cc) + 19); return 0; }   /* the kernel's NCCS */
+    if (op == TIOCGPGRP) { *(int *)arg = (int)front_group(); return 0; }
+    if (op == TIOCSPGRP) {
+        S.front_group = (u64)*(int *)arg;
+        if (S.front) share(S.front, S.front_group);
+        return 0;
+    }
+    if (op == TCGETS) { memcpy(arg, modes(), offsetof(struct termios, c_cc) + 19); return 0; }   /* the kernel's NCCS */
     if (op >= TCSETS && op <= TCSETSF) {
         memcpy(&S.tio, arg, offsetof(struct termios, c_cc) + 19);
+        if (S.modes) share(S.modes, modes_of(&S.tio));
         if (!(S.tio.c_lflag & ICANON)) S.raw_used = 1;
         if (op == TCSETSF) S.ilen = 0;
         return 0;
@@ -791,13 +1197,225 @@ static long do_ioctl(long fd, u64 op, void *arg) {
     return -ENOTTY;
 }
 
+/* ---- processes ---- */
+
+/* A process other than the first ends with an answer for whoever waits for it. */
+__attribute__((noreturn)) static void end_process(int status) {
+    ask(P_EXIT, (u64)status, 0, 0);
+    exit_task();
+    for (;;) {}
+}
+
+/* Where a fork goes on, in the parent and in its copy: like setjmp, with the thread pointer.
+   0 the first time, the copy's process number in the copy. */
+__attribute__((used)) u64 __leanos_fork_point[23];
+__attribute__((returns_twice)) u64 __leanos_fork_here(void);
+/* fork_child: the copy's first instructions after START's answer (x2: its number). Nothing on
+   the stack is its own yet. Both in assembly of their own, which the compiler cannot see into. */
+void __leanos_fork_child(void);
+__asm__(".section .text.leanos_fork,\"ax\"\n.global __leanos_fork_here, __leanos_fork_child\n"
+        "__leanos_fork_here:\n adrp x0, __leanos_fork_point\n add x0, x0, :lo12:__leanos_fork_point\n"
+        "stp x19, x20, [x0]\n stp x21, x22, [x0, #16]\n stp x23, x24, [x0, #32]\n stp x25, x26, [x0, #48]\n"
+        "stp x27, x28, [x0, #64]\n stp x29, x30, [x0, #80]\n mov x9, sp\n mrs x10, tpidr_el0\n stp x9, x10, [x0, #96]\n"
+        "stp d8, d9, [x0, #112]\n stp d10, d11, [x0, #128]\n stp d12, d13, [x0, #144]\n stp d14, d15, [x0, #160]\n"
+        "mov x0, #0\n ret\n"
+        "__leanos_fork_child:\n adrp x0, __leanos_fork_point\n add x0, x0, :lo12:__leanos_fork_point\n"
+        "ldp x19, x20, [x0]\n ldp x21, x22, [x0, #16]\n ldp x23, x24, [x0, #32]\n ldp x25, x26, [x0, #48]\n"
+        "ldp x27, x28, [x0, #64]\n ldp x29, x30, [x0, #80]\n ldp x9, x10, [x0, #96]\n mov sp, x9\n msr tpidr_el0, x10\n"
+        "ldp d8, d9, [x0, #112]\n ldp d10, d11, [x0, #128]\n ldp d12, d13, [x0, #144]\n ldp d14, d15, [x0, #160]\n"
+        "mov x0, x2\n ret\n.text\n");
+
+/* The fonts, the heap's second part and the two servers' buffer: what a program maps when it starts,
+   and a copy for itself. */
+static int map_spare(void) {
+    app_assets();
+    struct res more = sys(SYS_DERIVE, SPARE, R | W, FONT_PAGES, FS_BUF_OFFSET - FONT_PAGES, 0);
+    struct res buf = sys(SYS_DERIVE, SPARE, R | W, FS_BUF_OFFSET, FS_BUF_PAGES, 0);
+    S.fs.cap = buf.status == OK ? buf.x[1] + 1 : 0;
+    S.net.cap = 0;
+    return more.status == OK && sys2(SYS_MAP, more.x[1], MORE_HEAP).status == OK;
+}
+
+static int new_object(u64 kind, u64 v) {
+    struct res r = ask(kind, v, 0, 0);
+    return r.x[1] == P_OK ? (int)r.x[2] + 1 : 0;
+}
+
+/* With no room for one more, it waits a second: a pipeline's first programs are often done by then. */
+#define FORK_TRIES 20
+static long do_fork(void) {
+    int tries = 0;
+    if (S.brk > LARGE_END) return -ENOMEM;      /* a copy has the large run, not the spare one */
+    if (!S.child && !S.out) {                   /* the first child: its terminal */
+        S.out = new_object(P_PIPE, 0);
+        S.keys = new_object(P_PIPE, 0);
+        S.modes = new_object(P_VALUE, modes_of(&S.tio));
+        S.front = new_object(P_VALUE, S.front_group);
+        if (!S.out || !S.keys || !S.modes || !S.front) return -EAGAIN;
+    }
+    for (int k = 0; k < NFILES; k++)            /* one place in each open file, for both */
+        if (S.f[k].type == T_FILE && !S.f[k].obj && !(S.f[k].obj = new_object(P_VALUE, S.f[k].off))) return -EAGAIN;
+    extern char __more_size[];                  /* the second code run's, from posix.ld */
+again:                                          /* the server makes one copy at a time */
+    if (sys(SYS_CALL, PROC_ENDPOINT, P_LEND, 0, FIRST_IMAGE, 0 + 1).x[1] != P_OK) return -EAGAIN;
+    if (sys(SYS_CALL, PROC_ENDPOINT, P_LEND, 1, (u64)__more_size, 7 + 1).x[1] != P_OK) { sleep_ms(10); goto again; }
+    u64 pid = __leanos_fork_here();
+    if (pid) {
+        map_spare();
+        S.child = 1;
+        S.open = 0;
+        S.ilen = 0;
+        S.pid = (long)pid;
+        S.children = S.ended = 0;
+        S.pending = 0;
+        if (ignored()) ask(P_IGNORE, ignored(), 0, 0);
+        S.conn = 0;                             /* the network stays with the parent */
+        return 0;
+    }
+    struct res r = sys(SYS_CALL, PROC_ENDPOINT, P_FORK, FIRST_IMAGE + (u64)__more_size, (S.brk + 4095 - PAGE(2048)) / 4096, LARGE + 1);
+    if (r.status == OK && r.x[1] == P_AGAIN) { sleep_ms(10); goto again; }
+    if (r.status == OK && r.x[1] == P_FULL && tries++ < FORK_TRIES && !heard()) {
+        for (int i = 0; i < 5; i++) if (S.out && !S.child) serve_children(); else sleep_ms(10);
+        goto again;
+    }
+    if (r.status != OK || r.x[1] != P_OK) return -EAGAIN;
+    S.children++;
+    return (long)r.x[2];
+}
+
+/* What exec passes on, after struct proc_exec's head: this program's files and folder, then
+   the counts, then the strings. */
+struct passed {
+    struct file f[NFILES];
+    unsigned char fd[NFDS];
+    char own[FS_PATH_MAX + 1], cwd[FS_PATH_MAX + 1];
+    int out, keys, modes, front, argc, envc;
+    u64 ignored;
+    char text[];
+};
+
+__attribute__((noreturn)) static void done(long code);
+static long do_wait(long pid, int *status, long how);
+static long do_exec(const char *name, char *const *argv, char *const *envp) {
+    char path[FS_PATH_MAX + 1];
+    u64 size, kind;
+    if (!name_of(name, path)) return -ENAMETOOLONG;
+    if (!S.child) {                             /* the first program keeps the window: a copy goes on */
+        long pid = do_fork();
+        int status = 0;
+        if (pid < 0) return pid;
+        if (pid) { do_wait(pid, &status, 0); done(WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status)); }
+    }
+    long e = stat_of(path, &size, &kind);
+    if (e) return e;
+    if (kind != FS_FILE) return -EACCES;
+    if (strncmp(path, "bin/", 4)) return -ENOEXEC;     /* a shell reads it as a script then */
+    struct proc_exec *x = (struct proc_exec *)S.fs.buf;
+    struct passed *p = (struct passed *)x->rest;
+    memset(x, 0, sizeof *x + sizeof *p);
+    strcpy(x->path, path);
+    memcpy(p->f, S.f, sizeof S.f);
+    memcpy(p->fd, S.fd, sizeof S.fd);
+    for (int fd = 0; fd < NFDS; fd++) {
+        if (!(S.closing >> fd & 1) || !p->fd[fd]) continue;
+        struct file *f = &p->f[p->fd[fd] - 1];
+        p->fd[fd] = 0;
+        if (--f->refs) continue;
+        if (f->obj) {
+            unsigned bit = 1u << (f->obj - 1);
+            if (f->type != T_PIPE || (f->flags & O_ACCMODE) == O_RDONLY) x->close_read |= bit;
+            if (f->type != T_PIPE || (f->flags & O_ACCMODE) == O_WRONLY) x->close_write |= bit;
+        }
+        *f = (struct file){0};
+    }
+    strcpy(p->own, S.own);
+    strcpy(p->cwd, S.cwd);
+    p->out = S.out, p->keys = S.keys, p->modes = S.modes, p->front = S.front;
+    p->ignored = ignored();
+    u64 at = 0, room = PROC_CHUNK - sizeof *x - sizeof *p;
+    for (int list = 0; list < 2; list++)
+        for (char *const *a = list ? envp : argv; a && *a; a++) {
+            u64 n = strlen(*a) + 1;
+            if (n > room - at) return -E2BIG;
+            memcpy(p->text + at, *a, n);
+            at += n;
+            if (list) p->envc++; else p->argc++;
+        }
+    if (p->argc + p->envc > NSTRINGS) return -E2BIG;
+    u64 st = ask(P_EXEC, 0, 0, 1).x[1];         /* no answer if it went well */
+    return st == P_NOT_FOUND ? -ENOENT : st == P_NOT_PROGRAM ? -ENOEXEC : -EIO;
+}
+
+static long do_wait(long pid, int *status, long how) {
+    for (;;) {
+        int here = !S.child;                    /* the first program serves the terminal while it waits */
+        struct res r = ask(P_WAIT, pid > 0 ? (u64)pid : 0, here || (how & WNOHANG), 0);
+        if (r.x[1] != P_OK) return -ECHILD;
+        if (r.x[2]) {
+            S.children--;
+            if (S.ended) S.ended--;
+            pump();
+            if (status) *status = (int)r.x[3];
+            return (long)r.x[2];
+        }
+        if (how & WNOHANG) { pump(); return 0; }
+        serve_children();
+        if (heard()) return -EINTR;
+    }
+}
+
+static long do_kill(long pid, long sig) {
+    if (sig < 0 || sig > 64) return -EINVAL;
+    int fatal = sig && ends_it(sig);
+    if (pid == S.pid) { raise_here((int)sig); return 0; }
+    if (pid <= 0 && pid != -1) {                /* a group */
+        u64 own = S.child ? ask(P_GROUP, 0, 0, 0).x[2] : 1, g = pid ? (u64)-pid : own;
+        if (g == own) raise_here((int)sig);
+        long r = (long)ask(P_KILL, PROC_GROUP | g, fatal ? (u64)sig : 0, 0).x[1];
+        return r == P_OK || g == own ? 0 : -ESRCH;
+    }
+    return ask(P_KILL, pid > 0 ? (u64)pid : 0, fatal ? (u64)sig : 0, 0).x[1] == P_OK ? 0 : -ESRCH;
+}
+
+static long do_pipe(int *fd, long flags) {
+    int a = free_file(), b = a + 1;
+    while (b < NFILES && S.f[b].type) b++;
+    if (a < 0 || b >= NFILES) return -EMFILE;
+    int obj = new_object(P_PIPE, 0);
+    if (!obj) return -ENFILE;
+    S.f[a] = (struct file){.type = T_PIPE, .flags = O_RDONLY | (int)(flags & O_NONBLOCK), .obj = obj};
+    S.f[b] = (struct file){.type = T_PIPE, .flags = O_WRONLY | (int)(flags & O_NONBLOCK), .obj = obj};
+    long r = fd_for(a, 0), w = r < 0 ? r : fd_for(b, 0);
+    if (w < 0) {
+        if (r >= 0) S.fd[r] = 0;
+        S.f[a] = S.f[b] = (struct file){0};
+        ask(P_CLOSE, (u64)obj - 1, 3, 0);
+        return w;
+    }
+    if (flags & O_CLOEXEC) S.closing |= 1u << r | 1u << w;
+    fd[0] = (int)r, fd[1] = (int)w;
+    return 0;
+}
+
+/* musl's own of these two make the system call themselves, and share the parent's memory. */
+int __clone(int (*fn)(void *), void *stack, int flags, void *arg, ...) {
+    (void)stack; (void)flags;
+    long r = do_fork();
+    if (r == 0) _exit(fn(arg));
+    return (int)r;
+}
+pid_t vfork(void) { return fork(); }
+pid_t wait3(int *status, int how, struct rusage *use) { if (use) memset(use, 0, sizeof *use); return waitpid(-1, status, how); }
+
 /* The program is done. One that only printed leaves its window up until a key. */
-static void done(long code) {
+__attribute__((noreturn)) static void done(long code) {
     struct line l = {.n = 0};
     put_dec(&l, (u64)(code & 255));
     l.b[l.n] = 0;
     say("exit ", l.b);
-    if (S.open && (!S.raw_used || code)) {
+    if (S.child) end_process((int)(code & 255) << 8);
+    if (S.out) pump();                          /* what the last of them printed */
+    if (S.open && (!S.raw_used || code) && !__leanos_shell) {
         S.tio.c_lflag &= ~(tcflag_t)(ICANON | ECHO);
         S.tio.c_oflag |= OPOST;
         S.ilen = 0;
@@ -806,6 +1424,7 @@ static void done(long code) {
         wait_input(-1);
     }
     exit_task();
+    for (;;) {}
 }
 
 /* The time zone chosen in Settings, as TZ says one: "<+0530>-5:30". musl looks at TZ whenever it
@@ -827,8 +1446,22 @@ static void set_zone(void) {
     strcpy(S.tz, z ? l.b : "TZ=UTC0");
 }
 
+static long answer_to(long n, long a, long b, long c, long d, long e);
 long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
-    (void)e; (void)f;
+    (void)f;
+    for (;;) {
+        long r = answer_to(n, a, b, c, d, e);
+        if (n == SYS_read || n == SYS_wait4) notice_children();
+        if (!(S.pending & ~S.mask)) return r;
+        int go_on = deliver();
+        /* dash holds SIGINT back while it reads and, interrupted, reads again: the next line would be
+           lost to it. An empty line lets it go on to its prompt. */
+        if (__leanos_shell && n == SYS_read && r == -EINTR && !go_on && c > 0) { *(char *)b = '\n'; return 1; }
+        if (!(go_on && r == -EINTR && (n == SYS_read || n == SYS_wait4 || n == SYS_write))) return r;
+    }
+}
+
+static long answer_to(long n, long a, long b, long c, long d, long e) {
     switch (n) {
     case SYS_read: return do_read(a, (char *)b, (u64)c);
     case SYS_write: return do_write(a, (const char *)b, (u64)c);
@@ -844,13 +1477,21 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         }
         return done;
     }
-    case SYS_openat: return do_open((const char *)b, c);
+    case SYS_openat: return do_open(a, (const char *)b, c);
     case SYS_close: return do_close(a);
     case SYS_dup: return file_of(a) ? fd_for(S.fd[a] - 1, 0) : -EBADF;
+    case SYS_pipe2: return do_pipe((int *)a, b);
+    case SYS_clone: return (a & 0x100 /* CLONE_VM */) && !(a & 0x4000 /* CLONE_VFORK */) ? -ENOSYS : do_fork();
+    case SYS_execve: return do_exec((const char *)a, (char *const *)b, (char *const *)c);
+    case SYS_wait4: return do_wait(a, (int *)b, c);
+    case SYS_kill: return do_kill(a, b);
+    case SYS_tkill: return do_kill(S.pid, b);
+    case SYS_tgkill: return do_kill(S.pid, c);
     case SYS_dup3:
         if (!file_of(a) || b < 0 || b >= NFDS) return -EBADF;
         if (a == b) return -EINVAL;
         if (file_of(b)) do_close(b);
+        if (c & O_CLOEXEC) S.closing |= 1u << b;
         return fd_for(S.fd[a] - 1, b);
     case SYS_getdents64: return do_getdents(a, (char *)b, (u64)c);
     case SYS_chdir: {
@@ -865,13 +1506,15 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
     case SYS_lseek: {
         struct file *q = file_of(a);
         if (!q) return -EBADF;
-        if (q->type == T_TTY || q->type == T_SOCK) return -ESPIPE;
+        if (q->type == T_TTY || q->type == T_SOCK || q->type == T_PIPE) return -ESPIPE;
+        if (q->type == T_NULL) return 0;
         if (q->type == T_DIR) { if (c != SEEK_SET || b < 0) return -EINVAL; q->off = (u64)b; return b; }
         u64 size = 0, kind;
         if (c == SEEK_END) { long r = stat_of(q->path, &size, &kind); if (r) return r; }
-        long to = b + (c == SEEK_CUR ? (long)q->off : c == SEEK_END ? (long)size : 0);
+        long to = b + (c == SEEK_CUR ? (long)*place(q) : c == SEEK_END ? (long)size : 0);
         if (to < 0) return -EINVAL;
         q->off = (u64)to;
+        moved(q);
         return to;
     }
     case SYS_ftruncate: return b < 0 ? -EINVAL : do_truncate(a, (u64)b);
@@ -883,38 +1526,54 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         if (q->type == T_DIR) kind = FS_DIR;
         else if (q->type == T_FILE) { long r = stat_of(q->path, &size, &kind); if (r) return r; }
         fill_stat((struct kstat *)b, size, kind);
+        if (q->type == T_DIR || q->type == T_FILE) fill_ino((struct kstat *)b, q->path);
         if (q->type == T_SOCK) ((struct kstat *)b)->st_mode = S_IFSOCK | 0600;
+        if (q->type == T_PIPE) ((struct kstat *)b)->st_mode = S_IFIFO | 0600;
         return 0;
     }
     case SYS_newfstatat: {
         const char *name = (const char *)b;
-        if (!name[0]) return __leanos_syscall(SYS_fstat, a, c, 0, 0, 0, 0);
+        if (!name[0]) return answer_to(SYS_fstat, a, c, 0, 0, 0);
         char path[FS_PATH_MAX + 1];
         u64 size, kind;
-        if (!name_of(name, path)) return -ENAMETOOLONG;
-        long r = path[0] ? stat_of(path, &size, &kind) : (size = 0, kind = FS_DIR, 0);
+        long r = name_at(a, name, path);
+        if (r) return r;
+        r = path[0] ? stat_of(path, &size, &kind) : (size = 0, kind = FS_DIR, 0);
         if (!r) fill_stat((struct kstat *)c, size, kind);
+        if (!r) fill_ino((struct kstat *)c, path);
+        if (!r && !strncmp(path, "bin/", 4)) ((struct kstat *)c)->st_mode |= 0111;
         return r;
     }
     case SYS_faccessat: {
         struct kstat s;
-        return __leanos_syscall(SYS_newfstatat, a, b, (long)&s, 0, 0, 0);
+        return answer_to(SYS_newfstatat, a, b, (long)&s, 0, 0);
     }
     case SYS_unlinkat: case SYS_mkdirat: {
         char path[FS_PATH_MAX + 1];
-        if (!name_of((const char *)b, path)) return -ENAMETOOLONG;
-        return err_of(n == SYS_mkdirat ? fs_mkdir(&S.fs, path) : fs_delete(&S.fs, path));
+        long r = name_at(a, (const char *)b, path);
+        u64 size, kind;
+        if (r || n == SYS_mkdirat) return r ? r : err_of(fs_mkdir(&S.fs, path));
+        if ((r = stat_of(path, &size, &kind))) return r;
+        if ((kind == FS_DIR) != !!(c & AT_REMOVEDIR)) return kind == FS_DIR ? -EISDIR : -ENOTDIR;
+        return err_of(fs_delete(&S.fs, path));
     }
     case SYS_renameat: {
         char from[FS_PATH_MAX + 1], to[FS_PATH_MAX + 1];
-        if (!name_of((const char *)b, from) || !name_of((const char *)d, to)) return -ENAMETOOLONG;
+        long r = name_at(a, (const char *)b, from);
+        if (r || (r = name_at(c, (const char *)d, to))) return r;
         return err_of(fs_rename(&S.fs, from, to));
     }
     case SYS_ioctl: return do_ioctl(a, (u64)b, (void *)c);
     case SYS_fcntl: {
         struct file *q = file_of(a);
         if (!q) return -EBADF;
-        if (b == F_DUPFD || b == F_DUPFD_CLOEXEC) return fd_for(S.fd[a] - 1, c);
+        if (b == F_DUPFD || b == F_DUPFD_CLOEXEC) {
+            long fd = fd_for(S.fd[a] - 1, c);
+            if (fd >= 0 && b == F_DUPFD_CLOEXEC) S.closing |= 1u << fd;
+            return fd;
+        }
+        if (b == F_GETFD) return S.closing >> a & 1 ? FD_CLOEXEC : 0;
+        if (b == F_SETFD) { S.closing = c & FD_CLOEXEC ? S.closing | 1u << a : S.closing & ~(1u << a); return 0; }
         if (b == F_GETFL) return q->flags;
         if (b == F_SETFL) q->flags = (q->flags & O_ACCMODE) | (int)(c & (O_APPEND | O_NONBLOCK));
         return 0;
@@ -927,7 +1586,7 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
             int in = set[0] && FD_ISSET(i, set[0]), out = set[1] && FD_ISSET(i, set[1]);
             if (in || out) p[np++] = (struct pollfd){.fd = i, .events = (short)((in ? POLLIN : 0) | (out ? POLLOUT : 0))};
         }
-        long r = __leanos_syscall(SYS_ppoll, (long)p, np, e, 0, 0, 0);
+        long r = answer_to(SYS_ppoll, (long)p, np, e, 0, 0);
         if (r < 0) return r;
         for (int k = 0; k < 2; k++) if (set[k]) FD_ZERO(set[k]);
         if (odd) FD_ZERO(odd);
@@ -990,14 +1649,18 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         return 0;
     }
     case SYS_umask: return 022;
-    case SYS_utimensat: case SYS_fchmod: case SYS_fchmodat: case SYS_fchownat: case SYS_flock: return 0;   /* files have none of these */
+    case SYS_fchmod: case SYS_flock: return 0;           /* files have none of these */
+    case SYS_utimensat: case SYS_fchmodat: case SYS_fchownat: {     /* nor these, but there must be one */
+        struct kstat st;
+        return b ? answer_to(SYS_newfstatat, a, b, (long)&st, 0, 0) : 0;
+    }
     case SYS_ppoll: {
         struct pollfd *p = (struct pollfd *)a;
         const struct timespec *t = (const struct timespec *)c;
         long ms = t ? t->tv_sec * 1000 + t->tv_nsec / 1000000 : -1;
         u64 end = millis() + (u64)(ms < 0 ? 0 : ms);
         for (;;) {
-            int hits = 0, tty = -1, net = 0;
+            int hits = 0, tty = -1, net = 0, pipes = 0;
             for (long i = 0; i < b; i++) {
                 p[i].revents = 0;
                 if (p[i].fd < 0) continue;
@@ -1010,15 +1673,24 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
                     net = 1;
                     p[i].revents = p[i].events & POLLOUT;
                     if (net_fill()) p[i].revents |= (p[i].events & POLLIN) | (S.conn_end ? POLLHUP : 0);
+                } else if (q->type == T_PIPE) {
+                    struct res r = ask(P_STATE, (u64)q->obj - 1, 0, 0);
+                    int writes = (q->flags & O_ACCMODE) == O_WRONLY;
+                    pipes = 1;
+                    if (writes) p[i].revents = (short)((r.x[2] < PROC_CHUNK ? p[i].events & POLLOUT : 0) | (r.x[3] & STATE_NO_READER ? POLLERR : 0));
+                    else p[i].revents = (short)((r.x[2] ? p[i].events & POLLIN : 0) | (r.x[3] & STATE_NO_WRITER ? POLLHUP : 0));
                 } else p[i].revents = p[i].events & (POLLIN | POLLOUT);
                 hits += p[i].revents != 0;
             }
             long left = ms < 0 ? -1 : end > millis() ? (long)(end - millis()) : 0;
-            if (tty >= 0 && wait_input(hits ? 0 : net ? (left < 0 || left > 10 ? 10 : left) : left)) {
+            if (tty >= 0 && wait_input(hits ? 0 : net || pipes ? (left < 0 || left > 10 ? 10 : left) : left)) {
+                if (ctrl_c()) { if (heard()) return -EINTR; continue; }
                 hits += !p[tty].revents;
                 p[tty].revents |= POLLIN;
             }
-            if (hits || left == 0 || (tty >= 0 && !net)) return hits;
+            if (heard()) return -EINTR;
+            if (hits || left == 0 || (tty >= 0 && !net && !pipes)) return hits;
+            if (pipes) serve_children();
             if (tty < 0) breathe(net && (left < 0 || left > 1) ? 1 : left < 0 || left > 50 ? 50 : (u64)left);
         }
     }
@@ -1047,7 +1719,10 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         u64 end = millis() + (u64)t->tv_sec * 1000 + (u64)(t->tv_nsec + 999999) / 1000000;
         while (millis() < end) {                        /* and hear the window's close button */
             u64 left = end - millis();
+            if (S.out && !S.child) pump();
             breathe(left > 50 ? 50 : left);
+            ctrl_c();
+            if (heard()) return -EINTR;
         }
         return 0;
     }
@@ -1060,11 +1735,68 @@ long __leanos_syscall(long n, long a, long b, long c, long d, long e, long f) {
         return b;
     }
     case SYS_exit: case SYS_exit_group: done(a);
-    case SYS_set_tid_address: case SYS_getpid: case SYS_gettid: return 1;
+    case SYS_set_tid_address: case SYS_getpid: case SYS_gettid: return S.pid;
+    case SYS_getsid: return 1;
+    case SYS_getpgid: case SYS_setpgid: {
+        int own = a == 0 || a == S.pid;
+        if (!S.child && own) return n == SYS_getpgid ? 1 : b == 0 || b == 1 ? 0 : -EPERM;
+        struct res r = ask(P_GROUP, own ? 0 : (u64)a, n == SYS_getpgid ? 0 : (u64)(b ? b : a ? a : S.pid) + 1, 0);
+        return r.x[1] != P_OK ? -ESRCH : n == SYS_getpgid ? (long)r.x[2] : 0;
+    }
+    case SYS_getppid: return S.child ? 1 : 0;
+    case SYS_setsid: return 0;
     case SYS_getuid: case SYS_geteuid: case SYS_getgid: case SYS_getegid: return 0;
-    case SYS_rt_sigaction: case SYS_rt_sigprocmask: case SYS_futex: case SYS_munmap: case SYS_madvise: return 0;
+    case SYS_rt_sigaction: {
+        static const struct action none;
+        if (a < 1 || a > 64) return -EINVAL;
+        if (c) *(struct action *)c = a <= NSIGNALS ? S.act[a] : none;
+        if (!b || a > NSIGNALS) return 0;
+        if (a == SIGKILL || a == SIGSTOP) return -EINVAL;
+        u64 before = ignored();
+        S.act[a] = *(const struct action *)b;
+        if (S.child && ignored() != before) ask(P_IGNORE, ignored(), 0, 0);
+        return 0;
+    }
+    case SYS_rt_sigprocmask: {
+        u64 before = S.mask, set = b ? *(const u64 *)b : 0;
+        if (b) S.mask = a == SIG_BLOCK ? before | set : a == SIG_UNBLOCK ? before & ~set : set;
+        S.mask &= ~(BIT(SIGKILL) | BIT(SIGSTOP));
+        if (c) *(u64 *)c = before;
+        return 0;
+    }
+    case SYS_rt_sigpending: *(u64 *)a = S.pending; return 0;
+    case SYS_rt_sigsuspend: {
+        u64 before = S.mask;
+        S.mask = *(const u64 *)a;
+        while (!heard()) {
+            if (S.child || !S.out) breathe(10); else serve_children();
+            ctrl_c();
+            notice_children();
+        }
+        deliver();
+        S.mask = before;
+        return -EINTR;
+    }
+    case SYS_futex: case SYS_munmap: case SYS_madvise: return 0;
     case SYS_mmap: return -ENOMEM;
     default: return -ENOSYS;
+    }
+}
+
+/* There are no users or groups, and few limits. */
+struct passwd *getpwuid(uid_t u) { (void)u; return 0; }
+struct passwd *getpwnam(const char *n) { (void)n; return 0; }
+struct group *getgrgid(gid_t g) { (void)g; return 0; }
+struct group *getgrnam(const char *n) { (void)n; return 0; }
+long sysconf(int what) {
+    switch (what) {
+    case _SC_ARG_MAX: return 8192;
+    case _SC_CHILD_MAX: return 3;
+    case _SC_OPEN_MAX: return NFDS;
+    case _SC_CLK_TCK: return 100;
+    case _SC_PAGESIZE: return 4096;
+    case _SC_NPROCESSORS_CONF: case _SC_NPROCESSORS_ONLN: return 4;
+    default: return -1;
     }
 }
 
@@ -1086,23 +1818,57 @@ extern char __data_load[], __data_start[], __data_end[];
    and options it always starts with, before its files (ended by 0). */
 __attribute__((weak)) const char *const __leanos_default_file = 0;
 __attribute__((weak)) const char *const *const __leanos_options = 0;
+/* More of its environment (ended by 0); and whether its window goes when it ends, whatever it printed. */
+__attribute__((weak)) const char *const *const __leanos_environment = 0;
+__attribute__((weak)) const int __leanos_shell = 0;
 
-__attribute__((noreturn, used)) static void begin(void) {
+/* Started by another program's exec: its files, its folder, and the arguments it gave. */
+__attribute__((noreturn)) static void begin_exec(void) {
+    static char keep[PROC_CHUNK];
+    static u64 args[NSTRINGS + 7];
+    ask(P_ARGS, 0, 0, 1);
+    memcpy(keep, S.fs.buf, sizeof keep);
+    struct passed *p = (struct passed *)((struct proc_exec *)keep)->rest;
+    memcpy(S.f, p->f, sizeof S.f);
+    memcpy(S.fd, p->fd, sizeof S.fd);
+    strcpy(S.own, p->own);
+    strcpy(S.cwd, p->cwd);
+    S.child = 1;
+    S.out = p->out, S.keys = p->keys, S.modes = p->modes, S.front = p->front;
+    for (int s = 1; s <= NSIGNALS; s++) if (p->ignored >> (s - 1) & 1) S.act[s].fn = SIG_IGN;
+    char *t = p->text;
+    int k = 0;
+    for (int i = 0; i < p->argc; i++, t += strlen(t) + 1) args[k++] = (u64)t;
+    args[k++] = 0;
+    for (int i = 0; i < p->envc; i++, t += strlen(t) + 1) args[k++] = (u64)t;
+    args[k++] = 0;
+    static u64 seed[2];
+    struct res r = sys0(SYS_RANDOM);
+    seed[0] = r.x[1], seed[1] = r.x[2];
+    args[k++] = AT_PAGESZ, args[k++] = 4096;
+    args[k++] = AT_RANDOM, args[k++] = (u64)seed;
+    __libc_start_main(main, p->argc, (char **)args, 0, 0, 0);
+    for (;;) {}
+}
+
+__attribute__((noreturn, used)) static void begin(u64 how, u64 pid) {
     memset(__bss_start, 0, (size_t)(__bss_end - __bss_start));
     memcpy(__data_start, __data_load, (size_t)(__data_end - __data_start));
     S.mono = font_of(app_assets(), 9);
-    struct res more = sys(SYS_DERIVE, SPARE, R | W, FONT_PAGES, FS_BUF_OFFSET - FONT_PAGES, 0);
-    if (more.status != OK || sys2(SYS_MAP, more.x[1], MORE_HEAP).status != OK) { say("no heap", ""); exit_task(); }
-    S.brk0 = S.brk = HEAP;
     fs_init(&S.fs, SPARE_PAGE);
     net_init_open(&S.net, SPARE_PAGE);
+    if (!map_spare()) { say("no heap", ""); exit_task(); }
+    S.pid = pid ? (long)pid : 1;
+    S.front_group = 1;
+    S.brk0 = S.brk = HEAP;
     S.f[0] = (struct file){.type = T_TTY, .refs = 3, .flags = O_RDWR};
     S.fd[0] = S.fd[1] = S.fd[2] = 1;
     S.tio = (struct termios){.c_iflag = ICRNL, .c_oflag = OPOST | ONLCR, .c_cflag = CS8, .c_lflag = ICANON | ECHO | ISIG};
     S.tio.c_cc[VMIN] = 1;
 
+    if (how == START_EXEC) begin_exec();
     static char names[NARGS][FS_PATH_MAX + 2];
-    static u64 args[NARGS + NOPTS + 17];                /* argv, 0, environment, 0, the auxiliary vector */
+    static u64 args[NARGS + NOPTS + 18];                /* argv, 0, environment, 0, the auxiliary vector */
     int argc = 1, files;
     const char *argv[NARGS + NOPTS];
     if (__leanos_options) while (argc <= NOPTS && __leanos_options[argc - 1]) { argv[argc] = __leanos_options[argc - 1]; argc++; }
@@ -1132,6 +1898,8 @@ __attribute__((noreturn, used)) static void begin(void) {
     args[++k] = (u64)strcat(home, S.own);       /* the one folder it may write in */
     args[++k] = (u64)strcat(tmp, S.own);
     args[++k] = (u64)S.tz;
+    args[++k] = (u64)"PATH=/bin";
+    for (const char *const *e = __leanos_environment; e && *e && k < NARGS + NOPTS + 8; e++) args[++k] = (u64)*e;
     ++k;
     static u64 seed[2];
     struct res r = sys0(SYS_RANDOM);
@@ -1149,5 +1917,8 @@ __attribute__((section(".text.start"), naked, noreturn)) void _start(void) {
     __asm__("mov x8, #2\n mov x0, #7\n mov x1, #1024\n svc #0\n"
             "mov x8, #2\n mov x0, #8\n mov x1, #2048\n svc #0\n"
             "mov x9, #0x80840000\n mov sp, x9\n"
-            "mov x29, #0\n mov x30, #0\n b %0" :: "S"(begin));
+            /* START, lending the large run: after a fork it is the parent's memory from here on */
+            "mov x8, #10\n mov x0, #9\n mov x1, #1\n mov x2, #0\n mov x3, #0\n mov x4, #9\n svc #0\n"
+            "cbnz x0, 1f\n cmp x1, #1\n b.ne 2f\n b %1\n1: mov x1, #0\n2: mov x0, x1\n mov x1, x2\n"
+            "mov x29, #0\n mov x30, #0\n b %0" :: "S"(begin), "S"(__leanos_fork_child));
 }

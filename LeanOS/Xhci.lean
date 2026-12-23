@@ -633,9 +633,9 @@ theorem xhci_region_readonly {s : KState} (h : Reachable s) {j : Nat} {t : Task}
     simp only [framesPerTask, usbTask]; omega
   rw [ho] at hr hc0
   refine ⟨?_, ?_⟩
-  · rcases reach_iff hr with h' | ⟨h', _⟩ | ⟨h', _⟩ | ⟨h', _⟩
+  · rcases reach_iff hr with h' | ⟨h', _⟩ | ⟨h', _⟩ | ⟨h', _⟩ | ⟨h', _⟩
     · exact h'.symm
-    all_goals simp [App, FsClient, NetClient, usbTask] at h'
+    all_goals simp [App, FsClient, NetClient, ProcClient, usbTask] at h'
   · obtain ⟨b, n, hbn, h1, h2⟩ := hcov
     have := manifestAll_spec (p := fun _ c => match c.obj with
       | .frames b n => !c.rights.w || Nat.ble (b + n) xhciFirst || Nat.ble (xhciFirst + xhciPages) b

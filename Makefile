@@ -45,7 +45,7 @@ INIT_C := $(patsubst %,build/c/Init_%.c,$(INIT_MODULES))
 INIT_O := $(INIT_C:.c=.o)
 
 KERNEL_LEAN_C := .lake/build/ir/LeanOS/Kernel.c
-USER_PROGS := display mallory carol input terminal settings security fs files launcher usb
+USER_PROGS := proc display mallory carol input terminal settings security fs files launcher usb
 USER_BINS := $(patsubst %,build/user/%.bin,$(USER_PROGS))
 
 ARCH_O := build/boot.o build/kmain.o build/bootcon.o build/sd.o build/sha256.o build/pcie.o build/xhci.o build/genet.o build/rng.o build/runtime.o build/libc.o build/Kernel.o build/Manifest.o
@@ -62,8 +62,8 @@ proofs: LeanOS/Manifest.lean
 	lake build
 
 # The boot manifest: what each task must be loaded with (code, then assets), hashed ("": no
-# program: slot 0, which is empty, and the open slots).
-MANIFEST_INPUTS := "" build/user/display.bin+build/assets/display.bin \
+# program: the open slots).
+MANIFEST_INPUTS := build/user/proc.bin build/user/display.bin+build/assets/display.bin \
   build/user/mallory.bin build/user/carol.bin build/user/input.bin \
   build/user/terminal.bin+build/assets/terminal.bin build/user/settings.bin+build/assets/settings.bin \
   build/user/security.bin+build/assets/security.bin build/user/fs.bin \
@@ -116,7 +116,8 @@ DISPLAY_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-Sem
   icon:10:assets/icons/file_folder_3d.png:52 icon:11:assets/icons/laptop_3d.png:52 \
   icon:12:assets/icons/gear_3d.png:52 icon:13:assets/icons/locked_3d.png:52 \
   icon:14:assets/icons/rocket_3d.png:52 icon:15:assets/icons/pencil_3d.png:52 \
-  icon:16:assets/icons/alarm_clock_3d.png:52 icon:17:assets/icons/abacus_3d.png:52 icon:18:assets/icons/globe_with_meridians_3d.png:52
+  icon:16:assets/icons/alarm_clock_3d.png:52 icon:17:assets/icons/abacus_3d.png:52 icon:18:assets/icons/globe_with_meridians_3d.png:52 \
+  icon:19:assets/icons/shell.png:52
 
 # The display maps only the first 168 pages of its spare run as assets (BAND_OFF in
 # user/display.c): its band and window table follow them.
@@ -174,7 +175,7 @@ build/user/font.h: user/font5x7.txt tools/mkfont.py
 	@mkdir -p build/user
 	python3 tools/mkfont.py $< $@
 
-build/user/%.elf: user/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/fs.h user/elf.h user/date.h user/zone.h \
+build/user/%.elf: user/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/fs.h user/proc.h user/elf.h user/date.h user/zone.h \
   user/prefs.h user/user.ld build/user/font.h
 	@mkdir -p build/user
 	$(CC) $(UCFLAGS) -Ibuild/user -c $< -o build/user/$*.o
@@ -184,15 +185,21 @@ build/user/%.elf: user/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/f
 # network stack.
 build/user/usb.elf: user/xhci.c user/genet.c user/netstack.h user/net.h
 build/user/terminal.elf build/user/launcher.elf: user/net.h
+build/user/proc.elf: user/elfload.h
 
 # Programs that live on the SD card, not in the kernel image: stripped ELF files.
 # What is on the card people use (sd-desktop.img and the Pi's), then what is on the card the
 # tests boot: those, and programs only the tests have a use for.
-CARD_PROGS := bc clock kilo lua lynx
+CARD_PROGS := bc clock kilo lua lynx sh
 # The clock on the card people use is tty-clock; the tests' (user/progs/clock.c) logs what it shows.
 CARD_ELF_clock := build/progs/tty-clock.elf
+# The shell is dash. In bin/, for every program to start: the shell again, and sbase's tools.
+CARD_ELF_sh := build/progs/dash.elf
+SBASE_TOOLS := $(sort $(notdir $(basename $(wildcard third_party/sbase/*.c))))
+BIN_ELFS := $(SBASE_TOOLS:%=build/sbase/%.elf)
+BIN_SPEC := bin/sh=build/progs/dash.elf bin/shrc=user/posix/dash/shrc $(foreach t,$(SBASE_TOOLS),bin/$(t)=build/sbase/$(t).elf)
 DISK_PROGS := hello clock tour bc snake life tiles fuzz edit lynx mines calendar view paint solitaire
-DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf build/progs/lua.elf build/progs/tty-clock.elf
+DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf build/progs/lua.elf build/progs/tty-clock.elf build/progs/dash.elf
 CARD_SPEC = $(foreach p,$(CARD_PROGS),$(p)=$(or $(CARD_ELF_$(p)),build/progs/$(p).elf) $(p).icon=build/icons/$(p).icon)
 build/progs/%.elf: user/progs/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/ui.h user/date.h user/zone.h \
   user/user.ld build/user/font.h
@@ -211,9 +218,11 @@ POSIX := build/posix/leanos.o $(MUSL) user/posix/posix.ld user/posix/image.ld to
 MKPOSIX := LLVM=$(LLVM) LD=$(LD) tools/mkposix.sh
 $(MUSL): tools/mkmusl.sh $(shell find third_party/musl user/posix/arch -type f)
 	tools/mkmusl.sh $(CC) $(LLVM)/llvm-ar
-build/posix/leanos.o: user/posix/leanos.c user/zone.h user/date.h user/app.h user/fs.h user/lib.h user/gfx.h user/assets.h build/user/font.h $(MUSL)
+build/posix/leanos.o: user/posix/leanos.c user/proc.h user/zone.h user/date.h user/app.h user/fs.h user/lib.h user/gfx.h user/assets.h build/user/font.h $(MUSL)
 	@mkdir -p build/posix
 	$(CC) $(POSIX_CFLAGS) -Wall -Werror -Wno-unused-function -Ibuild/user -Ibuild/musl/arch/aarch64 -c $< -o $@
+build/progs/cproc.elf: user/progs/cproc.c $(POSIX)
+	$(MKPOSIX) cproc "$(POSIX_CFLAGS) -Wall" $<
 build/progs/chello.elf: user/progs/chello.c $(POSIX)
 	$(MKPOSIX) chello "$(POSIX_CFLAGS) -Wall" $<
 
@@ -242,6 +251,28 @@ build/progs/bc.elf: $(wildcard third_party/bc/src/*.c third_party/bc/include/*.h
 	$(MKPOSIX) bc "$(POSIX_CFLAGS) -w -Ithird_party/bc/include -DBC_ENABLED=1 -DDC_ENABLED=0 -DBC_ENABLE_NLS=0 -DBC_ENABLE_HISTORY=1 -DBC_ENABLE_EXTRA_MATH=1 -DBC_ENABLE_LIBRARY=0 \
 	  -DBC_DEFAULT_BANNER=1 -DNDEBUG -DBUILD_TYPE=leanos -D_XOPEN_SOURCE=700 -D_BSD_SOURCE" \
 	  $(sort $(filter third_party/bc/src/%.c,$^)) $(BC_TEXT) build/posix/bc/port.c
+
+# dash, the shell. tools/mkdash.sh makes what its own build would.
+DASH := third_party/dash/src
+DASH_SRC := $(filter-out $(DASH)/mk%.c,$(wildcard $(DASH)/*.c)) $(wildcard $(DASH)/bltin/*.c)
+build/dash/made/builtins.c: tools/mkdash.sh user/posix/dash/config.h $(wildcard $(DASH)/*) $(MUSL)
+	tools/mkdash.sh build/dash $(CC)
+build/progs/dash.elf: $(DASH_SRC) user/posix/dash/port.c build/dash/made/builtins.c $(POSIX)
+	$(MKPOSIX) dash "$(POSIX_CFLAGS) -w -include user/posix/dash/config.h -DBSD=1 -DSHELL -Ibuild/dash/made -I$(DASH)" \
+	  $(DASH_SRC) $(addprefix build/dash/made/,builtins.c init.c nodes.c signames.c syntax.c) user/posix/dash/port.c
+
+# sbase: ls, cat, grep and the rest, a program each.
+SB := third_party/sbase
+SB_CFLAGS := $(POSIX_CFLAGS) -w -D_DEFAULT_SOURCE -D_BSD_SOURCE -D_XOPEN_SOURCE=700
+SB_O := $(patsubst $(SB)/%.c,build/sbase/%.o,$(wildcard $(SB)/libutf/*.c $(SB)/libutil/*.c))
+build/sbase/%.o: $(SB)/%.c $(wildcard $(SB)/*.h $(SB)/*/*.h) $(MUSL)
+	@mkdir -p $(dir $@)
+	$(CC) $(SB_CFLAGS) -c $< -o $@
+build/sbase/lib.a: $(SB_O)
+	$(LLVM)/llvm-ar rcs $@ $^
+build/sbase/%.elf: $(SB)/%.c build/sbase/lib.a $(wildcard $(SB)/*.h) $(POSIX)
+	OUT=build/sbase/$*/$*.elf LIBS=build/sbase/lib.a $(MKPOSIX) $* "$(SB_CFLAGS)" $<
+	@cp build/sbase/$*/$*.elf $@
 
 # ncurses, for programs that draw all over their window; and tty-clock, which on the card is clock.
 NC := third_party/ncurses
@@ -323,31 +354,35 @@ ICON_SRC_edit := pencil_3d
 ICON_SRC_kilo := pencil_3d
 ICON_SRC_lua := seedling_3d
 ICON_SRC_lynx := globe_with_meridians_3d
+ICON_SRC_sh := shell
 ICON_SRC_mines := bomb_3d
 ICON_SRC_calendar := spiral_calendar_3d
 ICON_SRC_view := framed_picture_3d
 ICON_SRC_paint := artist_palette_3d
 ICON_SRC_solitaire := joker_3d
 ICON_SRC_selftest := lady_beetle_3d
-DISK_ICONS := $(patsubst %,build/icons/%.icon,$(DISK_PROGS)) build/icons/kilo.icon build/icons/lua.icon
+DISK_ICONS := $(patsubst %,build/icons/%.icon,$(DISK_PROGS)) build/icons/kilo.icon build/icons/lua.icon build/icons/sh.icon
 build/icons/%.icon: tools/mkicon.py tools/mkassets.py
 	@mkdir -p build/icons
 	python3 tools/mkicon.py $@ assets/icons/$(ICON_SRC_$*).png 56
 # The card people use: CARD_PROGS, and startup.txt. The tests boot the plain card, so they see the system as it starts with nothing
 # asked of it.
 build/sd-desktop.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) docs/card/startup.txt \
-  $(LYNX_CARD)
-	python3 tools/mksd.py $@ $(CARD_SPEC) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
+  $(LYNX_CARD) $(BIN_ELFS) user/posix/dash/shrc
+	python3 tools/mksd.py $@ $(CARD_SPEC) $(BIN_SPEC) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
 	  startup.txt=docs/card/startup.txt $(LYNX_SPEC)
+# For test/shell.sh: the programs on that card.
+shell-card-spec:
+	@echo $(CARD_SPEC) $(BIN_SPEC)
 build/sd-template.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) $(LYNX_CARD)
 	python3 tools/mksd.py $@ $(foreach p,$(DISK_PROGS),$(p)=build/progs/$(p).elf) \
 	  $(foreach p,$(DISK_PROGS),$(p).icon=build/icons/$(p).icon) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) $(LYNX_SPEC)
 
 # An SD card image a Raspberry Pi 4 boots (tools/mkpiimage.py); the firmware files come from
 # tools/fetch-firmware.sh, which you run once.
-pi-image: build/pi/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
+pi-image: build/pi/kernel8.img $(BIN_ELFS) $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4.img --kernel build/pi/kernel8.img \
-	  $(CARD_SPEC) \
+	  $(CARD_SPEC) $(BIN_SPEC) \
 	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(LYNX_SPEC)
 
 # The kernel for a real Pi: the same, except that switching off halts instead of ending the
@@ -377,9 +412,9 @@ build/pi-bringup/kernel8.img: $(BRINGUP_ARCH_O) $(INIT_O) arch/kernel.ld
 	$(LD) -T arch/kernel.ld --gc-sections $(BRINGUP_ARCH_O) $(INIT_O) -o build/pi-bringup/leanos.elf
 	$(OBJCOPY) -O binary build/pi-bringup/leanos.elf $@
 
-pi-bringup: build/pi-bringup/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
+pi-bringup: build/pi-bringup/kernel8.img $(BIN_ELFS) $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4-bringup.img --kernel build/pi-bringup/kernel8.img --bringup \
-	  $(CARD_SPEC) \
+	  $(CARD_SPEC) $(BIN_SPEC) \
 	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(LYNX_SPEC)
 
 # The self-test card: the bring-up card (its kernel and config.txt: the firmware's log, LED
@@ -390,11 +425,11 @@ pi-bringup: build/pi-bringup/kernel8.img $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD)
 SELFTEST_IMG ?= build/leanos-pi4-selftest.img
 SELFTEST_KERNEL ?= build/pi-bringup/kernel8.img
 SELFTEST_FIRMWARE ?= build/firmware
-pi-selftest: $(SELFTEST_KERNEL) $(SELFTEST_ELF) build/icons/selftest.icon $(DISK_ELFS) $(DISK_ICONS) \
+pi-selftest: $(SELFTEST_KERNEL) $(BIN_ELFS) $(SELFTEST_ELF) build/icons/selftest.icon $(DISK_ELFS) $(DISK_ICONS) \
   $(LYNX_CARD) docs/card/startup-selftest.txt tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py $(SELFTEST_IMG) --kernel $(SELFTEST_KERNEL) --firmware $(SELFTEST_FIRMWARE) --selftest \
 	  selftest=$(SELFTEST_ELF) selftest.icon=build/icons/selftest.icon \
-	  $(CARD_SPEC) \
+	  $(CARD_SPEC) $(BIN_SPEC) \
 	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup-selftest.txt $(LYNX_SPEC)
 
 build/user/%.bin: build/user/%.elf

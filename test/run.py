@@ -117,8 +117,8 @@ def usb_touch(x, y, down=None):
 
 
 # Where each dock icon's center is (user/display.c: DOCK_X + DOCK_PAD + ICON / 2 + 66 i).
-DOCK = {name: (248 + 66 * i, 548) for i, name in enumerate(
-    ["Files", "Terminal", "Settings", "Security", "Apps", "Editor", "Clock", "Calculator", "Web"])}
+DOCK = {name: (215 + 66 * i, 548) for i, name in enumerate(
+    ["Files", "Terminal", "Settings", "Security", "Apps", "Editor", "Clock", "Calculator", "Web", "Shell"])}
 
 
 # Where the display put each window: it logs "display: NAME opened a WxH window at X,Y from
@@ -457,7 +457,7 @@ APP_STEPS = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
              *click(*DOCK["Files"]), wait_for("files: opened"),
              # down Files' list, past welcome.txt, the programs, guide.txt and apps/
              *[b"\x1b[B"] * (len(disk_programs()) + 3), wait_for("files: showing hello.txt"),
-             *click(*DOCK["Security"]), wait_for("security: 12")]
+             *click(*DOCK["Security"]), wait_for("security: 13")]
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -468,6 +468,6 @@ if __name__ == "__main__":
     # --keep-sd: boot with the card the last run left (sd-test.img); --no-sd: no card
     sd = (TEST_CARD if "--keep-sd" in sys.argv else "" if "--no-sd" in sys.argv
           else blank_card() if "--blank-sd" in sys.argv else raw_card() if "--raw-sd" in sys.argv else None)
-    until = "display: the drag drew" if demo else "security: 12" if apps else None
+    until = "display: the drag drew" if demo else "security: 13" if apps else None
     sys.exit(boot(float(args[0]) if args else 30, steps=steps, until=until,
                   snaps={"leanos: [13/13]": "console", "display: boot logo drawn": "logo"}, image=image, settle=2 if apps else 0.3, sd=sd))

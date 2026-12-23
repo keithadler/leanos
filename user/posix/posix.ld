@@ -18,6 +18,7 @@ SECTIONS
         __data_load = .;
     }
     .data 0x8091d000 : AT(__data_load) { __data_start = .; *(.data .data.*) *(.got .got.*) . = ALIGN(16); __data_end = .; }
+    __more_size = SIZEOF(.text) + SIZEOF(.data);
     .bss (NOLOAD) : { __bss_start = .; *(.bss .bss.*) *(COMMON) . = ALIGN(4096); __bss_end = .; }
     ASSERT(SIZEOF(.first) <= 4096, "more than the start in the first page")
     ASSERT(SIZEOF(.text) + SIZEOF(.data) <= 496 * 4096, "larger than 1984 KiB, the second code run")

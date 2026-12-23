@@ -70,6 +70,14 @@ Editor
   Ctrl+F    find
   Ctrl+Q    quit (three times if there are changes it has not saved)
 
+Shell
+  dash, a Unix shell, with its tools in /bin (ls /bin lists them). It works in its own
+  folder; in Terminal, run sh FILE hands it a file.
+  Up, Down  the lines typed before; Left, Right, Home, End move in this one
+  Ctrl+C    stop what runs; Ctrl+D or exit ends the shell
+  command & runs it in the background; jobs lists those, fg brings one back
+  At most three programs run at once from one shell.
+
 Files
   Click a file to read it; click a folder again (or press Return) to open it; Left goes
   back up. Keys, in either case:

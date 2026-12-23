@@ -47,7 +47,7 @@ static void draw(struct security *st, int n[3]) {
     n[0] = n[1] = n[2] = 0;
     fill(s, 0, 0, XW, XH, rgb(246, 246, 248));
     font_text(s, &st->bold, 20, 30, "Verified boot", rgb(30, 30, 36));
-    for (u64 k = 1; k < NSLOTS; k++) {
+    for (u64 k = 0; k < NSLOTS; k++) {
         struct res r = sys1(SYS_BOOTINFO, k);
         int kind = r.status == OK ? (int)r.x[1] : 0;
         int y = 40 + (int)k * 14 - 7;

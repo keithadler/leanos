@@ -160,7 +160,7 @@ enum { KEY_COPY = 3, KEY_PASTE = 22, KEY_CUT = 24, KEY_NEXT = 15 };   /* Ctrl+C,
 #define OPEN_DRAG (1UL << 32)  /* in OPEN's size word: the window hears drags (user/app.h) */
 #define CLIP_MAX 4096     /* as user/app.h */
 #define COPY_MS 2000
-#define COPY_CUT 1        /* EV_COPY's a: the user cut */
+#define COPY_CUT 1        /* EV_COPY's a: the user cut. Its b: 1 with the keys, 0 from the menu */
 /* OPEN_WITH, as user/app.h: the lent page's layout, and how soon Files must ask. The page is
    mapped here for the call only, after the icons. */
 #define OPEN_WITH_PROG 0
@@ -186,7 +186,7 @@ enum { F_UI = 1, F_UI_BOLD = 2, F_SMALL = 3, F_HUGE = 4, F_MEDIUM = 5 };
 
 /* The dock. */
 #define DOCK_N 5        /* the built-in apps */
-#define NPIN 4          /* programs from the card kept in the dock */
+#define NPIN 5          /* programs from the card kept in the dock */
 #define DOCK_ALL (DOCK_N + NPIN)
 #define ICON 52
 #define ICON_GAP 14
@@ -196,10 +196,10 @@ enum { F_UI = 1, F_UI_BOLD = 2, F_SMALL = 3, F_HUGE = 4, F_MEDIUM = 5 };
 #define DOCK_X ((W - DOCK_W) / 2)
 #define DOCK_Y (H - DOCK_H - 10)
 static const char *const dock_names[DOCK_ALL] = {"Files", "Terminal", "Settings", "Security", "Apps",
-                                                  "Editor", "Clock", "Calculator", "Web"};
+                                                  "Editor", "Clock", "Calculator", "Web", "Shell"};
 /* The pinned programs' files on the card. The display cannot read the card or start a
    program from it: a click asks Apps, which can, to start it (OP_PENDING, EV_LAUNCH). */
-static const char *const pin_files[NPIN] = {"kilo", "clock", "bc", "lynx"};
+static const char *const pin_files[NPIN] = {"kilo", "clock", "bc", "lynx", "sh"};
 #define APPS_DOCK 4
 static const int dock_slot[DOCK_N] = {9, 5, 6, 7, 16};
 static const int dock_launch[DOCK_N] = {LAUNCH_FIRST + 3, LAUNCH_FIRST, LAUNCH_FIRST + 1, LAUNCH_FIRST + 2,
@@ -1559,7 +1559,7 @@ COLD __attribute__((noinline)) static void say3(struct line *l, const char *a, c
    window's badge, and no other, may send it. Asked again while its answer may still be
    arriving, the display waits for that one: a new start in the middle would keep only the
    answer's tail. */
-COLD static void copy_ask(struct state *st, struct line *l, int cut) {
+COLD static void copy_ask(struct state *st, struct line *l, int cut, int key) {
     int k = focused(st);
     if (k < 0) return;
     struct win *w = &st->win[k];
@@ -1573,7 +1573,7 @@ COLD static void copy_ask(struct state *st, struct line *l, int cut) {
     st->copy_at = millis();
     st->copy_len = 0;
     st->copy_cut = cut;
-    deliver_event(st, k, EV_COPY, cut ? COPY_CUT : 0, 0);
+    deliver_event(st, k, EV_COPY, cut ? COPY_CUT : 0, (u64)key);
     put_s(l, "display: ");
     put_s(l, what);
     say3(l, "asked ", name_of(w->badge), " for its text");
@@ -1664,7 +1664,7 @@ COLD static void on_input(struct state *st, struct line *l, u64 kind, u64 a, u64
        below only if it reaches a window's program. */
     if (kind == EV_KEY || kind == EV_DOWN || kind == EV_RDOWN) st->touched = 0;
     if (kind == EV_KEY && (a == KEY_COPY || a == KEY_CUT || a == KEY_PASTE || a == KEY_NEXT || a == KEY_F11)) {
-        if (a == KEY_COPY || a == KEY_CUT) copy_ask(st, l, a == KEY_CUT);
+        if (a == KEY_COPY || a == KEY_CUT) copy_ask(st, l, a == KEY_CUT, 1);
         else if (a == KEY_PASTE) paste_to(st, l);
         else if (a == KEY_NEXT) next_window(st, l);
         else if (focused(st) >= 0) zoom(st, l, focused(st));
@@ -1707,7 +1707,7 @@ COLD static void on_input(struct state *st, struct line *l, u64 kind, u64 a, u64
         if (st->menu >= 2)
             say3(l, st->menu == 2 ? "the Edit menu, for " : "the Window menu, for ", name_of(st->win[focused(st)].badge), "");
         if (was == 2 && item >= 0) {
-            if (item < 2) copy_ask(st, l, item == 0);          /* the items: Cut, Copy, Paste */
+            if (item < 2) copy_ask(st, l, item == 0, 0);          /* the items: Cut, Copy, Paste */
             else paste_to(st, l);
         } else if (was == 3 && item >= 0 && focused(st) >= 0) {
             if (item == 0) minimize(st, l, focused(st));

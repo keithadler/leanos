@@ -29,7 +29,7 @@ check_order() {
 check_order terminal \
   "terminal: opened a window -> ok" \
   "terminal: caps -> 15 capabilities" \
-  "terminal: boot -> 7 verified" \
+  "terminal: boot -> 8 verified" \
   "terminal: write hello.txt -> ok" \
   "terminal: ls -> 19 files" \
   "terminal: ls -a -> 34 files" \
@@ -79,7 +79,7 @@ echo "$out" | grep -E "^files: showing " | tail -1 | grep -qx "files: showing he
 
 check_order security \
   "security: opened a window -> ok" \
-  "security: 12 verified, 0 refused, 4 not loaded"
+  "security: 13 verified, 0 refused, 4 not loaded"
 
 # The kernel loads and checks an app each time it is started, and only then.
 [ "$(echo "$out" | grep -c "^leanos: terminal started$")" = 2 ] || fail "Terminal was not started twice"

@@ -596,6 +596,7 @@ static int trusted(u64 badge) {
 }
 static int sharer(u64 badge) { return badge == BADGE_TERMINAL || badge == BADGE_FILES || badge == BADGE_APPS; }
 static int open_slot(u64 badge) { return badge >= 10 && badge <= 15; }
+enum { BADGE_PROC = 0 };                 /* the process server (user/proc.c) */
 
 /* `path` without leading, trailing or doubled '/'. */
 static void normalize(const char *path, char *out) {
@@ -611,9 +612,13 @@ static void normalize(const char *path, char *out) {
 /* Whether `badge` may do what needs `rights` to `path`. */
 static int allowed(u64 badge, const char *path, unsigned rights) {
     if (trusted(badge)) return 1;
-    if (!open_slot(badge)) return 0;
+    if (!open_slot(badge) && badge != BADGE_PROC) return 0;
     char p[FS_PATH_MAX + 1];
     normalize(path, p);
+    /* the programs in bin/ are for every program to read, and so to run; the process server,
+       which loads them, reaches nothing else */
+    if (rights == FS_R && p[0] == 'b' && p[1] == 'i' && p[2] == 'n' && (!p[3] || p[3] == '/')) return 1;
+    if (badge == BADGE_PROC) return 0;
     for (int g = 0; g < MAX_GRANTS; g++) {
         struct grant *gr = &S->grants[g];
         if (gr->slot != badge || (gr->rights & rights) != rights || !gr->path[0]) continue;
@@ -856,6 +861,21 @@ static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, u64 *value, struct li
             n++;
         }
         *value = n;
+        return FS_OK;
+    }
+    if (op == FS_INHERIT) {
+        u64 from = arg & 255, to = arg >> 8 & 255;
+        if (badge != BADGE_PROC) return FS_DENIED;
+        if (!open_slot(from) || !open_slot(to) || from == to) return FS_BAD;
+        for (int g = 0; g < MAX_GRANTS; g++) if (S->grants[g].slot == to) S->grants[g].slot = 0;
+        S->refusals[to] = 0;
+        for (int g = 0, h = 0; g < MAX_GRANTS; g++) {      /* there is room: every slot has its share */
+            if (S->grants[g].slot != from) continue;
+            while (h < MAX_GRANTS && S->grants[h].slot) h++;
+            if (h == MAX_GRANTS) return FS_FULL;
+            S->grants[h] = S->grants[g];
+            S->grants[h].slot = (unsigned char)to;
+        }
         return FS_OK;
     }
     if (!sharer(badge)) return FS_DENIED;

@@ -1,44 +1,62 @@
-# Programs that start programs: a proposal
+# Programs that start programs
 
-Not built. Today a C program that calls `fork`, `posix_spawn`, `system` or `popen` gets
-`ENOSYS`. Only Terminal and Apps hold the capabilities that start an open slot, and the manifest
-fixes that (`initCaps`, `edge_iff`). This is what it would take to run a shell and Unix tools.
+A C program can `fork`, `exec`, `wait`, `kill` and make pipes, and so can what is written on top of
+them: `posix_spawn`, `system`, `popen`. musl's source for these is unchanged.
 
-## What should not change
+## What stays as it was
 
-- A program holds no launch capability. `confined` and the authority graph stay as they are.
-- A child can never reach more than its parent: files, folders and the network.
-- There are six open slots. A program that starts others must not be able to take them all.
+- A program holds no launch capability, and the kernel has no new operation. The boot manifest has
+  one new server and one new endpoint, and the proofs cover both (`process_server_knows_the_sender`,
+  `process_server_frames`, `nobody_starts_slot0`).
+- A child can never reach more than its parent: files, folders, or the network, which it never gets.
+- No program can take every slot.
 
-## The proposal
+## How it works
 
-**Starting.** `posix_spawn` asks Terminal, or Apps if Terminal did not start the program, over a
-new request that the display passes on, as it does when Files asks to open a file. Terminal loads
-the file, starts a free slot and hands over the files. The kernel does not change.
+**The process server** ([user/proc.c](../user/proc.c), slot 0) is the one a program asks, on its
+capability 9 ([user/proc.h](../user/proc.h)). It holds the open slots' launch capabilities.
 
-**Files.** The file server gives the child some of what the parent holds, and checks it: a new
-request, "share with my child", refused for any path or right the parent lacks. The network
-passes on only if the parent has it.
+**fork.** Every program sees its memory at the same addresses, so a copy needs no new kernel
+operation. The parent lends its code, and the server starts a free slot with it: the kernel measures
+it like any other. The child's first act is to lend the server its memory. The server copies the
+parent's into it, and both go on from the same place ([user/posix/leanos.c](../user/posix/leanos.c),
+`do_fork`). A parent whose heap has gone past the large run (about 2.8 MiB) cannot fork: `ENOMEM`.
 
-**Pipes.** The file server keeps them: a 16 KiB ring, named by a number and shared with a slot
-like a file. Reading an empty one answers "wait", which the C runtime turns into a sleep. No
-kernel change, but each piece of data is copied twice.
+**exec** stops the caller's slot and starts the new program in it. The arguments, the environment and
+the open files go along, 16 KiB in all. It runs programs in `bin/` on the card, which every program
+may read; `PATH` is `/bin`. Any other file is "not a program" (`ENOEXEC`), which a shell takes for a script
+and reads itself: that is how `./script` runs.
 
-**Waiting.** Exit statuses go through the same path: the child's is kept until its parent asks,
-or stops.
+**Files.** The file server gives the child the paths the parent has (`FS_INHERIT`, for the process
+server alone). A file open in both has one position, kept by the process server.
 
-**A window.** A child whose input and output are all pipes or files opens none.
+**Pipes** are 16 KiB each, in the process server. Reading an empty one waits; writing one nobody reads
+ends the writer.
 
-**Limits.** A program may have two children at once, and children may not have their own, so two
-slots stay free for you.
+**The terminal.** The first program has the window. The others' terminal is two pipes to it: it draws
+what they print and hands them what is typed, while it waits for them.
 
-`fork` itself stays out. It copies a running program, which needs a new kernel operation and new
-proofs. `posix_spawn` covers what most tools use, but a shell written around `fork` needs a small
-patch.
+**Groups.** Each process is in a group, and the terminal has one in front: a shell's job, or the shell.
+Ctrl-C stops the group in front, and only it may read the terminal; a job in the background goes on.
+The display server uses Ctrl-C for copying, and tells a window whether a copy came from the keys or
+the Edit menu: these windows have nothing to select, so the keys are the program's Ctrl-C and
+the menu does nothing.
 
-## What to decide
+**Signals.** The runtime keeps a program's handlers and runs them as a system call returns. Its own
+`raise`, Ctrl-C (in the first program), a child's end (`SIGCHLD`) and a broken pipe can be caught,
+blocked or ignored. From one process to another a signal ends it, unless it ignores that signal.
 
-1. May every program start others, or only those run with a flag, as `run -net` does? The
-   flag is safer; it is what this proposal recommends.
-2. Are six slots enough? Each takes 8 MiB. More means larger tables in the manifest, and
-   proofs checked again (`maxTasks` is 20, and 18 are used).
+**Families.** What one program started, and they started, is a family: four slots at most, the first
+included, so two of the six stay free. When the first ends, the others are stopped.
+`fork` waits up to about a second for a free slot, so a longer pipeline often works, once its first programs are done.
+
+## What it does not do
+
+- A process cannot catch a signal another sends it, and a handler does not interrupt a program that
+  computes without system calls. A shell's `while :; do :; done` ends with its window, or Force Quit.
+- Nothing stops a program and lets it go on: no Ctrl-Z.
+- A shell started inside the shell ends at Ctrl-C.
+- The first program must be waiting (for a child, a pipe, the keyboard, or time) for its children's
+  output to be drawn.
+- A child has no window of its own, and no network.
+- Programs not written against musl (`user/progs/`) cannot start others.

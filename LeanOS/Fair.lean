@@ -361,7 +361,7 @@ theorem recv_in_turn {s s' : KState} (h : Reachable s) {e k : Nat} (hk : Takes e
   have hel : e < len s.served := by
     rw [(small_reachable h).served]
     obtain ⟨c0, hc0, ho0, hle0, -⟩ := boot_rights ((hs.tasks _ _ ht).caps c (nth?_mem hc)) he
-    rcases recv_owner (hs.lt ht) hc0 ho0 (hle0.1 hr) with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
+    rcases recv_owner (hs.lt ht) hc0 ho0 (hle0.1 hr) with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
   obtain ⟨v, hv⟩ := nth?_of_lt hel
   have hkc : k ≠ s.cur := by
     rintro rfl; rw [ht] at hu; cases hu; rw [hready] at hst; cases hst

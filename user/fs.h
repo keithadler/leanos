@@ -32,6 +32,8 @@ enum {
     FS_SPACE = 12,    /* the card's totals, struct fs_space in the data area (the path is not
                          read); x2 = free clusters, x3 = clusters. Any client may ask: totals
                          name nothing and hold nothing of any file */
+    FS_INHERIT = 13,  /* open slot (arg >> 8 & 255) may reach what open slot (arg & 255) may, and no
+                         more; only the process server (user/proc.c) may ask */
 };
 enum { FS_OK = 0, FS_NOT_FOUND = 1, FS_FULL = 2, FS_BAD = 3, FS_NO_SERVER = 4, FS_EXISTS = 5,
        FS_NOT_EMPTY = 6, FS_NOT_DIR = 7, FS_IS_DIR = 8, FS_IO = 9, FS_DENIED = 10 };

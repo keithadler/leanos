@@ -104,7 +104,7 @@ for line in open(sys.argv[1]):
 assert last["clock"] > first["clock"], (first, last)
 print("ok: clock had run", first["clock"], "s, then", last["clock"], "s")
 PY
-has "terminal: ps -> 7 running"
+has "terminal: ps -> 8 running"
 
 python3 - "$T" <<'PY' || fail "the screen is not what the Running view drew"
 import os, re, sys
