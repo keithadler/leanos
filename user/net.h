@@ -27,7 +27,7 @@ enum {
     NET_PING = 2,     /* ping the host at byte 0 once: x2 = milliseconds */
     NET_GET = 3,      /* fetch the http:// URL at byte 0: x2 = the body's size, x3 = the HTTP status */
     NET_READ = 4,     /* the body of the last GET, from offset `arg`, into the data area: x2 = bytes */
-    NET_ALLOW = 6,    /* Terminal: allow (arg >> 8 & 1) the program now in open slot (arg & 255) */
+    NET_ALLOW = 6,    /* Apps and the process server: allow (arg >> 8 & 1) the program now in open slot (arg & 255) */
     NET_OPEN = 8,     /* connect over TCP to host:port at byte 0: x2 = the connection. A program has
                          one: opening another closes it */
     NET_SEND = 9,     /* send (arg >> 8) bytes, at most NET_SEND_MAX, of the data area on connection

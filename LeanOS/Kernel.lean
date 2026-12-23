@@ -410,7 +410,8 @@ def largeRun (i : Nat) : Cap := runCap (2048 * i + 1024) 1024 Rights.rw
 /-- Task 0 is the process server: programs in the open slots ask it to start others (`fork`,
 `exec`), to wait for them, and for pipes between them. It receives on endpoint 3 (capability 4),
 is a client of the file server (capability 5, badge 0), may start the open slots (capabilities
-6 to 11), and has a large run of memory (12). The open slots may send to it and grant, with their
+6 to 11), has a large run of memory (12), and may tell the network service which program may use
+it (13). The open slots may send to it and grant, with their
 slot as badge (their capability 9). Nobody may start it (`nobody_starts_slot0`).
 
 Endpoint 0 is the display server's inbox. Task 1 (the display server) receives from it, holds
@@ -438,9 +439,9 @@ Task 17, the USB driver, sends to the display server (badge 17), holds the USB i
 (capability 5) and the USB controllers (6), receives on endpoint 2, the network service
 (7), holds the time of day (8), and holds its xHCI memory read-only (9, `xhciCap`). -/
 def initCaps : Nat → List Cap
-  | 0 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 0) (epCap 3 true false false 0))
+  | 0 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 0) (epCap 3 true false false 0))
            (epCap 1 false true true 0)) (launchCap 10)) (launchCap 11)) (launchCap 12)) (launchCap 13))
-           (launchCap 14)) (launchCap 15)) (largeRun 0)
+           (launchCap 14)) (launchCap 15)) (largeRun 0)) (epCap 2 false true true 0)
   | 1 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 1) (epCap 0 true false false 0))
            (runCap poolFrames fbPages Rights.rw)) (launchCap 5)) (launchCap 6)) (launchCap 7))
            (launchCap 9)) powerCap) (launchCap 16)

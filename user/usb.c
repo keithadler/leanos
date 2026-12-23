@@ -713,8 +713,8 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
     char text[NET_TEXT_MAX];
     for (int i = 0; i < NET_TEXT_MAX - 1; i++) text[i] = buf[i];
     text[NET_TEXT_MAX - 1] = 0;
-    if (!allowed(u, badge) && !(badge == 16 && op == NET_ALLOW)) return NET_DENIED;   /* Apps: only to allow */
-    if ((op == NET_TIME && badge != 5) || (op == NET_ALLOW && badge != 5 && badge != 16)) return NET_DENIED;
+    if (!allowed(u, badge) && !((badge == 16 || badge == 0) && op == NET_ALLOW)) return NET_DENIED;   /* Apps, the process server: only to allow */
+    if ((op == NET_TIME && badge != 5) || (op == NET_ALLOW && badge != 5 && badge != 16 && badge != 0)) return NET_DENIED;
     if (op == NET_ALLOW) {
         u64 slot = arg & 255;
         if (slot < 10 || slot > 15) return NET_BAD;

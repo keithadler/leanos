@@ -573,6 +573,7 @@ static void draw(struct launcher *st) {
                                         rgb(120, 120, 130));
 }
 
+COLD static int same(const char *a, const char *b);
 /* Read the program (and its icon), make its image, and start it in a free open slot, given
    the file `file` too if it is not "" (then even if the program is open already). */
 static void start(struct launcher *st, struct line *l, int i, const char *file) {
@@ -603,11 +604,14 @@ static void start(struct launcher *st, struct line *l, int i, const char *file) 
         why = "no free slot: close a program first";
         for (int k = 0; k < OPEN_SLOTS; k++) {
             if (sys1(SYS_BOOTINFO, OPEN_FIRST + (u64)k).x[4] == 1) continue;
-            /* its own folder on the card, apps/NAME, and nothing else */
+            /* its own folder on the card, apps/NAME, and, but for the shell, nothing else */
             char folder[FS_PATH_MAX + 1] = "apps/";
             for (int i = 0; p->name[i] && i < FS_NAME_MAX; i++) { folder[5 + i] = p->name[i]; folder[6 + i] = 0; }
             fs_unshare(&st->fs, OPEN_FIRST + (u64)k);
             fs_share(&st->fs, folder, OPEN_FIRST + (u64)k, FS_R | FS_W, 1);
+            /* the shell on the card's top is the user's own hand: it reaches every file, and so
+               does what it starts in its place in the terminal (not what `run` starts) */
+            if (same(p->name, "sh")) fs_share(&st->fs, "", OPEN_FIRST + (u64)k, FS_R | FS_W, 0);
             /* the file opened in Files, read-write, as `run PROG FILE` gives it */
             if (file[0]) {
                 u64 given = fs_share(&st->fs, file, OPEN_FIRST + (u64)k, FS_R | FS_W, 0);

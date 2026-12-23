@@ -1309,7 +1309,7 @@ static long do_exec(const char *name, char *const *argv, char *const *envp) {
     long e = stat_of(path, &size, &kind);
     if (e) return e;
     if (kind != FS_FILE) return -EACCES;
-    if (strncmp(path, "bin/", 4)) return -ENOEXEC;     /* a shell reads it as a script then */
+    if (fs_read_at(&S.fs, path, 0, 0) < 4 || memcmp(fs_data(&S.fs), "\177ELF", 4)) return -ENOEXEC;     /* a shell reads it as a script then */
     struct proc_exec *x = (struct proc_exec *)S.fs.buf;
     struct passed *p = (struct passed *)x->rest;
     memset(x, 0, sizeof *x + sizeof *p);
@@ -1779,6 +1779,14 @@ static long answer_to(long n, long a, long b, long c, long d, long e) {
     }
     case SYS_futex: case SYS_munmap: case SYS_madvise: return 0;
     case SYS_mmap: return -ENOMEM;
+    /* leanos's own, for run and stop (user/posix/bin): a program by itself, from struct proc_run at a;
+       and an end to what runs in slot a. The slot, or minus the server's answer, P_... */
+    case 5000: {
+        memcpy(S.fs.buf, (const void *)a, PROC_CHUNK);
+        struct res r = ask(P_RUN, 0, 0, 1);
+        return r.x[1] == P_OK ? (long)r.x[2] : -(long)r.x[1];
+    }
+    case 5001: return -(long)ask(P_STOP, (u64)a, 0, 0).x[1];
     default: return -ENOSYS;
     }
 }
@@ -1869,7 +1877,7 @@ __attribute__((noreturn, used)) static void begin(u64 how, u64 pid) {
     if (how == START_EXEC) begin_exec();
     static char names[NARGS][FS_PATH_MAX + 2];
     static u64 args[NARGS + NOPTS + 18];                /* argv, 0, environment, 0, the auxiliary vector */
-    int argc = 1, files;
+    int argc = 1, files, whole = 0;
     const char *argv[NARGS + NOPTS];
     if (__leanos_options) while (argc <= NOPTS && __leanos_options[argc - 1]) { argv[argc] = __leanos_options[argc - 1]; argc++; }
     files = argc;
@@ -1878,6 +1886,7 @@ __attribute__((noreturn, used)) static void begin(u64 how, u64 pid) {
     for (long i = 0; i < n; i++) {
         const char *path = ++d;                 /* after its rights */
         if (i == 0 && !strncmp(path, "apps/", 5)) strcpy(S.own, path);
+        else if (!path[0]) whole = 1;           /* the shell's: every file */
         else if (argc - files < NARGS - 1) {
             char *to = names[argc - files + 1];
             to[0] = '/';
@@ -1887,7 +1896,7 @@ __attribute__((noreturn, used)) static void begin(u64 how, u64 pid) {
         d += strlen(d) + 1;
     }
     if (argc == files && __leanos_default_file) argv[argc++] = __leanos_default_file;
-    strcpy(S.cwd, S.own);
+    if (!whole) strcpy(S.cwd, S.own);
     strcpy(names[0], S.own[0] ? S.own + 5 : "program");
     argv[0] = names[0];
     int k = 0;
@@ -1898,7 +1907,7 @@ __attribute__((noreturn, used)) static void begin(u64 how, u64 pid) {
     args[++k] = (u64)strcat(home, S.own);       /* the one folder it may write in */
     args[++k] = (u64)strcat(tmp, S.own);
     args[++k] = (u64)S.tz;
-    args[++k] = (u64)"PATH=/bin";
+    args[++k] = (u64)(whole ? "PATH=/bin:/" : "PATH=/bin");
     for (const char *const *e = __leanos_environment; e && *e && k < NARGS + NOPTS + 8; e++) args[++k] = (u64)*e;
     ++k;
     static u64 seed[2];

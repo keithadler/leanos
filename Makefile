@@ -185,7 +185,7 @@ build/user/%.elf: user/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/f
 # network stack.
 build/user/usb.elf: user/xhci.c user/genet.c user/netstack.h user/net.h
 build/user/terminal.elf build/user/launcher.elf: user/net.h
-build/user/proc.elf: user/elfload.h
+build/user/proc.elf: user/elfload.h user/net.h
 
 # Programs that live on the SD card, not in the kernel image: stripped ELF files.
 # What is on the card people use (sd-desktop.img and the Pi's), then what is on the card the
@@ -196,8 +196,10 @@ CARD_ELF_clock := build/progs/tty-clock.elf
 # The shell is dash. In bin/, for every program to start: the shell again, and sbase's tools.
 CARD_ELF_sh := build/progs/dash.elf
 SBASE_TOOLS := $(sort $(notdir $(basename $(wildcard third_party/sbase/*.c))))
-BIN_ELFS := $(SBASE_TOOLS:%=build/sbase/%.elf)
-BIN_SPEC := bin/sh=build/progs/dash.elf bin/shrc=user/posix/dash/shrc $(foreach t,$(SBASE_TOOLS),bin/$(t)=build/sbase/$(t).elf)
+# And leanos's own few: run, stop, ps (user/posix/bin).
+OWN_TOOLS := $(sort $(notdir $(basename $(wildcard user/posix/bin/*.c))))
+BIN_ELFS := $(SBASE_TOOLS:%=build/sbase/%.elf) $(OWN_TOOLS:%=build/own/%.elf)
+BIN_SPEC := bin/sh=build/progs/dash.elf bin/shrc=user/posix/dash/shrc $(foreach t,$(SBASE_TOOLS),bin/$(t)=build/sbase/$(t).elf) $(foreach t,$(OWN_TOOLS),bin/$(t)=build/own/$(t).elf)
 DISK_PROGS := hello clock tour bc snake life tiles fuzz edit lynx mines calendar view paint solitaire
 DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf build/progs/lua.elf build/progs/tty-clock.elf build/progs/dash.elf
 CARD_SPEC = $(foreach p,$(CARD_PROGS),$(p)=$(or $(CARD_ELF_$(p)),build/progs/$(p).elf) $(p).icon=build/icons/$(p).icon)
@@ -273,6 +275,9 @@ build/sbase/lib.a: $(SB_O)
 build/sbase/%.elf: $(SB)/%.c build/sbase/lib.a $(wildcard $(SB)/*.h) $(POSIX)
 	OUT=build/sbase/$*/$*.elf LIBS=build/sbase/lib.a $(MKPOSIX) $* "$(SB_CFLAGS)" $<
 	@cp build/sbase/$*/$*.elf $@
+build/own/%.elf: user/posix/bin/%.c $(POSIX)
+	OUT=build/own/$*/$*.elf $(MKPOSIX) $* "$(POSIX_CFLAGS) -Wall -Werror" $<
+	@cp build/own/$*/$*.elf $@
 
 # ncurses, for programs that draw all over their window; and tty-clock, which on the card is clock.
 NC := third_party/ncurses

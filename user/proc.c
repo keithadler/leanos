@@ -1,13 +1,15 @@
 /* The process server: programs that start programs. A program in an open slot asks it to
    start a copy of itself (fork), to put another program in its place (exec), to wait for what it
-   started, and for pipes. It is the only one, with Terminal and Apps, that holds the open slots'
+   started, and for pipes; the shell also asks it for programs by themselves (RUN). It is the only one,
+   with Apps, that holds the open slots'
    launch capabilities; the programs it serves hold none.
 
-   What a child gets is what its parent has, and no more. The file server copies the parent's
+   What it reads and hands on, it asks the file server for as the program it serves (FS_FOR), so no
+   program gets from it what it may not reach. What a child gets is what its parent has, and no more. The file server copies the parent's
    paths to it (FS_INHERIT). It never gets the network. Pipes and shared numbers belong to the
    processes that hold an end, by the kernel's badge, which no program can choose.
 
-   A program started by Terminal or Apps, and all that come from it, are a family, of FAMILY slots
+   A program started by Apps or RUN, and all that come from it, are a family, of FAMILY slots
    at most, so no program can take them all. When the first of them ends, so do the others: what
    closes a program closes what it started.
 
@@ -27,11 +29,13 @@
 #include "elf.h"
 #include "elfload.h"
 #include "proc.h"
+#include "net.h"
 
 #define EP 4
 #define LAUNCH 6                          /* slot 10's launch capability; slots 11 to 15 follow */
 #define MY_LARGE 12
-#define HELD 14                           /* the manifest gives 0 to 12, and 13 is the file server's buffer */
+#define MY_NET 13
+#define HELD 15                           /* the manifest gives 0 to 13, and 14 is the file server's buffer */
 #define FIRST 10
 #define SLOTS 6
 #define NPROC 16
@@ -252,7 +256,7 @@ static u64 do_fork(int k, int i, u64 grant) {
     if (len <= FIRST_MAX || len > IMAGE_MAX || pages < PROC_HOLE_END || pages > PROC_MAX_PAGES) return P_BAD;
     if (grant != HELD + 1 || !run_of(grant, PROC_MAX_PAGES, R)) return P_BAD;
     if (family(S->p[i].root) >= FAMILY) return P_FULL;
-    int slot = -1;                                /* from the last: Terminal and Apps start from the first */
+    int slot = -1;                                /* from the last: Apps and RUN start from the first */
     for (int s = FIRST + SLOTS - 1; s >= FIRST && slot < 0; s--)
         if (!S->now[s - FIRST] && sys1(SYS_BOOTINFO, (u64)s).x[4] != 1) slot = s;
     if (slot < 0) return P_FULL;
@@ -277,6 +281,87 @@ static u64 do_fork(int k, int i, u64 grant) {
     return P_OK;                                  /* answered when the child has its memory */
 }
 
+/* What follows is asked of the file server for slot k; whether that may reach the whole card. */
+static int ask_for(int k) {
+    fs_path(&S->fs, "");
+    struct res r = fs_call(&S->fs, FS_FOR, (u64)(FIRST + k));
+    return r.x[1] == FS_OK && r.x[2];
+}
+
+static void run_note(const char *what, const char *a, const char *b, const char *c) {
+    struct line l = {.n = 0};
+    put_s(&l, what);
+    put_s(&l, a);
+    put_s(&l, b);
+    put_s(&l, c);
+    put_s(&l, "\n");
+    flush(&l);
+}
+
+/* RUN: as Apps starts a program, but with the files and the network the user says. */
+static u64 do_run(int k, u64 grant, u64 *slot) {
+    if (!ask_for(k)) return P_DENIED;
+    char *buf = lent_buffer(grant);
+    if (!buf) return P_BAD;
+    struct proc_run *x = (struct proc_run *)STORE(FIRST + k);
+    copy(x, buf, PROC_CHUNK);
+    unmap_buffer();
+    x->path[FS_PATH_MAX] = 0;
+    ((char *)x)[PROC_CHUNK - 1] = 0;
+    char folder[FS_PATH_MAX + 1] = "apps/", icon[FS_PATH_MAX + 1];
+    const char *name = x->path;
+    int n = 0;
+    for (const char *p = x->path; *p; p++) if (*p == '/') name = p + 1;
+    for (; x->path[n]; n++) icon[n] = x->path[n];
+    if (!name[0] || n > FS_PATH_MAX - 5 || x->files >= FS_GRANTS_PER_SLOT) return P_BAD;
+    for (int i = 0; i < 6; i++) icon[n + i] = ".icon"[i];
+    for (n = 0; name[n] && n < FS_NAME_MAX; n++) folder[5 + n] = name[n];
+    folder[5 + n] = 0;
+    u64 len = 0, first = 0;
+    if (fs_stat(&S->fs, x->path, 0) != FS_FILE) return P_NOT_FOUND;
+    S->image = 0;
+    const char *why = elf_load(&S->fs, x->path, (unsigned char *)IMG, &len, &first);
+    if (why) { run_note("proc: run ", name, " -> ", why); return P_NOT_PROGRAM; }
+    long size = fs_read(&S->fs, icon);
+    image_add_icon((unsigned char *)IMG, &len, first, (const unsigned char *)fs_data(&S->fs), size > 0 ? (u64)size : 0, name);
+    int to = -1;
+    for (int s = FIRST; s < FIRST + SLOTS && to < 0; s++)
+        if (!S->now[s - FIRST] && sys1(SYS_BOOTINFO, (u64)s).x[4] != 1) to = s;
+    if (to < 0) return P_FULL;
+    fs_path(&S->fs, folder);
+    if (fs_call(&S->fs, FS_HAND, (u64)to | 3 << 8 | 1 << 16 | 1 << 17).x[1] != FS_OK) return P_REFUSED;
+    const char *f = x->rest;
+    int refused = 0;
+    for (unsigned i = 0; i < x->files && f < (char *)x + PROC_CHUNK; i++) {
+        fs_path(&S->fs, f);
+        int ok = fs_call(&S->fs, FS_HAND, (u64)to | 3 << 8).x[1] == FS_OK;
+        refused |= !ok;
+        struct line l = {.n = 0};
+        put_s(&l, "proc: gave ");
+        put_s(&l, name);
+        put_s(&l, " ");
+        put_s(&l, f);
+        put_s(&l, ok ? " -> ok\n" : " -> refused\n");
+        flush(&l);
+        while (*f) f++;
+        f++;
+    }
+    if (refused) return P_REFUSED;
+    if (sys(SYS_EXEC, LAUNCH + (u64)to - FIRST, IMG, len, 0, 0).status != OK) return P_FULL;
+    /* the network: for this program, or taken from what ran in the slot before */
+    struct res r = sys(SYS_CALL, MY_NET, NET_ALLOW, (u64)to | (u64)(x->net == 1) << 8, 0, S->fs.cap + 1);
+    struct line l = {.n = 0};
+    put_s(&l, "proc: run ");
+    put_s(&l, name);
+    put_s(&l, " -> slot ");
+    put_dec(&l, (u64)to);
+    if (x->net == 1) put_s(&l, r.status == OK && r.x[1] == NET_OK ? ", with the network" : ", but the network service did not answer");
+    put_s(&l, "\n");
+    flush(&l);
+    *slot = (u64)to;
+    return P_OK;
+}
+
 static u64 do_exec(int k, int i, u64 grant) {
     struct proc *p = &S->p[i];
     char *buf = lent_buffer(grant);
@@ -286,6 +371,7 @@ static u64 do_exec(int k, int i, u64 grant) {
     unmap_buffer();
     x->path[sizeof x->path - 1] = 0;
     u64 len = 0, first = 0;
+    ask_for(k);
     if (fs_stat(&S->fs, x->path, 0) != FS_FILE) return P_NOT_FOUND;
     S->image = 0;
     if (elf_load(&S->fs, x->path, (unsigned char *)IMG, &len, &first)) return P_NOT_PROGRAM;
@@ -419,6 +505,23 @@ static void serve(int k, u64 grant) {
         if (st != P_OK) answer(k, st, 0, 0);
         return;
     }
+    if (op == P_RUN) {
+        u64 slot = 0, st = do_run(k, grant, &slot);
+        answer(k, st, slot, 0);
+        return;
+    }
+    if (op == P_STOP) {
+        if (arg < FIRST || arg >= FIRST + SLOTS) { answer(k, P_BAD, 0, 0); return; }
+        if (!ask_for(k)) { answer(k, P_DENIED, 0, 0); return; }
+        int was = sys1(SYS_STOP, LAUNCH + arg - FIRST).status == OK;
+        struct line l = {.n = 0};
+        put_s(&l, "proc: stop ");
+        put_dec(&l, arg);
+        put_s(&l, was ? " -> stopped\n" : " -> nothing running\n");
+        flush(&l);
+        answer(k, was ? P_OK : P_NONE, 0, 0);
+        return;
+    }
     if (op == P_ARGS) {
         char *b = lent_buffer(grant);
         if (b) { copy(b, (void *)STORE(FIRST + k), PROC_CHUNK); unmap_buffer(); }
@@ -488,7 +591,7 @@ __attribute__((section(".text.start"))) void _start(void) {
     sys2(SYS_MAP, MY_LARGE, LARGE_AT);
     fs_init(&S->fs, SPARE_AT);
     struct fs_space space;
-    fs_space(&S->fs, &space);                     /* makes capability 13 */
+    fs_space(&S->fs, &space);                     /* makes capability 14 */
     if (S->fs.cap != HELD) { print("proc: no buffer for the file server\n"); exit_task(); }
     S->next_pid = 1;                              /* 1 is what a program calls itself before it asks */
     for (;;) {

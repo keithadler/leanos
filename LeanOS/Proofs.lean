@@ -1688,9 +1688,9 @@ def App (A : Nat) : Prop :=
   A = 5 ∨ A = 6 ∨ A = 7 ∨ A = 9 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15 ∨ A = 16
 
 /-- The tasks that may use the network service (endpoint 2, received by the USB driver):
-Terminal and Apps (which say which program may use it), and the open slots (10 to 15), which the USB driver answers only if Terminal
+the process server, Terminal and Apps (which say which program may use it), and the open slots (10 to 15), which the USB driver answers only if one of those
 allowed the program running there. -/
-def NetClient (A : Nat) : Prop := A = 5 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
+def NetClient (A : Nat) : Prop := A = 0 ∨ A = 5 ∨ A = 16 ∨ A = 10 ∨ A = 11 ∨ A = 12 ∨ A = 13 ∨ A = 14 ∨ A = 15
 
 /-- The tasks that may use the file server: the process server (0), Terminal (5), Files (9), Apps (16), and
 the open slots (10 to 15), which the file server lets reach only what they were given. -/
@@ -1786,7 +1786,9 @@ theorem edge_iff {A B : Nat} :
           by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 1, ⟨epCap 1 false true true 15,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd1, rfl, rfl⟩⟩
-    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · rcases hA with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · exact ⟨by decide, by decide, 2, ⟨epCap 2 false true true 0,
+          by decide, rfl, rfl, rfl⟩, ⟨_, hd2, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 2, ⟨epCap 2 false true true 5,
           by decide, rfl, rfl, rfl⟩, ⟨_, hd2, rfl, rfl⟩⟩
       · exact ⟨by decide, by decide, 2, ⟨epCap 2 false true true 16,
@@ -1819,7 +1821,7 @@ theorem edge_iff {A B : Nat} :
 
 /-- Memory moves from an app to the display server, from a client to the file server or the
 network, and from an open slot to the process server. Only the process server can pass anything on,
-and only to the file server, which the open slots reach themselves. -/
+and only to the file server and the network, which the open slots reach themselves. -/
 theorem reach_iff {A B : Nat} (h : Reach A B) :
     A = B ∨ (App A ∧ B = 1) ∨ (FsClient A ∧ B = 8) ∨ (NetClient A ∧ B = 17) ∨ (ProcClient A ∧ B = 0) := by
   induction h with
@@ -1836,9 +1838,13 @@ theorem reach_iff {A B : Nat} (h : Reach A B) :
       · simp [FsClient] at hB
       · refine Or.inr (Or.inr (Or.inl ⟨?_, rfl⟩))
         unfold ProcClient at hA; unfold FsClient; omega
-    · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨hA, rfl⟩
       · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨hB, rfl⟩)))
-      all_goals simp [NetClient] at hB
+      · simp [NetClient] at hB
+      · simp [NetClient] at hB
+      · simp [NetClient] at hB
+      · refine Or.inr (Or.inr (Or.inr (Or.inl ⟨?_, rfl⟩)))
+        unfold ProcClient at hA; unfold NetClient; omega
     · rcases ih with rfl | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩
       · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hB, rfl⟩)))
       all_goals simp [ProcClient] at hB

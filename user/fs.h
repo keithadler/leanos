@@ -24,7 +24,8 @@ enum {
     FS_STAT = 7,      /* x2 = size, x3 = kind */
     FS_RENAME = 8,    /* path becomes the path in the data area, in one step */
     FS_SHARE = 9,     /* give open slot (arg & 255) path, with rights (arg >> 8 & 3), making it a
-                         folder first if (arg >> 16 & 1); only Terminal, Files and Apps may;
+                         folder first if (arg >> 16 & 1); only Files and Apps may; the path ""
+                         is the whole card, which Apps gives the shell and nothing else;
                          FS_FULL if the slot holds FS_GRANTS_PER_SLOT paths already */
     FS_UNSHARE = 10,  /* take back everything open slot `arg` was given */
     FS_GRANTS = 11,   /* what the caller was given: x2 entries in the data area, each a rights
@@ -34,6 +35,10 @@ enum {
                          name nothing and hold nothing of any file */
     FS_INHERIT = 13,  /* open slot (arg >> 8 & 255) may reach what open slot (arg & 255) may, and no
                          more; only the process server (user/proc.c) may ask */
+    FS_FOR = 14,      /* until the next one, what the process server asks is asked for open slot `arg`:
+                         it reaches what that slot may, and bin/; x2 = 1 if that is the whole card */
+    FS_HAND = 15,     /* SHARE, by the process server, to another open slot, of what the slot it asks for
+                         may reach itself; (arg >> 17 & 1): first take back what the other had */
 };
 enum { FS_OK = 0, FS_NOT_FOUND = 1, FS_FULL = 2, FS_BAD = 3, FS_NO_SERVER = 4, FS_EXISTS = 5,
        FS_NOT_EMPTY = 6, FS_NOT_DIR = 7, FS_IS_DIR = 8, FS_IO = 9, FS_DENIED = 10 };

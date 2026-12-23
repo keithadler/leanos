@@ -122,6 +122,7 @@ struct server {
     unsigned char seen_ino[MAX_INODES / 8];      /* the check: inodes found in the tree */
     struct grant grants[MAX_GRANTS];
     unsigned char refusals[16];                  /* per open slot, for the log */
+    unsigned acting;                             /* the open slot the process server asks for (FS_FOR) */
 };
 
 /* A program's image is read-only: everything it changes lives in its data pages. */
@@ -669,13 +670,14 @@ static int allowed(u64 badge, const char *path, unsigned rights) {
     /* the programs in bin/ are for every program to read, and so to run; the process server,
        which loads them, reaches nothing else */
     if (rights == FS_R && p[0] == 'b' && p[1] == 'i' && p[2] == 'n' && (!p[3] || p[3] == '/')) return 1;
-    if (badge == BADGE_PROC) return 0;
+    if (badge == BADGE_PROC) badge = S->acting;
+    if (!badge) return 0;
     for (int g = 0; g < MAX_GRANTS; g++) {
         struct grant *gr = &S->grants[g];
-        if (gr->slot != badge || (gr->rights & rights) != rights || !gr->path[0]) continue;
+        if (gr->slot != badge || (gr->rights & rights) != rights) continue;
         int i = 0;
         while (gr->path[i] && gr->path[i] == p[i]) i++;
-        if (!gr->path[i] && (p[i] == 0 || p[i] == '/')) return 1;
+        if (!gr->path[i] && (i == 0 || p[i] == 0 || p[i] == '/')) return 1;      /* "": the whole card */
     }
     return 0;
 }
@@ -945,8 +947,22 @@ static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, u64 *value, struct li
         }
         return FS_OK;
     }
-    if (!sharer(badge)) return FS_DENIED;
+    if (op == FS_FOR) {
+        if (badge != BADGE_PROC) return FS_DENIED;
+        S->acting = open_slot(arg) ? (unsigned)arg : 0;
+        *value = (u64)allowed(BADGE_PROC, "", FS_R | FS_W);
+        return FS_OK;
+    }
     u64 slot = arg & 255;
+    if (op == FS_HAND) {
+        if (badge != BADGE_PROC || slot == S->acting || !allowed(badge, p, (unsigned)(arg >> 8) & 3)) return FS_DENIED;
+        if (!open_slot(slot)) return FS_BAD;
+        if (arg >> 17 & 1) {
+            for (int g = 0; g < MAX_GRANTS; g++) if (S->grants[g].slot == slot) S->grants[g].slot = 0;
+            S->refusals[slot] = 0;
+        }
+        op = FS_SHARE;
+    } else if (!sharer(badge)) return FS_DENIED;
     if (!open_slot(slot)) return FS_BAD;
     if (op == FS_UNSHARE) {
         u64 n = 0;
@@ -963,7 +979,7 @@ static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, u64 *value, struct li
         }
         return FS_OK;
     }
-    if (op != FS_SHARE || !p[0]) return FS_BAD;
+    if (op != FS_SHARE) return FS_BAD;
     /* The record: the slot's own for this path (its rights change), or a free one if the
        slot holds fewer than its share. Each open slot may hold FS_GRANTS_PER_SLOT, and the
        table has that many for every slot, so however many files one program is given, and
@@ -979,7 +995,7 @@ static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, u64 *value, struct li
         if (!gr->slot && free < 0) free = g;
     }
     if (rec < 0 && (held >= FS_GRANTS_PER_SLOT || free < 0)) return FS_FULL;
-    if ((arg >> 16) & 1) {                /* the folder, and the folders it is in */
+    if ((arg >> 16 & 1) && p[0]) {        /* the folder, and the folders it is in */
         char part[FS_PATH_MAX + 1];
         u64 v, m;
         for (int i = 0;; i++) {
