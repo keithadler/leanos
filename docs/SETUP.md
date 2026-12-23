@@ -121,7 +121,7 @@ When `make` builds newer programs, the next boot starts from a fresh card and ke
 one as `build/sd-old.img`.
 
 **Stop** stops the emulator. Press Ctrl-C in the terminal to stop the server. The emulated Pi has a
-1280x720 monitor; `LEANOS_SCREEN=1920x1080 make web` gives it another.
+1280x720 monitor; `LEANOS_SCREEN=1920x1080 python3 tools/serve.py` gives it another.
 
 ### What opens at startup
 
