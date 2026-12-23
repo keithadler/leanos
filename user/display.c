@@ -123,7 +123,7 @@ __attribute__((noinline)) static void rounded(struct surface *s, int x, int y, i
 }
 
 #define FRAMEBUFFER 5
-#define FB_PAGE 1024
+#define FB_PAGE 5400     /* and the 2250 after it */
 #define WIN_PAGE 2048   /* window k's pixels are mapped at WIN_PAGE + WIN_MAX_PAGES k */
 #define WIN_MAX_PAGES 224     /* a C program's 80 by 24 terminal takes 221 */
 #define ASSET_PAGE 4800   /* after the windows: WIN_PAGE + WIN_MAX_PAGES * MAX_WIN = 4736 */
@@ -145,13 +145,20 @@ __attribute__((noinline)) static void rounded(struct surface *s, int x, int y, i
 #define EV_WIN 8         /* an event's kind word: the kind, and the window's number from this bit up */
 #define TITLE_H 30
 #define BAR_H 30
-#define W 1024
-#define H 600
+/* The screen: its size, and its rows' length in the framebuffer, in pixels. The machine layer
+   writes them in the framebuffer's last page at boot (arch/kmain.c, fb_choose). */
+#define W (((struct state *)DATA)->screen_w)
+#define H (((struct state *)DATA)->screen_h)
+#define MAX_W 1920
+#define MAX_H 1200
+#define FB_PAGES 2250
+struct screen_size { unsigned magic, w, h, stride; };
+#define SCREEN_MAGIC 0x3142464C
 #define RADIUS 12
 #define MENU_R 10       /* the menus' corners */
 
 enum { OP_OPEN = 1, OP_WAIT = 2, OP_SET = 3, OP_POLL = 4, OP_ICON = 5, OP_START = 6, OP_RAISE = 7, OP_PENDING = 8,
-       OP_ZONE = 9, OP_COPY = 10, OP_CLOSE = 12, OP_OPEN_WITH = 13, OP_PROGRAM = 14 };
+       OP_ZONE = 9, OP_COPY = 10, OP_CLOSE = 12, OP_OPEN_WITH = 13, OP_PROGRAM = 14, OP_SCREEN = 15 };
 /* 11 is no request: programs ask it to show that no request reads the clipboard (mallory, tour) */
 enum { EV_KEY = 1, EV_DOWN = 2, EV_UP = 3, EV_MOVE = 4, EV_CLOSE = 5, EV_LAUNCH = 6, EV_COPY = 7, EV_PASTE = 8,
        EV_RDOWN = 9, EV_RUP = 10 };
@@ -172,7 +179,7 @@ enum { KEY_COPY = 3, KEY_PASTE = 22, KEY_CUT = 24, KEY_NEXT = 15 };   /* Ctrl+C,
 /* Nothing the display maps may overlap: closing a window unmaps all of its WIN_MAX_PAGES. */
 _Static_assert(WIN_PAGE + WIN_MAX_PAGES * MAX_WIN <= ASSET_PAGE, "the windows' pixels end before the assets");
 _Static_assert(WIN_TABLE_PAGE + 28 <= ICON_PAGE, "the icons come after the window table");
-_Static_assert(ICON_PAGE + 4 * MAX_WIN <= OPEN_PAGE && OPEN_PAGE < 8192, "OPEN_WITH's page: after the icons, in the user window");
+_Static_assert(ICON_PAGE + 4 * MAX_WIN <= OPEN_PAGE && OPEN_PAGE < FB_PAGE && FB_PAGE + 2251 <= 8192, "OPEN_WITH's page: after the icons, in the user window");
 enum { BADGE_USB = 17, BADGE_MALLORY = 2, BADGE_INPUT = 3, BADGE_TERMINAL = 5, BADGE_SETTINGS = 6,
        BADGE_SECURITY = 7, BADGE_FILES = 9 };
 enum { SET_BACKGROUND = 1, SET_ZONE = 2 };
@@ -269,12 +276,13 @@ struct state {
     int restore;                /* what Apps, started at boot, may still give as saved on the
                                    card: 1 the zone, 2 the background */
     /* the background pattern: a color per row, a glow per column, and a 32 x 32 tile */
-    unsigned bg_row[H];
-    /* the glow, per column, ready to blend: the weight left for the row's color, and the
-       glow color's red+blue (low 32 bits) and green (high 32) already multiplied by the
-       glow's weight */
-    unsigned short glow_keep[W];
-    u64 glow[W];
+    int screen_w, screen_h, fb_stride;
+    unsigned bg_row[MAX_H];
+    /* the glow: its weight per column, and for each weight, ready to blend, the glow color's
+       red+blue (low 32 bits) and green (high 32) already multiplied by it */
+#define GLOW_MAX 70
+    unsigned char glow_at[MAX_W];
+    u64 glow[GLOW_MAX + 1];
     unsigned char bg_tile[32 * 32];
     unsigned char bg_dot_row[32];   /* does this row of the tile have any dot */
     struct win *win;            /* MAX_WIN of them, in the spare run (WIN_TABLE_PAGE) */
@@ -357,7 +365,8 @@ static void logo(struct surface *s, int x, int y, int size) {
 #define SPLASH_MS 1600
 #define PBAR_W 320
 #define PBAR_H 6
-#define PBAR_Y 432
+#define SPLASH_Y (H / 2 - 300)      /* the boot screen is laid out for 600 rows, in the middle */
+#define PBAR_Y (SPLASH_Y + 432)
 
 /* Ease in and out: 0..1000 to 0..1000, slow at both ends. */
 COLD static int ease(int t) {
@@ -420,7 +429,7 @@ COLD static void check_mark(struct surface *s, int x, int y, int ok) {
     }
 }
 
-#define CHECK_Y 462
+#define CHECK_Y (SPLASH_Y + 462)
 #define CHECK_LINE 16
 
 COLD static void boot_check_line(struct state *st, int k, u64 verdict_code, u64 word) {
@@ -440,11 +449,11 @@ COLD static void boot_check_line(struct state *st, int k, u64 verdict_code, u64 
 COLD static void boot_screen(struct state *st) {
     struct surface *s = &st->screen;
     for (int y = s->cy0; y < s->cy1; y++) fill(s, s->cx0, y, s->cx1 - s->cx0, 1, splash_bg(y));
-    logo(s, W / 2 - 66, 150, 132);
+    logo(s, W / 2 - 66, SPLASH_Y + 150, 132);
     const char *name = "leanos";
-    font_text(s, &st->huge, W / 2 - text_w(&st->huge, name) / 2, 356, name, rgb(244, 246, 252));
+    font_text(s, &st->huge, W / 2 - text_w(&st->huge, name) / 2, SPLASH_Y + 356, name, rgb(244, 246, 252));
     const char *tag = "access control proved in Lean";
-    font_text(s, &st->ui, W / 2 - text_w(&st->ui, tag) / 2, 396, tag, rgb(140, 152, 182));
+    font_text(s, &st->ui, W / 2 - text_w(&st->ui, tag) / 2, SPLASH_Y + 396, tag, rgb(140, 152, 182));
     const char *who = "\xc2\xa9 2026 Keith Adler";
     font_text(s, &st->small, W / 2 - text_w(&st->small, who) / 2, H - 20, who, rgb(104, 114, 142));
     splash_bar(st, st->boot_done);
@@ -781,11 +790,12 @@ COLD static void make_background(struct state *st) {
     for (int y = 0; y < H; y++) st->bg_row[y] = mix(theme_top[t], theme_bottom[t], (unsigned)(y * 255 / (H - 1)));
     for (int x = 0; x < W; x++) {
         int d = x < 300 ? 0 : x - 300;              /* glow: strongest on the left third */
-        int a = 70 - d * 70 / (W - 300);
-        unsigned u = (unsigned)(a < 0 ? 0 : a);     /* under 128, so mix() uses it as is */
+        int a = GLOW_MAX - d * GLOW_MAX / (W - 300);
+        st->glow_at[x] = (unsigned char)(a < 0 ? 0 : a);     /* under 128, so mix() uses it as is */
+    }
+    for (unsigned u = 0; u <= GLOW_MAX; u++) {
         unsigned g = theme_glow[t];
-        st->glow_keep[x] = (unsigned short)(256 - u);
-        st->glow[x] = (u64)((g & 0xFF00FFu) * u) | (u64)((g & 0x00FF00u) * u) << 32;
+        st->glow[u] = (u64)((g & 0xFF00FFu) * u) | (u64)((g & 0x00FF00u) * u) << 32;
     }
     for (int j = 0; j < 32; j++)
         for (int i = 0; i < 32; i++) {
@@ -806,7 +816,7 @@ static void background(struct state *st) {
     for (int y = s->cy0; y < s->cy1; y++) {
         unsigned *row = s->px + y * s->stride;
         u64 c = (u64)(st->bg_row[y] & 0xFF00FFu) | (u64)(st->bg_row[y] & 0x00FF00u) << 32;
-#define BG_PIXEL(x) ({ u64 v_ = c * st->glow_keep[x] + st->glow[x]; \
+#define BG_PIXEL(x) ({ u64 v_ = c * (256 - (unsigned)st->glow_at[x]) + st->glow[st->glow_at[x]]; \
                        (unsigned)((v_ >> 8) & 0xFF00FFu) | (unsigned)((v_ >> 40) & 0x00FF00u); })
         if (!st->bg_dot_row[y & 31]) {
             for (int x = s->cx0; x < s->cx1; x++) row[x] = BG_PIXEL(x);
@@ -922,7 +932,7 @@ static void band_out(struct state *st, int x0, int y0, int x1, int y1, int strid
     const unsigned *band = (const unsigned *)PAGE(BAND_PAGE);
     for (int y = y0; y < y1; y++) {
         const unsigned *from = band + (y - y0) * stride + (x0 & 1);
-        unsigned *to = st->fb + y * W + x0;
+        unsigned *to = st->fb + y * st->fb_stride + x0;
         int n = x1 - x0;
         if (x0 & 1) {
             *to++ = *from++;
@@ -1843,15 +1853,14 @@ COLD static void on_input(struct state *st, struct line *l, u64 kind, u64 a, u64
 #define PLACE_X1 (W - 8)
 #define PLACE_Y1 (DOCK_Y - 8)
 #define PLACE_GAP 8
-#define CELL 8
+#define CELL (W > 1024 || H > 600 ? 16 : 8)
 #define GX (W / CELL)
 #define GY (H / CELL)
 #define NCAND (2 + 16 + 4 * MAX_WIN)
 /* the map's prefix sums live in the spare run, after the window table (at most 4 x 128 x
-   75 = 38400 in any sum: they fit in 16 bits) */
-_Static_assert(sizeof(struct win) * MAX_WIN + (GY + 1) * (GX + 1) * 2 <= 28 * 4096,
+   75 = 38400, or 4 x 120 x 75, in any sum: they fit in 16 bits) */
+_Static_assert(sizeof(struct win) * MAX_WIN + (75 + 1) * (128 + 1) * 2 <= 28 * 4096,
                "the window table and the placement map must fit in 28 pages");
-_Static_assert(4 * GX * GY < 65536, "a sum of the map must fit in 16 bits");
 
 COLD static int add_cand(int *c, int n, int v, int lo, int hi) {
     if (v < lo) v = lo;          /* (a window wider or taller than the room: at its start) */
@@ -2418,6 +2427,15 @@ COLD __attribute__((section(".text.start"))) void _start(void) {
     st->ncaps = st->own_caps = (int)rw.x[1] + 1;
     st->grant_at = -1;
     for (int i = 0; i < st->ncaps; i++) { st->cap_badge[i] = 0; st->cap_win[i] = 0; }
+    const struct screen_size *size = (const struct screen_size *)PAGE(FB_PAGE + FB_PAGES);
+    st->screen_w = 1024;
+    st->screen_h = 600;
+    if (size->magic == SCREEN_MAGIC && size->w <= MAX_W && size->h <= MAX_H && size->stride >= size->w &&
+        (u64)size->stride * size->h <= FB_PAGES * 1024UL) {
+        st->screen_w = (int)size->w;
+        st->screen_h = (int)size->h;
+    }
+    st->fb_stride = size->magic == SCREEN_MAGIC ? (int)size->stride : W;
     const unsigned char *assets = (const unsigned char *)PAGE(ASSET_PAGE);
     st->ui = font_of(assets, F_UI);
     st->ui_bold = font_of(assets, F_UI_BOLD);
@@ -2465,7 +2483,11 @@ COLD __attribute__((section(".text.start"))) void _start(void) {
     for (u64 t = millis(); millis() - t < 400;) {} /* hold the full bar a moment */
 
     redraw_all(st);
-    put_s(&l, "display: desktop drawn on the 1024x600 framebuffer");
+    put_s(&l, "display: desktop drawn on the ");
+    put_dec(&l, (u64)W);
+    put_s(&l, "x");
+    put_dec(&l, (u64)H);
+    put_s(&l, " framebuffer");
     say(&l);
     /* Startup items: Apps opens what the card's startup.txt lists (nothing, if it has none). */
     const char *at = "@startup";
@@ -2549,6 +2571,8 @@ COLD __attribute__((section(".text.start"))) void _start(void) {
             on_open_with(st, &l, &r);
         } else if (slot && op == OP_PROGRAM) {
             on_program(st, &r);
+        } else if (slot && op == OP_SCREEN) {     /* the screen's size: the USB driver's pointers */
+            sys(SYS_REPLY, slot - 1, 0, (u64)W, (u64)H, 0);
         } else {
             /* A request the display does not understand, from anyone: it answers no, and
                says so the first few times, so a program that floods it cannot flood the log. */

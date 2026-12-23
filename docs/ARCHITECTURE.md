@@ -117,7 +117,7 @@ prints and what it means if the boot stops there. In short:
 | 1 `STAGE_UART` | PL011 at 115200 baud on GPIO 14 and 15 (`uart_init`, `uart_pins`) | |
 | 2 `STAGE_BOARD` | the firmware's mailbox: board and firmware revisions, RAM (must cover the first 224 MiB), USB power, then PCIe and the VL805 on a Pi (`board_check`, `usb_a_ports`) | |
 | 3 `STAGE_LEAN` | the Lean module's constants (`initialize_leanos_LeanOS_Kernel`) | yes |
-| 4 `STAGE_FB` | 1024 x 600 x 32 from the firmware (`fb_alloc`), checked against what Lean asks for | `leanos_fb_width`, `_height`, `_pages` |
+| 4 `STAGE_FB` | the monitor's size, 32 bits, from the firmware (`fb_choose`, `fb_alloc`), in an allocation of the pages Lean says; the size goes in the last of them, for the display server | `leanos_fb_pages` |
 | 5 `STAGE_MMU` | the kernel's level-1 table from Lean, MMU and caches on (`mmu_init`) | `leanos_kernel_l1` |
 | 6 `STAGE_SD` | the SD card and its 0xDA data partition ([arch/sd.c](../arch/sd.c)) | |
 | 7 `STAGE_STATE` | the kernel's first state, `init fbBase`: 18 tasks with the manifest's capabilities | `leanos_init` |
@@ -271,11 +271,11 @@ A `Cap` is an object (`Obj`), `Rights` (three bits) and a badge.
 
 | `Obj` | Names | `r` / `w` / `x` mean | Held by (manifest) |
 |---|---|---|---|
-| `frames base count` | a run of physical frames | read / write / execute | every task, its own four runs (the USB driver a fifth, its xHCI memory, read-only); the display the framebuffer; the input driver the UART page |
+| `frames base count` | a run of physical frames | read / write / execute | every task, its own four runs (the file server a fifth, for the card's bitmap and inodes; the USB driver a fifth, its xHCI memory, read-only); the display the framebuffer; the input driver the UART page |
 | `endpoint e` | a message queue | receive / send / grant | see 3.5 |
 | `irq n` | an interrupt line | not used | input driver (153, the UART), USB driver (105, the DWC2) |
 | `launch k` | the right to start and stop slot `k` | not used | display (0, 5, 6, 7, 9, 16); Terminal and Apps (10 to 15) |
-| `blocks base count` | a run of 512-byte SD blocks | read / write | file server (1,048,576 blocks, 512 MiB) |
+| `blocks base count` | a run of 512-byte SD blocks | read / write | file server (67,108,864 blocks, 32 GiB) |
 | `power` | switch off, restart | write | display server |
 | `board` | the Pi's settings and sensors | read / write | Settings |
 | `usbHost` | the DWC2 and the xHCI controller | read / write | USB driver |

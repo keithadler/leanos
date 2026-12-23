@@ -115,7 +115,7 @@ mutant "drop lets a task keep the capability and gain another" \
 mutant "manifest lets mallory grant to the file server" \
   "| 2 => snoc (frameCaps 2) (epCap 0 false true false 2)" "| 2 => snoc (snoc (frameCaps 2) (epCap 0 false true false 2)) (epCap 1 false true true 2)"
 mutant "manifest lets the file server grant to the display" \
-  "| 8 => snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)" "| 8 => snoc (snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)) (epCap 0 false true true 8)"
+  "| 8 => snoc (snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)) (largeRun 8)" "| 8 => snoc (snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)) (epCap 0 false true true 8)"
 mutant "manifest lets Settings receive the file server's mail" \
   "| 6 => snoc (snoc (frameCaps 6) (epCap 0 false true true 6)) boardCap" "| 6 => snoc (snoc (snoc (frameCaps 6) (epCap 0 false true true 6)) boardCap) (epCap 1 true false false 6)"
 mutant "block I/O skips the memory check" \

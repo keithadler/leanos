@@ -75,22 +75,20 @@ init_uart_clock=48000000
 # put the kernel. Set it to 0 for a quieter boot.
 uart_2ndstage=1
 
-# The screen. The kernel asks the firmware for a 1024x600, 32-bit framebuffer through the
-# mailbox and checks what it gets; these make the firmware's own framebuffer the same from
-# the start: no overscan border, 1024x600, 32 bits with the alpha byte ignored (leanos
+# The screen. The monitor keeps its own mode, from its EDID; the kernel asks the firmware what
+# size that is, and for a 32-bit framebuffer as large (at most 1920x1200, which the firmware
+# scales up to a larger one). To choose a size, set framebuffer_width and framebuffer_height,
+# 1024x600 at least. Here: no overscan border, 32 bits with the alpha byte ignored (leanos
 # writes 0 there), and HDMI 0 (the micro-HDMI port next to the USB-C power port) in use
-# even if the monitor is not detected at power-on (hdmi_force_hotplug). The monitor keeps
-# its own mode, from its EDID, and the firmware scales 1024x600 to it. No rainbow splash.
+# even if the monitor is not detected at power-on (hdmi_force_hotplug). No rainbow splash.
 disable_overscan=1
-framebuffer_width=1024
-framebuffer_height=600
 framebuffer_depth=32
 framebuffer_ignore_alpha=1
 hdmi_force_hotplug=1
 disable_splash=1
 
 # Left at their defaults, on purpose:
-#   gpu_mem     76 MB on every Pi 4 (all have 1 GB or more): room for the 2.4 MB
+#   gpu_mem     76 MB on every Pi 4 (all have 1 GB or more): room for the 9 MB
 #               framebuffer, and the ARM keeps the first 948 MiB, far past the 224 MiB the
 #               kernel uses (its image, heap and frame pool; the kernel checks at boot)
 #   otg_mode    0: the DWC2 controller, which leanos's USB driver drives, stays on USB-C

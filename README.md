@@ -45,7 +45,7 @@ This is the start. The next steps, in order:
 
 ## What it does
 
-- **A desktop** at 1024×600: windows you can drag, minimize, zoom and go through with
+- **A desktop** at your monitor's own size, up to 1920×1200 (a larger monitor gets the same shape, scaled up): windows you can drag, minimize, zoom and go through with
   Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Files, Terminal, Settings,
   Security and Apps (every program on the card, ten to a page; type to find one; Running,
   or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock (tty-clock), Calculator (bc), Web, Shell (dash) and Editor (kilo) from the SD card. It
@@ -179,7 +179,7 @@ make run      # or: the same Pi 4, headless, on this terminal's serial console
 ```
 
 ```bash
-make test     # 61 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
+make test     # 62 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, Terminal's pipes and its text commands (sort, uniq, tr, cut, cal, calc and more), windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
 ```
 
 ```bash
@@ -244,8 +244,8 @@ Write `build/leanos-pi4.img` to a microSD card (Raspberry Pi Imager, "Use custom
 `dd`) and boot a **Raspberry Pi 4 Model B** (not a Pi 5: it is a different machine) with an
 HDMI screen and an Ethernet cable. [What to buy](docs/SETUP.md#what-you-need). Every change is
 also built by GitHub Actions, which keeps the finished card image with each run (Actions, the
-latest build, `leanos-pi4`). leanos draws at 1024×600, so a 7-inch
-1024×600 screen matches exactly.
+latest build, `leanos-pi4`). leanos draws at the monitor's own size, from
+1024×600 to 1920×1200, and fills the card it is on, up to 30 GiB.
 
 What you need to know first:
 

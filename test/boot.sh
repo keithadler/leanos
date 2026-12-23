@@ -127,7 +127,8 @@ expected_boot=$(printf '%s\n' "leanos © 2026 Keith Adler" \
   "leanos: no Ethernet port (QEMU)" \
   "leanos: [3/13] Lean runtime: initializing the kernel's Lean code" \
   "leanos: [4/13] framebuffer: asking the firmware's mailbox for the screen" \
-  "leanos: the firmware's framebuffer: 1024x600 (screen 1024x600), 32 bits, pitch 4096, BGR, alpha mode 2, 2457600 bytes at bus address 0x3c100000" \
+  "leanos: the firmware says the screen is 640x480" \
+  "leanos: the firmware's framebuffer: 1024x600 (virtual 1024x2251), 32 bits, pitch 4096, BGR, alpha mode 2, 9220096 bytes at bus address 0x3c100000" \
   "leanos: framebuffer 1024x600 at 0x3c100000" \
   "leanos: [5/13] MMU: kernel page tables, then the caches" \
   "leanos: MMU on" \

@@ -76,7 +76,7 @@ class Qmp:
 def mouse(kind, x, y):
     """A mouse report for the input driver: kind is 'd' (the left button down), 'u' (up),
     'D' (the right button down), 'U' (up) or 'v' (moved). Three digits each: x and y up to 999."""
-    return f"\x1bm{kind}{x:03d}{y:03d}".encode()
+    return (f"\x1bM{kind}{x:04d}{y:04d}" if max(x, y) > 999 else f"\x1bm{kind}{x:03d}{y:03d}").encode()
 
 
 def usb_key(qcode, shift=False, ctrl=False):
@@ -237,7 +237,7 @@ def fresh_card(path=TEST_CARD):
 
 
 def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=None, image=None,
-         settle=0.3, sd=None, usb=False, cut=False, net=False, touch=False, clock_from=None):
+         settle=0.3, sd=None, usb=False, cut=False, net=False, touch=False, clock_from=None, screen=None):
     """sd: the SD card image to boot with (a fresh copy of the programs card if None; ""
     for no card). cut: at the timeout, kill QEMU at once (a power cut), not after a grace.
     clock_from: count the timeout from the first serial line starting with this, not from
@@ -255,6 +255,8 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
         ["qemu-system-aarch64", "-M", "raspi4b", "-display", "none", "-serial", "stdio",
          "-semihosting", "-qmp", f"unix:{sock},server,nowait", "-kernel", image or IMAGE]
         + (["-drive", f"if=sd,format=raw,file={sd}"] if sd else [])
+        # screen: the monitor the firmware finds, (width, height); none: leanos draws 1024x600
+        + (["-global", f"bcm2835-fb.xres={screen[0]}", "-global", f"bcm2835-fb.yres={screen[1]}"] if screen else [])
         # usb: a USB keyboard and mouse on the DWC2 (QEMU puts them behind a hub)
         + (["-device", "usb-kbd,id=kbd", "-device", "usb-mouse,id=mouse"] if usb else [])
         # net: a USB network adapter on QEMU's user network (10.0.2.0/24; the host is 10.0.2.2)
@@ -380,7 +382,7 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
                         # QEMU holds what the UART cannot take yet, so no key is lost: keys
                         # go fast. Mouse reports keep a hand's pace, so a drag is drawn one
                         # move at a time, as the drawing-speed check expects.
-                        time.sleep(0.1 if chunk.startswith(b"\x1bm") else 0.02)
+                        time.sleep(0.1 if chunk.startswith((b"\x1bm", b"\x1bM")) else 0.02)
                 threading.Thread(target=type_steps, daemon=True).start()
                 waiting_for = until or "\0"
                 continue

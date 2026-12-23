@@ -16,7 +16,7 @@ console drives it under QEMU. Only Python's standard library.
 
 Options: --device PATH, --baud N (115200), --log PATH, --until TEXT (stop after a line that
 starts with TEXT; exit status 124 if the timeout comes first), --timeout SECONDS,
---screen WxH (the Pi's screen, for --mouse: 1024x600).
+--screen WxH (the Pi's screen, for --mouse, until leanos says its size: 1024x600).
 
 The summary reads the kernel's boot steps ("leanos: [n/13] ...", printed before each step,
 so the last one is where it stopped; arch/bootcon.c), a panic and its exception registers,
@@ -162,9 +162,10 @@ class Keys:
         kind = "u" if final == "m" else "v" if b & 32 else "d"
         cols, rows = self.size()
         w, h = self.screen
-        # three digits each: the right edge of a 1024-wide screen is reached at 999
-        px = min(w - 1, 999, max(0, int((x - 0.5) * w / cols)))
-        py = min(h - 1, 999, max(0, int((y - 0.5) * h / rows)))
+        px = min(w - 1, max(0, int((x - 0.5) * w / cols)))
+        py = min(h - 1, max(0, int((y - 0.5) * h / rows)))
+        if max(px, py) > 999:            # four digits each
+            return f"\x1bM{kind}{px:04d}{py:04d}".encode()
         return f"\x1bm{kind}{px:03d}{py:03d}".encode()
 
     def feed(self, data):
@@ -436,6 +437,10 @@ def run(args):
                         reason = "stopped (Ctrl+])"
                         break
             got += cap.idle()
+            for t in got:                    # the screen has the monitor's size: leanos says it
+                m = re.match(r"leanos: framebuffer (\d+)x(\d+) at ", t)
+                if m and args.mouse:
+                    translate.screen = (int(m[1]), int(m[2]))
             if args.until and any(t.startswith(args.until) for t in got):
                 status = 0
                 reason = f"saw {args.until!r}"
@@ -493,7 +498,7 @@ def self_test():
     check(k.feed(b"\x1b[") == (b"", False) and k.feed(b"6") == (b"", False) and k.feed(b"~") == (b"\x1b[6~", False),
           "Page Down split across reads")
     check(k.feed(b"\x1b[<0;50;15M") == (b"\x1bmd506290", False), "a click")
-    check(k.feed(b"\x1b[<32;100;30M\x1b[<0;1;1m") == (b"\x1bmv999590\x1bmu005010", False), "a drag and release")
+    check(k.feed(b"\x1b[<32;100;30M\x1b[<0;1;1m") == (b"\x1bMv10180590\x1bmu005010", False), "a drag and release")
     check(k.feed(b"\x1b[<2;5;5M\x1b[<64;5;5M") == (b"", False), "right button and wheel ignored")
     check(Keys().feed(b"\x1b[<0;50;15M") == (b"", False), "no mouse unless asked")
     check(k.feed(b"ab\x1dcd") == (b"ab", True), "Ctrl+] quits")

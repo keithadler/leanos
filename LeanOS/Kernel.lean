@@ -324,11 +324,10 @@ def poolFrames : Nat := framesPerTask * maxTasks
 
 def runCap (base count : Nat) (r : Rights) : Cap := ⟨.frames base count, r, 0⟩
 
-/-- The framebuffer: 1024 × 600 pixels of 4 bytes, 600 pages. Its pages are frames
+/-- The framebuffer: room for the largest screen, 1920 × 1200 pixels of 4 bytes, 2250 pages, and
+one more page, where the machine layer writes the size the screen has. Its pages are frames
 `poolFrames` to `poolFrames + fbPages - 1`. -/
-def fbWidth : Nat := 1024
-def fbHeight : Nat := 600
-def fbPages : Nat := 600
+def fbPages : Nat := 2251
 
 /-- The task that owns the framebuffer at boot: the display server. -/
 def displayTask : Nat := 1
@@ -1954,8 +1953,6 @@ def enter (s : KState) (c b0 b1 b2 : Nat) : KState := { s with cur := c, busy :=
 @[export leanos_io_failed] def exIoFailed (s : KState) : KState := ioFailed s
 @[export leanos_autostart] def exAutostart (i : Nat) : Bool := autostart i
 /-- The screen the machine layer asks the firmware for. -/
-@[export leanos_fb_width] def exFbWidth (u : Nat) : Nat := fbWidth + u * 0
-@[export leanos_fb_height] def exFbHeight (u : Nat) : Nat := fbHeight + u * 0
 @[export leanos_fb_pages] def exFbPages (u : Nat) : Nat := fbPages + u * 0
 
 @[export leanos_cur] def exCur (s : KState) : Nat := s.cur

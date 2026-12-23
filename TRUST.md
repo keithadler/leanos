@@ -36,7 +36,7 @@ right to which (`Edge`). Endpoint capabilities themselves never move.
 | `mapping_flow` | A page a task can see belongs, at boot, to a task that can reach it along grant edges. |
 | `process_server_knows_the_sender` | The same for the process server's endpoint: a request to start, wait for or stop a program comes from the slot it says. |
 | `file_server_knows_the_sender` | Every capability to the file server's endpoint that a task holds with the send right carries that task's own badge, and the kernel delivers the badge with every message: a program in open slot k arrives as k, and cannot pass for Terminal, Files or Apps. |
-| `blocks_fixed`, `disk_only_file_server` | Block capabilities never move and never gain rights: only the file server ever holds one, for the manifest's 1,048,576 blocks (512 MiB; the machine layer keeps every access inside the card's data partition). |
+| `blocks_fixed`, `disk_only_file_server` | Block capabilities never move and never gain rights: only the file server ever holds one, for the manifest's 67,108,864 blocks (32 GiB; the machine layer keeps every access inside the card's data partition). |
 | `block_io_confined`, `block_run_confined` | When a call asks the machine layer for block I/O, it asks for a run of 1 to 32 blocks (`maxRun`), and every block of the run is inside one block capability the caller holds with the right it needs; every byte the run moves, 512 a block, is in the user window, in a page the caller has mapped writable (a read fills it) or readable (a write sends it). `block_io_confined` says the same of the run's first block, as it did when a call moved one block. |
 | `drop_only_shrinks` | After `drop`, every task holds a subset of the capabilities and mappings it held before. |
 | `maps_backed` | Every page a task can see comes from one of its own capabilities, with that capability's rights. |
@@ -741,12 +741,12 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   animations and timeouts. This gives no new power: a task could already time itself by
   counting loops. Timing side channels remain out of scope.
 
-- The framebuffer: `fb_alloc` asks the firmware for 1024 x 600 x 32 through the mailbox,
-  once at boot (pixel order BGR, alpha ignored, no virtual offset, page-aligned), prints
+- The framebuffer: `fb_alloc` asks the firmware through the mailbox for the monitor's size, then
+  for a framebuffer of that size (1024 x 600 to 1920 x 1200) and 32 bits, once at boot (pixel order BGR, alpha ignored, no virtual offset, page-aligned), prints
   what the firmware returned, and passes the address (the bus address's low 30 bits) to
-  Lean only if the reply matches the request: the virtual size, the depth, a row pitch of
-  exactly 4096 bytes (the display server draws 1024 x 4 bytes per row into consecutive
-  pages), the size, and an address page-aligned, past the frame pool and below 1 GiB. A
+  Lean only if the reply matches the request: the size, the depth, a row pitch the display
+  server can draw with (it is told, with the size, in the framebuffer's last page), an
+  allocation of all the pages Lean gives the display, whatever the monitor, and an address page-aligned, past the frame pool and below 1 GiB. A
   framebuffer that does not match but can be drawn on stops the machine, with the reason on
   it (the panic screen draws at the pitch the firmware returned); none at all leaves leanos
   running without a screen. A pixel order or alpha mode the firmware did not honor is
