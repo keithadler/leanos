@@ -886,6 +886,8 @@ the kernel.
   and writes the places in runs; cut there, it runs again at the next start. The model in
   `LeanOS/JournalModel.lean` writes one block at a time, in order, so `crash_atomic` covers a
   torn run only through this argument, not by proof.
+- That a card is used to its end rests on the size the card reports (its CSD), read by `arch/sd.c`:
+  trusted, and tested with 8 MiB to 32 GiB cards in QEMU (`test/bigcard.sh`), not with real ones.
 - What else the file server is trusted to do, tested by `test/fsfuzz.sh`, not proved: answer
   every request, whatever its words, path, offset and buffer hold, and never stop, since
   nothing can restart it; answer each with the result the protocol (`user/fs.h`) allows;
@@ -929,9 +931,8 @@ the kernel.
   about 129 blocks, 13 to 17 ms, so any program could slow the file server for everyone
   with a loop of requests that fail. It now keeps a second copy of exactly what those
   blocks hold on the card (the shadow: filled when they are read, and changed a block at a
-  time only when that block's write to its place on the card went through) and copies it
-  back, with the free clusters counted again: what reading the card again would give,
-  about 45 microseconds in QEMU. If a write to the card failed, the shadow no longer says
+  time only when that block's write to its place on the card went through) and copies the
+  blocks the change touched back from it. If a write to the card failed, the shadow no longer says
   what the card holds, and the metadata is read from the card, as before. This is tested,
   not proved: `test/fsfuzz.sh` times 200 failed changes of each kind, and 200 on a full
   card, against 200 stats of the same paths, and allows them 1.5 times as long (they took

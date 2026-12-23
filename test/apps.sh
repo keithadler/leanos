@@ -153,7 +153,7 @@ echo "$again" | grep -qx "display: background 1, saved on the card" || fail "the
 nocard=$(python3 test/run.py 40 --no-sd)
 [ $? -eq 0 ] || fail "the boot with no SD card did not reach idle"
 echo "$nocard" | grep -qx "leanos: no SD card" || fail "the kernel did not notice the missing card"
-echo "$nocard" | grep -qx "fs: no SD card; files are kept in memory only; ready, 1 file" || fail "the file server did not fall back to memory"
+echo "$nocard" | grep -qx "fs: no SD card in use; files are kept in memory only; ready, 1 file" || fail "the file server did not fall back to memory"
 # A blank card is formatted on first boot.
 blank=$(python3 test/run.py 40 --blank-sd)
 [ $? -eq 0 ] || fail "the boot with a blank card did not reach idle"
@@ -162,6 +162,6 @@ echo "$blank" | grep -qx "fs: made a new file system on the SD card; ready, 1 fi
 raw=$(python3 test/run.py 40 --raw-sd)
 [ $? -eq 0 ] || fail "the boot with an unpartitioned card did not reach idle"
 echo "$raw" | grep -qx "leanos: SD card has no data partition (type 0xDA); files stay in memory" || fail "an unpartitioned card was not noticed"
-echo "$raw" | grep -qx "fs: no SD card; files are kept in memory only; ready, 1 file" || fail "the file server used an unpartitioned card"
+echo "$raw" | grep -qx "fs: no SD card in use; files are kept in memory only; ready, 1 file" || fail "the file server used an unpartitioned card"
 python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(any(d))" "$T/sd-test.img" || fail "something was written to the unpartitioned card"
 echo "ok: the files survive a restart on the SD card, a blank card is formatted, an unpartitioned card is never written, and the system runs without a card"

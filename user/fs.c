@@ -10,8 +10,9 @@
      block 0            the superblock: where everything is
      journal            a header (sequence, how many blocks, a checksum, where each goes),
                         then the blocks of the one transaction being written
-     bitmap             one bit per 4 KiB cluster: in use or free
-     inodes             64 bytes each: kind, size, 12 direct clusters, one indirect
+     bitmap             one bit per 4 KiB cluster: in use or free (on a card of 50 MB or
+                        more, room for 30 GiB of them, so the file system can grow)
+     inodes             1024, or 16384 on such a card, 64 bytes each: kind, size, 12 direct clusters, one indirect
                         cluster (1024 more), one double-indirect (a million more)
      data               clusters of 8 blocks; a folder is a file of 64-byte entries
 
@@ -34,18 +35,29 @@
 #define DISK 5
 #define BUF_PAGE 2000                 /* where a request's buffer is mapped */
 
-/* The spare run, mapped at page 64: */
-#define BITMAP_PAGE 64                /* 4 pages: 131072 clusters, 512 MiB */
-#define INODE_PAGE 68                 /* 16 pages: 1024 inodes */
-#define STAGE_PAGE 84                 /* 16 pages: clusters a request reads or changes */
-#define JHEAD_PAGE 100                /* the journal header */
-#define RAMDISK_PAGE 101              /* without a card: the disk, 128 pages */
-#define SHADOW_PAGE 229               /* 20 pages: the bitmap and inodes as the card has them */
+/* The spare run (228 pages) is mapped at page 284, and the large run (1024) right after it: */
+#define SPARE_PAGE 284
+#define LARGE 6
+#define LARGE_PAGE 512
+#define STAGE_PAGE 284                /* 16 pages: clusters a request reads or changes */
+#define JHEAD_PAGE 300                /* the journal header */
+#define RAMDISK_PAGE 301              /* without a card: the disk, 128 pages */
+#define MAP_PAGE 301                  /* with one, during the check: which clusters files use */
+#define BITMAP_PAGES 240              /* 7864320 clusters: 30 GiB */
+#define INODE_PAGES 256               /* 16384 inodes */
+#define BITMAP_PAGE (MAP_PAGE + BITMAP_PAGES)
+#define INODE_PAGE (BITMAP_PAGE + BITMAP_PAGES)
+#define SHADOW_PAGE (INODE_PAGE + INODE_PAGES)   /* the bitmap and inodes as the card has them */
+_Static_assert(SPARE_PAGE + 228 == LARGE_PAGE, "one stretch of memory");
+_Static_assert(SHADOW_PAGE + BITMAP_PAGES + INODE_PAGES <= LARGE_PAGE + 1024, "all of it fits");
 #define STAGES 16
-#define MAX_CLUSTERS (4 * 4096 * 8)
-#define MAX_INODES 1024
+#define MAX_CLUSTERS (BITMAP_PAGES * 4096 * 8)
+#define MAX_INODES (INODE_PAGES * 64)
+#define SMALL_INODES 1024
+#define LARGE_CARD 100000             /* blocks: from here on a new file system has room to grow */
+#define FREE_AT_ONCE 40               /* bitmap blocks one transaction frees clusters in */
 #define RAM_BLOCKS 1024
-#define CARD_MAX_BLOCKS (1UL << 20)   /* what the kernel's block capability covers: 512 MiB */
+#define CARD_MAX_BLOCKS (1UL << 26)   /* what the kernel's block capability covers: 32 GiB */
 #define CLUSTER 4096
 #define PER_CLUSTER 8                 /* blocks */
 #define PTRS 1024                     /* cluster numbers in a cluster */
@@ -92,13 +104,17 @@ struct grant { unsigned char slot, rights; char path[FS_PATH_MAX + 1]; };
 struct stage { unsigned cl; int dirty, live; };
 
 struct server {
-    int on_disk, ram, errors, repaired;
+    int on_disk, ram, errors, repaired, unsettled;
     struct super sb;
     unsigned free_clusters, seq, rover;
     struct stage st[STAGES];
     int nst;
-    unsigned char ino_dirty[MAX_INODES / 8];     /* inode-table blocks changed */
-    unsigned char map_dirty[32];                 /* bitmap blocks changed */
+    unsigned char ino_dirty[MAX_INODES / 64];    /* inode-table blocks changed */
+    unsigned char map_dirty[MAX_CLUSTERS / 32768];   /* bitmap blocks changed */
+    unsigned map_n;                              /* how many of those */
+    unsigned free_before;                        /* free clusters and errors as the request began */
+    int errors_before;
+    unsigned orphan;                             /* a large file's clusters, to free after the commit */
     unsigned tx_target[JMAX];
     const char *tx_src[JMAX];
     int ntx, overflow;
@@ -110,6 +126,7 @@ struct server {
 
 /* A program's image is read-only: everything it changes lives in its data pages. */
 #define S ((struct server *)DATA)
+_Static_assert(sizeof(struct server) <= 4 * 4096, "_start uses the fifth data page");
 #define BITMAP ((unsigned char *)PAGE(BITMAP_PAGE))
 #define INODES ((struct inode *)PAGE(INODE_PAGE))
 #define JHEAD ((struct jhead *)PAGE(JHEAD_PAGE))
@@ -170,14 +187,14 @@ static char *meta_at(char *base, u64 b) {
     if (b >= sb->bitmap_start && b < (u64)sb->bitmap_start + sb->bitmap_blocks)
         return base + 512 * (b - sb->bitmap_start);
     if (b >= sb->inode_start && b < (u64)sb->inode_start + sb->inode_count / 8)
-        return base + 4 * 4096 + 512 * (b - sb->inode_start);
+        return base + BITMAP_PAGES * 4096 + 512 * (b - sb->inode_start);
     return 0;
 }
 
 /* Every block of metadata from one copy to the other, 8 bytes at a time. */
 __attribute__((no_builtin)) static void meta_copy(char *to, const char *from) {
     for (unsigned b = 0; b < S->sb.bitmap_blocks + S->sb.inode_count / 8; b++) {
-        u64 at = b < S->sb.bitmap_blocks ? 512 * (u64)b : 4 * 4096 + 512 * (u64)(b - S->sb.bitmap_blocks);
+        u64 at = b < S->sb.bitmap_blocks ? 512 * (u64)b : BITMAP_PAGES * 4096UL + 512 * (u64)(b - S->sb.bitmap_blocks);
         u64 *d = (u64 *)(to + at);
         const u64 *s = (const u64 *)(from + at);
         for (int i = 0; i < 64; i++) d[i] = s[i];
@@ -226,7 +243,7 @@ static int run_from(int i, int home) {
    blocks of one side reached the card first does not matter (TRUST.md). */
 static int commit(void) {
     /* what changed in the metadata */
-    for (unsigned b = 0; b < S->sb.bitmap_blocks && b < 32 * 8; b++)
+    for (unsigned b = 0; b < S->sb.bitmap_blocks; b++)
         if (S->map_dirty[b / 8] & (1 << (b % 8))) tx_add(S->sb.bitmap_start + b, (const char *)BITMAP + 512 * b);
     for (unsigned b = 0; b < S->sb.inode_count / 8; b++)
         if (S->ino_dirty[b / 8] & (1 << (b % 8))) tx_add(S->sb.inode_start + b, (const char *)INODES + 512 * b);
@@ -305,6 +322,10 @@ static void op_begin(void) {
     S->overflow = 0;
     zero((char *)S->ino_dirty, sizeof S->ino_dirty);
     zero((char *)S->map_dirty, sizeof S->map_dirty);
+    S->map_n = 0;
+    S->free_before = S->free_clusters;
+    S->errors_before = S->errors;
+    S->orphan = 0;
 }
 
 /* Cluster `cl` in memory: read from the card if `load`, else zeros. 0 if every page holds a
@@ -336,6 +357,7 @@ static void set_used(unsigned cl, int on) {
     if (on) BITMAP[cl / 8] |= (unsigned char)(1 << (cl % 8));
     else BITMAP[cl / 8] &= (unsigned char)~(1 << (cl % 8));
     unsigned b = cl / 4096;
+    S->map_n += !(S->map_dirty[b / 8] & (1 << (b % 8)));
     S->map_dirty[b / 8] |= (unsigned char)(1 << (b % 8));
 }
 
@@ -344,6 +366,7 @@ static void set_used(unsigned cl, int on) {
 static unsigned alloc_cluster(void) {
     for (unsigned k = 0; k < S->sb.clusters; k++) {
         unsigned cl = (S->rover + k) % S->sb.clusters;
+        if (cl % 8 == 0 && BITMAP[cl / 8] == 255 && cl + 8 <= S->sb.clusters) { k += 7; continue; }
         if (cl == 0 || used(cl)) continue;
         set_used(cl, 1);
         S->free_clusters--;
@@ -426,32 +449,60 @@ static unsigned clusters_needed(unsigned ino, u64 off, u64 n) {
     return need ? need + 3 : 0;
 }
 
-/* Free every cluster of the file, and make it empty. The pointer clusters are read one
-   request at a time, so a very large file is freed across a few staging reuses. */
-static void truncate_all(unsigned ino) {
+/* Free the clusters that pointer cluster `holder` names, as far as this transaction may go:
+   1 if all are free (`holder` itself is still in use), 0 if some are left. */
+static int release_named(unsigned holder) {
+    unsigned *p = (unsigned *)cluster(holder, 1);
+    for (int i = 0; p && i < PTRS; i++) {
+        if (!p[i]) continue;
+        if (S->map_n >= FREE_AT_ONCE) { dirty(holder); return 0; }
+        free_cluster(p[i]);
+        p[i] = 0;
+    }
+    return 1;
+}
+
+/* Free the clusters of the file. 1 if it has none left; 0 if they are spread over more of the
+   bitmap than one transaction may change: what is left is whole, for the next. */
+static int release(unsigned ino) {
     struct inode *in = &INODES[ino];
+    inode_dirty(ino);
     for (int i = 0; i < NDIRECT; i++) { free_cluster(in->direct[i]); in->direct[i] = 0; }
     if (in->indirect) {
-        unsigned *p = (unsigned *)cluster(in->indirect, 1);
-        if (p) for (int i = 0; i < PTRS; i++) free_cluster(p[i]);
+        if (!release_named(in->indirect)) return 0;
         free_cluster(in->indirect);
         in->indirect = 0;
     }
-    if (in->dindirect) {
-        unsigned outer[PTRS];
-        unsigned *o = (unsigned *)cluster(in->dindirect, 1);
-        for (int j = 0; j < PTRS; j++) outer[j] = o ? o[j] : 0;
-        for (int j = 0; j < PTRS; j++) {
-            if (!outer[j]) continue;
-            unsigned *p = (unsigned *)cluster(outer[j], 1);
-            if (p) for (int i = 0; i < PTRS; i++) free_cluster(p[i]);
-            free_cluster(outer[j]);
-        }
-        free_cluster(in->dindirect);
-        in->dindirect = 0;
+    for (int j = 0; in->dindirect && j < PTRS; j++) {
+        unsigned *outer = (unsigned *)cluster(in->dindirect, 1);
+        if (!outer) return 0;
+        if (!outer[j]) continue;
+        dirty(in->dindirect);                  /* kept in memory while the next is read */
+        unsigned mid = outer[j];
+        if (S->map_n >= FREE_AT_ONCE || !release_named(mid)) return 0;
+        free_cluster(mid);
+        ((unsigned *)cluster(in->dindirect, 1))[j] = 0;
+    }
+    free_cluster(in->dindirect);
+    in->dindirect = 0;
+    return 1;
+}
+
+static unsigned alloc_inode(unsigned kind);
+
+/* Make the file empty. What does not go in this transaction moves to an inode in no folder,
+   which `drain` empties after the commit (and after a power cut, the check at the start). */
+static void truncate_all(unsigned ino) {
+    struct inode *in = &INODES[ino];
+    if (!release(ino)) {
+        unsigned o = S->orphan ? 0 : alloc_inode(FS_FILE);
+        if (!o) { S->overflow = 1; return; }
+        INODES[o].indirect = in->indirect;
+        INODES[o].dindirect = in->dindirect;
+        in->indirect = in->dindirect = 0;
+        S->orphan = o;
     }
     in->size = 0;
-    inode_dirty(ino);
 }
 
 /* ---- files ---- */
@@ -682,16 +733,31 @@ static int load_metadata(void) {
 /* A change that failed: what it changed in the metadata in memory is dropped, and the
    metadata becomes what the card holds, as reading all of it from the card again would
    make it. The shadow is exactly that (unless a write to the card failed: then it is read
-   from the card, as it always was), so it is copied whole, and the free clusters counted
-   again. That takes about 45 microseconds (in QEMU), where the read took 13 to 17 ms, and
-   any program could make the file server spend those again and again, with requests that
-   fail. */
+   from the card, as it always was), so the blocks the request changed are copied from it.
+   Reading the card again took 13 to 17 ms, and any program could make the file server spend
+   those again and again, with requests that fail. */
 static void rollback(void) {
     if (S->shadow_ok) {
-        meta_copy((char *)BITMAP, SHADOW);
-        S->free_clusters = count_free();
+        for (unsigned b = 0; b < S->sb.bitmap_blocks; b++)
+            if (S->map_dirty[b / 8] & (1 << (b % 8))) copy((char *)BITMAP + 512 * b, SHADOW + 512 * b, 512);
+        for (unsigned b = 0; b < S->sb.inode_count / 8; b++)
+            if (S->ino_dirty[b / 8] & (1 << (b % 8)))
+                copy((char *)INODES + 512 * b, SHADOW + BITMAP_PAGES * 4096 + 512 * b, 512);
+        S->free_clusters = S->errors == S->errors_before ? S->free_before : count_free();
     } else load_metadata();
     op_begin();
+}
+
+/* After the commit that let go of a large file: free what it still has, a transaction at a
+   time. A write that fails ends it; the check at the next start does the rest. */
+static void drain(void) {
+    unsigned o = S->orphan;
+    for (int more = o != 0; more;) {
+        op_begin();
+        more = !release(o);
+        if (!more) INODES[o].kind = 0;
+        if (!commit()) { rollback(); return; }
+    }
 }
 
 /* SPACE, for any client: the file system's size and what is free, and how many files and
@@ -839,6 +905,7 @@ static u64 serve_op(u64 op, u64 arg, char *buf, u64 *value, u64 *more) {
         if ((code = (u64)dir_add(todir, toname, ino, kind)) != FS_OK) return code;
     } else return FS_BAD;
     if (!commit()) return S->overflow ? FS_FULL : FS_IO;
+    drain();
     return FS_OK;
 }
 
@@ -948,6 +1015,14 @@ static int claim(unsigned char *map, unsigned cl) {
     return 1;
 }
 
+/* What the check has repaired so far goes to the card, so that no transaction grows too large.
+   Not once the card could not be read: what is missing then is not known to be wrong. */
+static void settle(void) {
+    if (S->unsettled != S->repaired && !S->errors) commit();
+    S->unsettled = S->repaired;
+    op_begin();
+}
+
 static void claim_file(unsigned char *map, unsigned ino) {
     struct inode *in = &INODES[ino];
     for (int i = 0; i < NDIRECT; i++)
@@ -972,11 +1047,13 @@ static void claim_file(unsigned char *map, unsigned ino) {
                     unsigned *w = (unsigned *)cluster(in->dindirect, 1);
                     if (w) { w[j] = 0; dirty(in->dindirect); }
                     S->repaired++;
+                    settle();
                     continue;
                 }
                 unsigned *p = (unsigned *)cluster(outer[j], 1);
                 for (int i = 0; p && i < PTRS; i++)
                     if (p[i] && !claim(map, p[i])) { p[i] = 0; dirty(outer[j]); S->repaired++; }
+                settle();
             }
         }
     }
@@ -1009,6 +1086,7 @@ static void walk_tree(unsigned *files, unsigned *dirs) {
                 if (bad) {
                     dir_remove(dir, (long)at);
                     S->repaired++;
+                    settle();
                     continue;
                 }
                 S->seen_ino[e.ino / 8] |= (unsigned char)(1 << (e.ino % 8));
@@ -1019,50 +1097,59 @@ static void walk_tree(unsigned *files, unsigned *dirs) {
     }
 }
 
-static void check(struct line *l, unsigned *files, unsigned *dirs) {
-    S->repaired = 0;
-    op_begin();
-    /* files first: which clusters each one uses (the map: 16 KiB of the memory a disk
-       without a card would use, free when there is a card) */
-    unsigned char *map = (unsigned char *)PAGE(RAMDISK_PAGE);
-    zero((char *)map, 4 * 4096);
+/* Which clusters each file uses. */
+static void claim_all(unsigned char *map) {
+    zero((char *)map, BITMAP_PAGES * 4096);
     map[0] |= 1;
-    INODES[1].kind = FS_DIR;
     for (unsigned i = 1; i < S->sb.inode_count; i++)
-        if (INODES[i].kind) {
-            claim_file(map, i);
-            if (S->overflow) { commit(); op_begin(); }
-        }
+        if (INODES[i].kind) { claim_file(map, i); settle(); }
+}
+
+static void check(struct line *l, unsigned *files, unsigned *dirs) {
+    S->repaired = S->unsettled = 0;
+    op_begin();
+    unsigned char *map = (unsigned char *)PAGE(MAP_PAGE);
+    if (INODES[1].kind != FS_DIR) { INODES[1].kind = FS_DIR; inode_dirty(1); S->repaired++; }
+    claim_all(map);
     /* then the tree: every entry to a live inode, every live inode in the tree */
     zero((char *)S->seen_ino, sizeof S->seen_ino);
     S->seen_ino[0] |= 3;
     *files = *dirs = 0;
     walk_tree(files, dirs);
-    for (unsigned i = 2; i < S->sb.inode_count; i++)
+    int gone = 0;
+    for (unsigned i = 2; i < S->sb.inode_count && !S->errors; i++)
         if (INODES[i].kind && !(S->seen_ino[i / 8] & (1 << (i % 8)))) {
-            truncate_all(i);
-            INODES[i].kind = 0;
+            zero((char *)&INODES[i], sizeof(struct inode));      /* its clusters: below */
             inode_dirty(i);
             S->repaired++;
+            gone++;
+            settle();
         }
+    if (gone) claim_all(map);
     /* the bitmap is what the files use: nothing leaks, nothing is used twice */
-    unsigned free = 0;
-    for (unsigned cl = 0; cl < S->sb.clusters; cl++) {
-        int want = (map[cl / 8] >> (cl % 8)) & 1;
-        if (!!used(cl) != want) {
-            set_used(cl, want);
-            S->repaired++;
+    for (unsigned at = 0; at < S->sb.clusters && !S->errors; at += 64) {
+        if (*(u64 *)(map + at / 8) == *(u64 *)(BITMAP + at / 8)) continue;
+        for (unsigned cl = at; cl < at + 64 && cl < S->sb.clusters; cl++) {
+            int want = (map[cl / 8] >> (cl % 8)) & 1;
+            if (!!used(cl) != want) {
+                set_used(cl, want);
+                S->repaired++;
+            }
         }
-        if (!want) free++;
+        if (S->map_n >= FREE_AT_ONCE) settle();
     }
-    S->free_clusters = free;
-    if (S->repaired) {
-        commit();
+    settle();
+    if (S->errors) {
+        load_metadata();
+        put_s(l, "fs: the card could not all be read: it is used as it is, and nothing on it was repaired\n");
+        flush(l);
+    } else if (S->repaired) {
         put_s(l, "fs: repaired ");
         put_dec(l, (u64)S->repaired);
         put_s(l, S->repaired == 1 ? " thing on the card\n" : " things on the card\n");
         flush(l);
     }
+    S->free_clusters = count_free();
 }
 
 /* ---- a new file system ---- */
@@ -1075,8 +1162,9 @@ static void geometry(struct super *sb, unsigned total, unsigned journal, unsigne
     sb->journal_start = 1;
     sb->journal_blocks = journal;
     sb->bitmap_start = 1 + journal;
-    unsigned est = (total - sb->bitmap_start - inodes / 8) / PER_CLUSTER;
-    if (est > MAX_CLUSTERS) est = MAX_CLUSTERS;
+    /* a large card's bitmap has room for the largest: copied to a larger card, or written as
+       an image, the file system grows into what is there (`grow`) */
+    unsigned est = total >= LARGE_CARD ? MAX_CLUSTERS : (total - sb->bitmap_start - inodes / 8) / PER_CLUSTER;
     sb->bitmap_blocks = (est + 4095) / 4096;
     sb->inode_start = sb->bitmap_start + sb->bitmap_blocks;
     sb->inode_count = inodes;
@@ -1089,9 +1177,9 @@ static void geometry(struct super *sb, unsigned total, unsigned journal, unsigne
 static int format(unsigned total) {
     struct super *sb = &S->sb;
     if (S->ram) geometry(sb, total, 128, 128);
-    else geometry(sb, total, 256, MAX_INODES);
-    zero((char *)BITMAP, 4 * 4096);
-    zero((char *)INODES, 16 * 4096);
+    else geometry(sb, total, 256, total >= LARGE_CARD ? MAX_INODES : SMALL_INODES);
+    zero((char *)BITMAP, BITMAP_PAGES * 4096);
+    zero((char *)INODES, INODE_PAGES * 4096);
     BITMAP[0] = 1;                                   /* cluster 0 means "none" */
     INODES[1].kind = FS_DIR;
     char *z = stage_page(0);
@@ -1126,11 +1214,46 @@ static int mount(void) {
     if (!bread(0, z)) return 0;
     struct super *sb = (struct super *)z;
     for (int i = 0; i < 8; i++) if (sb->magic[i] != MAGIC[i]) return 0;
-    if (sb->version != 2 || sb->bitmap_blocks > 32 || sb->inode_count > MAX_INODES ||
+    if (sb->version != 2 || sb->bitmap_blocks > BITMAP_PAGES * 8 || sb->inode_count > MAX_INODES || sb->inode_count % 8 ||
         sb->clusters > sb->bitmap_blocks * 4096 || sb->journal_blocks < 2 || sb->data_start >= sb->total)
         return 0;
     S->sb = *sb;
     return 1;
+}
+
+/* A card with nothing on it, which may be formatted: its first block is all zeros. */
+static int blank(void) {
+    const char *z = stage_page(0);
+    if (!bread(0, stage_page(0))) return 0;
+    for (int i = 0; i < 512; i++) if (z[i]) return 0;
+    return 1;
+}
+
+/* The partition is larger than the file system: the clusters after its last join it, as far
+   as its bitmap goes. One block changes, the superblock; the bitmap says they are free. */
+static void grow(struct line *l) {
+    struct super *sb = &S->sb;
+    unsigned total = card_blocks();
+    if (total <= sb->total) return;
+    unsigned cl = (total - sb->data_start) / PER_CLUSTER, was = sb->clusters;
+    if (cl > sb->bitmap_blocks * 4096) cl = sb->bitmap_blocks * 4096;
+    if (cl <= was) return;
+    struct super old = *sb;
+    sb->total = total;
+    sb->clusters = cl;
+    char *z = stage_page(2);
+    zero(z, 512);
+    copy(z, (const char *)sb, sizeof *sb);
+    op_begin();
+    tx_add(0, z);
+    if (!commit()) { *sb = old; return; }
+    S->free_clusters = count_free();
+    put_s(l, "fs: grew to fill the card, from ");
+    put_dec(l, was / 256);
+    put_s(l, " to ");
+    put_dec(l, cl / 256);
+    put_s(l, " MiB\n");
+    flush(l);
 }
 
 static int load(struct line *l) {
@@ -1140,7 +1263,8 @@ static int load(struct line *l) {
 __attribute__((section(".text.start"))) void _start(void) {
     struct server *sv = S;
     struct line l = {.n = 0};
-    sys2(SYS_MAP, SPARE, BITMAP_PAGE);
+    sys2(SYS_MAP, SPARE, SPARE_PAGE);
+    sys2(SYS_MAP, LARGE, LARGE_PAGE);
     sv->errors = 0;
     sv->ram = 0;
     sv->shadow_ok = 0;
@@ -1156,8 +1280,17 @@ __attribute__((section(".text.start"))) void _start(void) {
         sv->ram = 1;
         format(RAM_BLOCKS);
         fresh = 1;
-    } else if (!mount() || !load(&l)) {
+    } else if (mount() && load(&l)) grow(&l);
+    else if (blank()) {
         format(card_blocks());
+        fresh = 1;
+    } else {                                    /* someone's files, perhaps: never written over */
+        put_s(&l, "fs: the file system on the SD card cannot be read; the card is left as it is\n");
+        flush(&l);
+        sv->ram = 1;
+        sv->on_disk = 0;
+        sv->errors = 0;
+        format(RAM_BLOCKS);
         fresh = 1;
     }
     unsigned files = 0, dirs = 0;
@@ -1175,7 +1308,7 @@ __attribute__((section(".text.start"))) void _start(void) {
         serve(BADGE_TERMINAL, FS_WRITE, sizeof welcome - 1, buf, &v, &m, &l);
         files = 1;
         if (sv->on_disk) put_s(&l, "fs: made a new file system on the SD card; ready, 1 file\n");
-        else put_s(&l, "fs: no SD card; files are kept in memory only; ready, 1 file\n");
+        else put_s(&l, "fs: no SD card in use; files are kept in memory only; ready, 1 file\n");
     } else {
         check(&l, &files, &dirs);
         put_s(&l, "fs: ready, ");

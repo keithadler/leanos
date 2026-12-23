@@ -25,7 +25,8 @@ WELCOME = (b"Welcome to leanos. Files are kept on the SD card, so they are still
 # The file system of user/fs.c (keep the two in step): 512-byte blocks, 4 KiB clusters.
 MAGIC = b"LEANOSF2"
 CLUSTER, PER_CLUSTER, PTRS, NDIRECT = 4096, 8, 1024, 12
-MAX_CLUSTERS, JOURNAL, INODES = 4 * 4096 * 8, 256, 1024
+MAX_CLUSTERS, JOURNAL = 240 * 4096 * 8, 256
+LARGE_CARD = 100000               # blocks: from here on, room to grow and more inodes
 FS_FILE, FS_DIR = 1, 2
 NAME_MAX = 55
 
@@ -44,10 +45,11 @@ def mbr(partitions):
     return m
 
 
-def geometry(total, journal=JOURNAL, inodes=INODES):
+def geometry(total, journal=JOURNAL):
     """Where everything goes on a partition of `total` blocks (fs.c: geometry)."""
+    inodes = 16384 if total >= LARGE_CARD else 1024
     g = {"total": total, "journal_start": 1, "journal_blocks": journal, "bitmap_start": 1 + journal}
-    est = min((total - g["bitmap_start"] - inodes // 8) // PER_CLUSTER, MAX_CLUSTERS)
+    est = MAX_CLUSTERS if total >= LARGE_CARD else (total - g["bitmap_start"] - inodes // 8) // PER_CLUSTER
     g["bitmap_blocks"] = (est + 4095) // 4096
     g["inode_start"] = g["bitmap_start"] + g["bitmap_blocks"]
     g["inode_count"] = inodes

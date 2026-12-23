@@ -719,8 +719,15 @@ Terminal, Files and Apps may `SHARE` a path with read and/or write, up to 8 per 
 slot's back. Everything else is `FS_DENIED`, with nothing more said.
 
 **On the card**: a superblock, the journal (a header and up to 124 blocks), a bitmap of
-4 KiB clusters, 1024 inodes (12 direct clusters, one indirect, one double indirect), and
-data; a folder is a file of 64-byte entries. Every change is one transaction: the changed
+4 KiB clusters, inodes (12 direct clusters, one indirect, one double indirect), and
+data; a folder is a file of 64-byte entries. On a partition of 50 MB or more there are 16384
+inodes and a bitmap with room for 30 GiB. The card image is small, so at the first start the file
+server grows the file system to the end of the card, by one write of the superblock
+(`grow`; `sd_partition` in arch/sd.c takes the data partition, if it is the last, to end where the
+card does, and never writes the partition table). A file too scattered to free in one transaction
+is taken out of its folder in one, and its clusters freed in the next ones (`drain`); after a power
+cut in between, the check frees them. Only a blank partition is formatted: if what is there cannot
+be read, it is left alone and files stay in memory. Every change is one transaction: the changed
 blocks go to the journal, then a header with a checksum (the commit), then each block to its
 place, then a clean header; at start, a committed journal is replayed, and the whole tree is
 checked and repaired. [tools/mksd.py](../tools/mksd.py) writes the same format. The model

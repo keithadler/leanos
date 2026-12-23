@@ -78,6 +78,8 @@ static uint64_t base;
 static int high_capacity;
 static uint32_t rca;
 static uint32_t cid[4];             /* which card it is */
+static uint64_t card_blocks;        /* how large it says it is; 0: not known */
+static uint64_t csd_blocks(const uint32_t *r);
 static uint32_t card_hz;            /* the card clock now, 0 before one is set */
 static const char *where;           /* the controller being set up, for the log */
 
@@ -329,6 +331,12 @@ static int init_at(uint64_t at, const char *name, uint32_t firmware_clock, int l
     for (int i = 0; i < 4; i++) cid[i] = rd(RESP0 + 4 * (uint32_t)i);
     if (!cmd(3, 0, R6)) { say("no answer to CMD3 (address)\n"); return 0; }
     rca = rd(RESP0) >> 16;
+    card_blocks = 0;
+    if (cmd(9, rca << 16, R2)) {
+        uint32_t csd[4];
+        for (int i = 0; i < 4; i++) csd[i] = rd(RESP0 + 4 * (uint32_t)i);
+        card_blocks = csd_blocks(csd);
+    }
     if (!cmd(7, rca << 16, R1B)) { say("no answer to CMD7 (select)\n"); return 0; }
     if (!high_capacity && !cmd(16, 512, R1)) { say("no answer to CMD16 (block length)\n"); return 0; }
     if (!set_clock(base_hz, 25000000, v3)) {
@@ -445,6 +453,26 @@ int sd_write(uint64_t block, uint64_t n, const void *src) {
  * disk. */
 static uint64_t part_start, part_blocks;
 
+/* Field `hi`..`lo` of the card's CSD, whose bits 8 to 127 the controller keeps in its four
+   response registers. */
+static uint32_t csd_field(const uint32_t *r, int hi, int lo) {
+    uint32_t v = 0;
+    for (int b = hi; b >= lo; b--) v = v << 1 | (r[(b - 8) / 32] >> ((b - 8) % 32) & 1);
+    return v;
+}
+
+/* The card's size in blocks, from its CSD (SD physical layer specification, 5.3). */
+static uint64_t csd_blocks(const uint32_t *r) {
+    uint32_t v = csd_field(r, 127, 126);
+    if (v == 1) return ((uint64_t)csd_field(r, 69, 48) + 1) * 1024;
+    if (v == 0) {
+        uint32_t len = csd_field(r, 83, 80);
+        if (len < 9 || len > 11) return 0;
+        return ((uint64_t)csd_field(r, 73, 62) + 1) << (csd_field(r, 49, 47) + 2 + len - 9);
+    }
+    return 0;
+}
+
 /* Find the data partition. Returns its size in blocks, 0 if there is none. */
 uint64_t sd_partition(void) {
     static uint8_t mbr[512] __attribute__((aligned(8)));
@@ -458,7 +486,17 @@ uint64_t sd_partition(void) {
         if (e[4] == 0xDA && start != 0 && count != 0) {
             part_start = start;
             part_blocks = count;
-            return count;
+            /* An image is smaller than the card it is written to. If this is the last
+               partition, what follows it is nobody's, and the file server may use it: the
+               partition ends where the card does. The table itself is never written. */
+            int last = 1;
+            for (int j = 0; j < 4; j++) {
+                const uint8_t *o = mbr + 446 + 16 * j;
+                uint32_t at = o[8] | o[9] << 8 | o[10] << 16 | (uint32_t)o[11] << 24;
+                if (j != i && o[4] && at >= start) last = 0;
+            }
+            if (last && card_blocks > (uint64_t)start + count) part_blocks = card_blocks - start;
+            return part_blocks;
         }
     }
     return 0;

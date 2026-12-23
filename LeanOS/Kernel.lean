@@ -366,8 +366,8 @@ def epCap (e : Nat) (recv send grant : Bool) (badge : Nat) : Cap := ⟨.endpoint
 def irqCap (n : Nat) : Cap := ⟨.irq n, ⟨true, true, false⟩, 0⟩
 def launchCap (k : Nat) : Cap := ⟨.launch k, ⟨true, true, false⟩, 0⟩
 
-/-- How much of the SD card the file server may use: blocks 0 to 2047 (1 MiB). -/
-def diskBlocks : Nat := 1048576
+/-- How much of the SD card's data partition the file server may use: 32 GiB. -/
+def diskBlocks : Nat := 67108864
 def blocksCap (base count : Nat) : Cap := ⟨.blocks base count, ⟨true, true, false⟩, 0⟩
 def powerCap : Cap := ⟨.power, ⟨true, true, false⟩, 0⟩
 /-- The Raspberry Pi's own settings: read the board and its sensors (read right), change the
@@ -432,7 +432,8 @@ and the open slots' launch capabilities (its capabilities 6 to 11).
 Endpoint 1 is the file server's inbox. Task 8 (the file server) receives from it, and
 Terminal and Files may send to it and grant (a buffer, for one request), with badges 5 and
 9, as their capability 5. The file server alone holds the SD card's first
-`diskBlocks` blocks, as its capability 5.
+`diskBlocks` blocks, as its capability 5, and a large run of memory (6), for the card's
+bitmap and inodes.
 
 Task 17, the USB driver, sends to the display server (badge 17), holds the USB interrupt
 (capability 5) and the USB controllers (6), receives on endpoint 2, the network service
@@ -452,7 +453,7 @@ def initCaps : Nat → List Cap
            (launchCap 14)) (launchCap 15)) (epCap 2 false true true 5)) (largeRun 5)
   | 6 => snoc (snoc (frameCaps 6) (epCap 0 false true true 6)) boardCap
   | 7 => snoc (frameCaps 7) (epCap 0 false true true 7)
-  | 8 => snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)
+  | 8 => snoc (snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)) (largeRun 8)
   | 9 => snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)
   | 10 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))
            (epCap 2 false true true 10)) (moreCode 10)) (largeRun 10)) (epCap 3 false true true 10)
