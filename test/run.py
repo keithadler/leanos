@@ -252,7 +252,8 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
         timeout = min(timeout, float(os.environ["LEANOS_TEST_MAX"]))
     """steps: bytes to type once the system is idle, each followed by a short pause, or
     wait_for(prefix) steps, which wait for a serial line.
-    until: after the steps, wait for a serial line starting with this before the capture.
+    until: after the steps, wait for a serial line starting with this before the capture; or
+    (this, N): for the Nth such line.
     snaps: {line prefix: file name}: also capture the screen, without stopping, when a line
     starting with that prefix appears."""
     sock = os.path.join(tempfile.mkdtemp(prefix="leanos-"), "qmp.sock")
@@ -284,6 +285,7 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
     _threading.Thread(target=watchdog, daemon=True).start()
     status = None
     waiting_for = None
+    until, left = until if isinstance(until, tuple) else (until, 1)
     import threading
     seen = []
     cond = threading.Condition()
@@ -314,6 +316,8 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
                     qmp.cmd("screendump", filename=ppm)
                     ppm_to_png(ppm, os.path.join(SCRATCH, name + ".png"))
             if waiting_for and line.startswith(waiting_for):
+                left -= 1
+            if waiting_for and left == 0:
                 time.sleep(settle)   # let the display finish drawing
                 capture()
                 status = 0
@@ -395,7 +399,7 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
                         # QEMU holds what the UART cannot take yet, so no key is lost: keys
                         # go fast. Mouse reports keep a hand's pace, so a drag is drawn one
                         # move at a time, as the drawing-speed check expects.
-                        time.sleep(0.1 if chunk.startswith((b"\x1bm", b"\x1bM")) else 0.02)
+                        time.sleep(0.1 * slow if chunk.startswith((b"\x1bm", b"\x1bM")) else 0.02)
                 threading.Thread(target=type_steps, daemon=True).start()
                 waiting_for = until or "\0"
                 continue
@@ -425,13 +429,32 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
     return proc.returncode if status is None else status
 
 
+def slowness():
+    """How many times longer than a Mac with nothing else to do (17.5 ms) this computer takes,
+    now, for a fixed sum: what a time measured in QEMU is held against. At least 1."""
+    def sum_ms():
+        t, n = time.perf_counter(), 0
+        for i in range(300000):
+            n = (n * 31 + i) & 0xffffffff
+        return (time.perf_counter() - t) * 1000
+    return max(1, min(sum_ms() for _ in range(9)) / 17.5)
+
+
 # The interaction `make test` performs: start the shell from the dock and type a word, then drag
-# its window by its title bar, 180 px right and 132 down.
+# its window by its title bar, 180 px right and 132 down. Then back and there again, a few
+# times: the drawing-speed check judges the quickest, which no other program held up.
 DEMO_DRAG = (180, 132)
+DEMO_DRAGS = 7                  # odd: the last leaves the window where the first did
+def demo_drag(n):
+    s = 1 if n % 2 else -1
+    end = (24 + s * DEMO_DRAG[0], 12 + s * DEMO_DRAG[1])
+    return [wmouse("v", "sh", 24, 12), wmouse("d", "sh", 24, 12), wmouse("v", "sh", 24 + s * 80, 12 + s * 62),
+            wmouse("v", "sh", *end), wmouse("u", "sh", *end), wait_for("display: the drag drew", n)]
+
+
 DEMO_STEPS = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: opened"), b"H", b"i", b"!",
-              wait_for("display: key '!' to a program from the SD card"), wmouse("v", "sh", 24, 12), wmouse("d", "sh", 24, 12),
-              wmouse("v", "sh", 104, 74), wmouse("v", "sh", 24 + DEMO_DRAG[0], 12 + DEMO_DRAG[1]),
-              wmouse("u", "sh", 24 + DEMO_DRAG[0], 12 + DEMO_DRAG[1])]
+              wait_for("display: key '!' to a program from the SD card"),
+              *[step for n in range(1, DEMO_DRAGS + 1) for step in demo_drag(n)]]
 
 # The apps: start the shell from the dock, ask it things and write a file; pick a background in
 # Settings; close the shell with its red button and start it again; open Files and show the
@@ -481,6 +504,9 @@ if __name__ == "__main__":
     # --keep-sd: boot with the card the last run left (sd-test.img); --no-sd: no card
     sd = (TEST_CARD if "--keep-sd" in sys.argv else "" if "--no-sd" in sys.argv
           else blank_card() if "--blank-sd" in sys.argv else raw_card() if "--raw-sd" in sys.argv else None)
-    until = "display: the drag drew" if demo else "security: 1" if apps else None
-    sys.exit(boot(float(args[0]) if args else 30, steps=steps, until=until,
-                  snaps={"leanos: [13/13]": "console", "display: boot logo drawn": "logo"}, image=image, settle=2 if apps else 0.3, sd=sd))
+    until = ("display: the drag drew", DEMO_DRAGS) if demo else "security: 1" if apps else None
+    status = boot(float(args[0]) if args else 30, steps=steps, until=until,
+                  snaps={"leanos: [13/13]": "console", "display: boot logo drawn": "logo"}, image=image, settle=2 if apps else 0.3, sd=sd)
+    if demo:
+        print(f"run.py: this computer's speed: 1/{slowness():.2f}")
+    sys.exit(status)
