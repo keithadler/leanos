@@ -1,5 +1,6 @@
-shell.png is not from Fluent Emoji: it was drawn for leanos, and has the license of leanos itself.
-The other icons:
+The icons with a drawing in src/ (files, settings, security, apps, editor, clock, calculator, web, shell,
+lua) were made for leanos, and have the license of leanos itself. The others, Fluent Emoji, are used by the
+tests' programs:
 
     MIT License
 

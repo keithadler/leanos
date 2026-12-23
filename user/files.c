@@ -245,6 +245,19 @@ static void draw_field(struct files *st, int y) {
     clip_all(s);
 }
 
+/* A row's little picture, 14 px: a folder, or a sheet with lines on it. */
+static void small_icon(struct surface *s, int x, int y, int folder, int sel) {
+    unsigned ink = sel ? rgb(255, 255, 255) : folder ? rgb(74, 154, 245) : rgb(168, 172, 184);
+    if (folder) {
+        round_rect(s, x, y + 1, 7, 6, 2, ink, 255);
+        round_rect(s, x, y + 3, 14, 10, 2, ink, 255);
+        return;
+    }
+    round_rect(s, x + 1, y, 11, 14, 2, ink, 255);
+    unsigned line = sel ? rgb(58, 110, 230) : rgb(255, 255, 255);
+    for (int i = 0; i < 3; i++) fill(s, x + 4, y + 4 + 3 * i, i == 2 ? 3 : 5, 1, line);
+}
+
 static void draw(struct files *st) {
     struct surface *s = &st->win;
     fill(s, 0, 0, FW, FH, rgb(255, 255, 255));
@@ -278,8 +291,9 @@ static void draw(struct files *st) {
         else if (folder) right = "folder";
         else size_text(n, st->list[i].size);
         int rw = font_width(&st->small, right);
+        small_icon(s, 15, y + 3, folder, sel);
         clip_to(s, 0, y, LIST_W - 22 - rw, ROW_H);
-        int nx = font_text(s, &st->ui, 16, y + 15, st->list[i].name, sel ? rgb(255, 255, 255) : rgb(40, 40, 48));
+        int nx = font_text(s, &st->ui, 34, y + 15, st->list[i].name, sel ? rgb(255, 255, 255) : rgb(40, 40, 48));
         if (folder) font_text(s, &st->ui, nx, y + 15, "/", sel ? rgb(255, 255, 255) : rgb(40, 40, 48));
         clip_all(s);
         font_text(s, &st->small, LIST_W - 16 - rw, y + 14, right,

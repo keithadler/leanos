@@ -113,10 +113,10 @@ build/%.o: rt/%.c arch/arch.h
 FONTS := assets/fonts
 DISPLAY_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-SemiBold.ttf:15 \
   font:3:$(FONTS)/Inter-Regular.ttf:12 font:4:$(FONTS)/Inter-Bold.ttf:48 font:5:$(FONTS)/Inter-Medium.ttf:17 \
-  icon:10:assets/icons/file_folder_3d.png:52 icon:11:assets/icons/gear_3d.png:52 \
-  icon:12:assets/icons/locked_3d.png:52 icon:13:assets/icons/rocket_3d.png:52 \
-  icon:14:assets/icons/pencil_3d.png:52 icon:15:assets/icons/alarm_clock_3d.png:52 icon:16:assets/icons/abacus_3d.png:52 \
-  icon:17:assets/icons/globe_with_meridians_3d.png:52 icon:18:assets/icons/shell.png:52
+  icon:10:assets/icons/files.png:52 icon:11:assets/icons/settings.png:52 \
+  icon:12:assets/icons/security.png:52 icon:13:assets/icons/apps.png:52 \
+  icon:14:assets/icons/editor.png:52 icon:15:assets/icons/clock.png:52 icon:16:assets/icons/calculator.png:52 \
+  icon:17:assets/icons/web.png:52 icon:18:assets/icons/shell.png:52
 
 # The display maps only the first 168 pages of its spare run as assets (BAND_OFF in
 # user/display.c): its band and window table follow them.
@@ -131,7 +131,7 @@ SECURITY_ASSETS := $(SETTINGS_ASSETS)
 FILES_ASSETS := $(SETTINGS_ASSETS) font:4:$(FONTS)/JetBrainsMono-Regular.ttf:12
 LAUNCHER_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:13 font:2:$(FONTS)/Inter-SemiBold.ttf:20 \
   font:3:$(FONTS)/Inter-Regular.ttf:12 font:4:$(FONTS)/Inter-SemiBold.ttf:12 \
-  icon:10:assets/icons/file_folder_3d.png:48 icon:11:assets/icons/gear_3d.png:48 icon:12:assets/icons/locked_3d.png:48
+  icon:10:assets/icons/files.png:48 icon:11:assets/icons/settings.png:48 icon:12:assets/icons/security.png:48
 # The fonts every program from the SD card gets (user/ui.h names them): at most 40 pages, since
 # a C program's heap goes on after them (FONT_PAGES in user/posix/leanos.c).
 OPEN_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-SemiBold.ttf:15 \
@@ -343,19 +343,20 @@ build/codesize.txt: tools/codesize.py $(USER_BINS) $(DISK_ELFS) $(SELFTEST_ELF)
 # A card with welcome.txt and the programs, the way the tests boot (tools/mksd.py).
 DISK_DOCS := guide.txt
 
-# Each program's icon, NAME.icon beside it on the card (Fluent Emoji 3D, 56 px).
+# Each program's icon, NAME.icon beside it on the card, 56 px. The system's own set is drawn in
+# assets/icons/src (tools/mkicons.sh makes the PNGs); the tests' programs have Fluent Emoji.
 ICON_SRC_tour := shield_3d
-ICON_SRC_bc := abacus_3d
+ICON_SRC_bc := calculator
 ICON_SRC_snake := snake_3d
 ICON_SRC_life := seedling_3d
 ICON_SRC_tiles := game_die_3d
-ICON_SRC_clock := alarm_clock_3d
+ICON_SRC_clock := clock
 ICON_SRC_hello := waving_hand_3d_default
 ICON_SRC_fuzz := lady_beetle_3d
-ICON_SRC_edit := pencil_3d
-ICON_SRC_kilo := pencil_3d
-ICON_SRC_lua := seedling_3d
-ICON_SRC_lynx := globe_with_meridians_3d
+ICON_SRC_edit := editor
+ICON_SRC_kilo := editor
+ICON_SRC_lua := lua
+ICON_SRC_lynx := web
 ICON_SRC_sh := shell
 ICON_SRC_mines := bomb_3d
 ICON_SRC_calendar := spiral_calendar_3d
@@ -364,7 +365,7 @@ ICON_SRC_paint := artist_palette_3d
 ICON_SRC_solitaire := joker_3d
 ICON_SRC_selftest := lady_beetle_3d
 DISK_ICONS := $(patsubst %,build/icons/%.icon,$(DISK_PROGS)) build/icons/kilo.icon build/icons/lua.icon build/icons/sh.icon
-build/icons/%.icon: tools/mkicon.py tools/mkassets.py
+build/icons/%.icon: tools/mkicon.py tools/mkassets.py Makefile $(wildcard assets/icons/*.png)
 	@mkdir -p build/icons
 	python3 tools/mkicon.py $@ assets/icons/$(ICON_SRC_$*).png 56
 # The card people use: CARD_PROGS, and startup.txt. The tests boot the plain card, so they see the system as it starts with nothing

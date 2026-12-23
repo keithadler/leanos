@@ -336,5 +336,5 @@ frames is fixed by the boot manifest and never moves.
 ## License
 
 MIT, © 2026 Keith Adler. See [LICENSE](LICENSE). The fonts (SIL Open Font License) and
-icons (Fluent Emoji, MIT) keep their own licenses, listed in
+icons of the test programs (Fluent Emoji, MIT) keep their own licenses, listed in
 [THIRD_PARTY.md](THIRD_PARTY.md). Nothing GPL-licensed goes into the system image.

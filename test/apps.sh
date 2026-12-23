@@ -123,17 +123,16 @@ assert b - r < 20 and max(r, g, b) < 90, ("graphite background", (r, g, b))
 # beside the programs from the SD card, nothing for the empty open slots
 green = lambda r, g, b: g > 150 and r < 120 and b < 140
 blue = lambda r, g, b: b > 180 and r < 100
-def count(k, pred):
-    y0 = sy + 65 + 14 * k
+def count(row, pred):
+    y0 = sy + 30 + 36 + 16 * row        # fifteen rows (user/security.c spreads them), a mark of 16 in each
     return sum(1 for y in range(y0 + 2, y0 + 14) for x in range(sx + 20, sx + 36) if pred(*at(x, y)))
 # (slot 5 holds nothing and has no row)
-for k in range(1, 9):
+for k in range(9):
     assert count(k, green) > 60, ("check", k)
-for k in (9, 10, 11, 14):    # the shell, hello and clock, and the shell's last command, which stopped
-    assert count(k, blue) > 60 and count(k, green) < 12, ("open slot", k, count(k, blue))
-for k in (12, 13):
-    assert count(k, blue) < 12 and count(k, green) < 12, ("empty open slot", k, count(k, blue))   # (the next row's edge may show)
-assert count(15, green) > 60, ("Apps, started at boot for the startup items", count(15, green))
+for k in (9, 10, 11, 12):    # the shell, hello and clock, and the shell's last command, which stopped
+    assert count(k, blue) > 60 and count(k, green) == 0, ("open slot", k, count(k, blue))
+assert count(13, green) > 60, ("Apps, started at boot for the startup items", count(13, green))
+assert count(14, blue) == 0 and count(14, green) == 0, "the row of the slots still free"
 # The shell's dark window, below Security's: its left edge, left of Security
 assert tx + 6 < sx, ("the shell is not beside Security", (tx, ty), (sx, sy))
 assert max(at(tx + 6, ty + 60)) < 60, ("terminal", at(tx + 6, ty + 60))
