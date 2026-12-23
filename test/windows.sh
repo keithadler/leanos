@@ -7,15 +7,15 @@
 # window's events: a second window's clicks, keys and close button went nowhere, and a
 # closed second window stayed in the table until the program stopped.)
 #
-# mwin (user/progs/mwin.c), run from Terminal, opens three windows, red, green and blue
+# mwin (user/progs/mwin.c), run from the shell, opens three windows, red, green and blue
 # (numbers 0, 1, 2, each 200 x 120), and says every event with its window's number. The
-# display puts the three where they cover least, clear of Terminal and of
+# display puts the three where they cover least, clear of the shell and of
 # each other; the test drags them by their title bars (which no program hears) to (136, 112),
-# (176, 148) and (216, 184), each over the one before and all where Terminal can cover them.
+# (176, 148) and (216, 184), each over the one before and all where the shell can cover them.
 #
 #   1. A click and a key in each window, at a point only that window covers.
 #   2. Ctrl+C with the blue window in front (mwin answers "from window 2"), Ctrl+V into the red.
-#   3. Terminal over all three, then `run mwin`: the display brings every window of mwin
+#   3. The shell over all three, then `run mwin`: the display brings every window of mwin
 #      forward, the one in front last (red) in front; a key goes to it.
 #   4. The green window's close button: mwin hears EV_CLOSE for window 1; closing it again
 #      is refused (it left the table), a new window gets number 1 again, mwin closes it
@@ -32,7 +32,7 @@ mkdir -p "$T"
 fail() { echo "FAIL: $*"; exit 1; }
 make -s build/progs/mwin.elf || fail "mwin did not build"
 card=$T/sd-windows.img
-python3 tools/mksd.py "$card" mwin=build/progs/mwin.elf >/dev/null || fail "no card"
+python3 test/mkcard.py "$card" mwin=build/progs/mwin.elf >/dev/null || fail "no card"
 
 out=$(python3 - "$card" <<'PY'
 import sys
@@ -54,7 +54,7 @@ def after(prefix):
     seen[prefix] += 1                     # the same line again waits for its next one
     return wait_for(prefix, seen[prefix])
 EV = "mwin: window "
-steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+steps = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
          b"run mwin\r", wait_for("mwin: opened windows"),
          *[step for win, to in enumerate(PLACES) for step in drag(win, to)],
          # 1. a click and a key in each
@@ -63,9 +63,9 @@ steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          *BLUE, after(EV), b"c", after(EV), pause(0.3), snap("three"),
          # 2. copy from the blue window, paste into the red
          b"\x03", wait_for("display: copied"), *RED, after(EV), b"\x16", after(EV),
-         # 3. Terminal over them, then run mwin: all of mwin's windows come forward
-         *click(*DOCK["Terminal"]), pause(0.5), snap("covered"),
-         b"run mwin\r", wait_for("terminal: run mwin", 2), pause(0.5), snap("raised"), b"r", after(EV),
+         # 3. The shell over them, then run mwin: all of mwin's windows come forward
+         *click(*DOCK["Shell"]), pause(0.5), snap("covered"),
+         b"run mwin\r", wait_for("sh: mwin is already open"), pause(0.5), snap("raised"), b"r", after(EV),
          # 4. the green window's close button
          *GREEN, after(EV), *GREEN_CLOSE, wait_for("mwin: ready"), pause(0.5), snap("two"),
          # 5. the blue window still hears; then the red window's close button
@@ -76,7 +76,7 @@ PY
 )
 status=$?
 echo "$out" > "$T/serial.txt"
-echo "$out" | grep -E "^(mwin: |terminal: run|display: (a program from the SD card (opened|closed)|mwin opened|closed|copied|paste|mwin is))" | sed 's/^/  | /'
+echo "$out" | grep -E "^(mwin: |proc: run|display: (a program from the SD card (opened|closed)|mwin opened|closed|copied|paste|mwin is))" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
 bad=$(echo "$out" | grep -E "^leanos: ([a-z]+|slot 1[0-5]) stopped" | grep -vE "^leanos: (mallory|carol) stopped" | head -1)
@@ -155,17 +155,17 @@ for shot, shown in (("three", "red green blue"), ("raised", "red green blue")):
     for c in shown.split():
         assert near(at(shot, *POINTS[c]), COLORS[c]), (shot, c, "not shown where only it can be", at(shot, *POINTS[c]))
 for c in POINTS:
-    assert not near(at("covered", *POINTS[c]), COLORS[c]), ("covered", c, "shows through Terminal")
+    assert not near(at("covered", *POINTS[c]), COLORS[c]), ("covered", c, "shows through the shell")
 two = {c: count("two", COLORS[c]) for c in COLORS}
 assert two["red"] > 2000 and two["blue"] > 2000, ("two", "red and blue must be shown", two)
 assert two["green"] < 50 and two["yellow"] < 50, ("two", "the closed windows are still drawn", two)
 end = {c: count("screen", COLORS[c]) for c in COLORS}
 assert max(end.values()) < 50, ("the end", "a closed window is still drawn", end)
-# the dock's extras start at x 849, one 40 px square each, 48 apart
-first = count("three", MINI, 849, 520, 889, 590)
-more = count("three", MINI, 893, 520, 1024, 590)
+# the dock's extras start at x 816, one 40 px square each, 48 apart
+first = count("three", MINI, 816, 520, 856, 590)
+more = count("three", MINI, 860, 520, 1024, 590)
 assert first > 500 and more < 20, ("the dock shows one icon for mwin", first, more)
-print(f"ok: the screen: each window's color where only it can be seen, with three up and after Terminal covered them "
+print(f"ok: the screen: each window's color where only it can be seen, with three up and after the shell covered them "
       f"and run raised them; after the green one closed, red {two['red']} and blue {two['blue']} pixels, no green, no yellow; "
       f"none at the end; one dock icon for mwin ({first} pixels, {more} beside it)")
 PYS

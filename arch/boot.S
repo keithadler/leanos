@@ -283,17 +283,17 @@ restore:
 .balign 16
 .global user_progs, user_prog_ends
 user_progs:
-    .quad prog0, prog1, prog2, prog3, prog4, prog5, prog6, prog7, prog8, prog9
+    .quad prog0, prog1, prog2, prog3, prog4, noasset, prog6, prog7, prog8, prog9
     .quad noasset, noasset, noasset, noasset, noasset, noasset, prog16, prog17    // 10-15: open slots
 user_prog_ends:
-    .quad prog0_end, prog1_end, prog2_end, prog3_end, prog4_end, prog5_end, prog6_end, prog7_end, prog8_end, prog9_end
+    .quad prog0_end, prog1_end, prog2_end, prog3_end, prog4_end, noasset, prog6_end, prog7_end, prog8_end, prog9_end
     .quad noasset, noasset, noasset, noasset, noasset, noasset, prog16_end, prog17_end
 .global user_assets, user_asset_ends
 user_assets:
-    .quad noasset, asset1, noasset, noasset, noasset, asset5, asset6, asset7, noasset, asset9
+    .quad noasset, asset1, noasset, noasset, noasset, noasset, asset6, asset7, noasset, asset9
     .quad noasset, noasset, noasset, noasset, noasset, noasset, asset16, noasset
 user_asset_ends:
-    .quad noasset, asset1_end, noasset, noasset, noasset, asset5_end, asset6_end, asset7_end, noasset, asset9_end
+    .quad noasset, asset1_end, noasset, noasset, noasset, noasset, asset6_end, asset7_end, noasset, asset9_end
     .quad noasset, noasset, noasset, noasset, noasset, noasset, asset16_end, noasset
 // The fonts every program from the SD card gets in its spare run, as the built-in apps get
 // their assets: data in the program's own memory, which grants nothing.
@@ -305,9 +305,6 @@ open_assets_end:
 .balign 16
 asset1: .incbin "build/assets/display.bin"
 asset1_end:
-.balign 16
-asset5: .incbin "build/assets/terminal.bin"
-asset5_end:
 .balign 16
 asset6: .incbin "build/assets/settings.bin"
 asset6_end:
@@ -339,9 +336,6 @@ prog3_end:
 .balign 16
 prog4: .incbin "build/user/input.bin"
 prog4_end:
-.balign 16
-prog5: .incbin "build/user/terminal.bin"
-prog5_end:
 .balign 16
 prog6: .incbin "build/user/settings.bin"
 prog6_end:

@@ -30,10 +30,12 @@ VNC_DISPLAY = 1           # TCP 5901, localhost only
 WS_PORT = 5701            # the WebSocket noVNC connects to
 IMAGE = os.path.join(ROOT, "build", "kernel8.img")
 SD_IMAGE = os.path.join(ROOT, "build", "sd.img")   # the Pi's SD card; kept, so files survive
-SCREEN_W, SCREEN_H = 1024, 600   # fbWidth and fbHeight in LeanOS/Kernel.lean
+# the monitor the emulated Pi has: LEANOS_SCREEN=1920x1080, for one (1024x600 to 1920x1200)
+SCREEN_W, SCREEN_H = (int(v) for v in os.environ.get("LEANOS_SCREEN", "1280x720").split("x"))
 QEMU = ["qemu-system-aarch64", "-M", "raspi4b", "-display", "none",
         "-vnc", f"127.0.0.1:{VNC_DISPLAY},websocket=127.0.0.1:{WS_PORT}",
         "-serial", "stdio", "-semihosting", "-kernel", IMAGE,
+        "-global", f"bcm2835-fb.xres={SCREEN_W}", "-global", f"bcm2835-fb.yres={SCREEN_H}",
         "-drive", f"if=sd,format=raw,file={SD_IMAGE}",
         # a USB network adapter on QEMU's user network: DHCP, the time, and web reach the internet
         "-device", "usb-net,netdev=n0", "-netdev", "user,id=n0"]
@@ -198,11 +200,11 @@ function sendBytes(str) {
   const id = bootId;
   sendQueue = sendQueue.then(() => fetch('/input?id=' + id, {method: 'POST', body: str}).catch(() => {}));
 }
-function pad3(n) { return String(Math.max(0, Math.min(999, n))).padStart(3, '0'); }
+function pad4(n) { return String(Math.max(0, n)).padStart(4, '0'); }
 function mouse(kind, e) {
   const r = inputEl.getBoundingClientRect();
   const x = Math.round((e.clientX - r.left) * %SCREEN_W% / r.width), y = Math.round((e.clientY - r.top) * %SCREEN_H% / r.height);
-  sendBytes('\x1bm' + kind + pad3(Math.min(%SCREEN_W% - 1, x)) + pad3(Math.min(%SCREEN_H% - 1, y)));
+  sendBytes('\x1bM' + kind + pad4(Math.min(%SCREEN_W% - 1, x)) + pad4(Math.min(%SCREEN_H% - 1, y)));
 }
 let lastMove = 0, pendingMove = null;
 inputEl.addEventListener('mousedown', (e) => { inputEl.focus(); mouse('d', e); e.preventDefault(); });

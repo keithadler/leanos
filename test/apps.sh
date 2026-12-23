@@ -1,6 +1,6 @@
 #!/bin/bash
-# Starts the apps from the dock and checks what happened: Terminal answers from the kernel,
-# Settings changes the background, the close button stops Terminal and the dock starts it
+# Starts the apps from the dock and checks what happened: the shell answers from the kernel,
+# Settings changes the background, the close button stops the shell and the dock starts it
 # again (the kernel takes back its memory and checks it again), and Security reports every
 # program verified. Then the pixels.
 set -u
@@ -26,21 +26,19 @@ check_order() {
   [ "$got" = "$expected" ] || { echo "expected for $who:"; echo "$expected"; echo "got:"; echo "$got"; fail "$who"; }
 }
 
-check_order terminal \
-  "terminal: opened a window -> ok" \
-  "terminal: caps -> 15 capabilities" \
-  "terminal: boot -> 8 verified" \
-  "terminal: write hello.txt -> ok" \
-  "terminal: ls -> 19 files" \
-  "terminal: ls -a -> 34 files" \
-  "terminal: window closed, exiting" \
-  "terminal: opened a window -> ok" \
-  "terminal: caps -> 15 capabilities" \
-  "terminal: write fast.txt -> ok" \
-  "terminal: cat fast.txt -> 36 bytes" \
-  "terminal: run welcome.txt -> not an ELF file" \
-  "terminal: run hello -> slot 10" \
-  "terminal: run clock -> slot 11"
+got=$(echo "$out" | grep -E "^(sh: |proc: run)" | grep -v "^sh: exit")      # (each command that ends says so)
+expected=$(printf '%s\n' \
+  "sh: opened a window -> ok" \
+  "sh: write hello.txt -> ok" \
+  "sh: ls -> 37 files" \
+  "sh: window closed, exiting" \
+  "sh: opened a window -> ok" \
+  "sh: write fast.txt -> ok" \
+  "sh: cat fast.txt -> 36 bytes" \
+  "proc: run welcome.txt -> not an ELF file" \
+  "proc: run hello -> slot 11" \
+  "proc: run clock -> slot 12")
+[ "$got" = "$expected" ] || { echo "got:"; echo "$got"; fail "the shell"; }
 
 check_order hello \
   "hello: opened a window -> ok"
@@ -71,33 +69,33 @@ check_order settings \
 # Files: the list (the programs' fifteen icons left out; settings.txt, where Apps saved the
 # background Settings chose, included), then the down arrow through the files, past the 12
 # rows it shows at once and the folders, to hello.txt
-echo "$out" | grep -qx "files: listed 21 files" || fail "files did not list the card"
+echo "$out" | grep -qx "files: listed 23 files" || fail "files did not list the card"
 echo "$out" | grep -qx "apps: saved the time zone, UTC, and the background, Graphite, in settings.txt -> ok" \
   || fail "Apps did not save the background Settings chose"
-[ "$(echo "$out" | grep -c "^files: showing ")" = 19 ] || fail "the down arrow did not walk the list"
-echo "$out" | grep -E "^files: showing " | tail -1 | grep -qx "files: showing hello.txt (19 bytes)" || fail "files did not reach hello.txt"
+[ "$(echo "$out" | grep -c "^files: showing ")" = 21 ] || fail "the down arrow did not walk the list"
+echo "$out" | grep -E "^files: showing " | tail -1 | grep -qx "files: showing hello.txt (20 bytes)" || fail "files did not reach hello.txt"
 
 check_order security \
   "security: opened a window -> ok" \
-  "security: 13 verified, 0 refused, 4 not loaded"
+  "security: 14 verified, 0 refused, 2 not loaded"
 
 # The kernel loads and checks an app each time it is started, and only then.
-[ "$(echo "$out" | grep -c "^leanos: terminal started$")" = 2 ] || fail "Terminal was not started twice"
-[ "$(echo "$out" | grep -c "^leanos: terminal verified, sha256 ")" = 2 ] || fail "Terminal was not checked on each start"
+[ "$(echo "$out" | grep -c "^leanos: slot 10 started$")" = 2 ] || fail "the shell was not started twice"
+[ "$(echo "$out" | grep -c "^leanos: slot 10 runs a program from its starter, not the manifest; sha256 ")" = 2 ] || fail "the shell was not checked on each start"
 for app in settings security files; do
   [ "$(echo "$out" | grep -c "^leanos: $app verified, sha256 ")" = 1 ] || fail "$app was not checked once"
 done
-for app in terminal settings security files; do
+for app in "slot 10" settings security files; do
   echo "$out" | grep -B1000 "^leanos: idle" | grep -q "^leanos: $app" && fail "$app was loaded before anyone started it"
 done
 
-display=$(echo "$out" | grep -E "^display: (start|closed|background)")
+display=$(echo "$out" | grep -E "^display: (start|closed|background|open sh)")
 expected=$(printf '%s\n' "display: start Apps -> ok" \
-  "display: start Terminal -> ok" "display: start Settings -> ok" \
-  "display: background 1, as Settings asked" "display: start Apps -> ok" "display: closed Terminal's window" \
-  "display: start Terminal -> ok" "display: start Files -> ok" "display: start Security -> ok")
+  "display: open sh from the dock" "display: start Apps -> ok" "display: start Settings -> ok" \
+  "display: background 1, as Settings asked" "display: start Apps -> ok" "display: closed a program from the SD card's window" \
+  "display: open sh from the dock" "display: start Apps -> ok" "display: start Files -> ok" "display: start Security -> ok")
 echo "$out" | grep -qE "^leanos: slot 10 runs a program from its starter, not the manifest; sha256 " \
-  || fail "the kernel did not load hello into slot 10"
+  || fail "the kernel did not load the shell into slot 10"
 [ "$display" = "$expected" ] || { echo "got:"; echo "$display"; fail "display did not start, close and restart as asked"; }
 
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
@@ -116,36 +114,37 @@ def load(name):
 at = load("screen")
 log = open(os.path.join(sys.argv[1], "serial.txt")).read()
 sx, sy = window_pos(log, "Security")
-tx, ty = window_pos(log, "Terminal")
+tx, ty = window_pos(log, "sh")
 
 # Graphite: gray, not the default indigo (the desktop left of the dock, where no window goes)
 r, g, b = at(100, 560)
 assert b - r < 20 and max(r, g, b) < 90, ("graphite background", (r, g, b))
-# Security's report: a green check beside each of the nine manifest programs, a blue one
-# beside hello and clock (slots 10 and 11, from the SD card), nothing for the empty open slots
+# Security's report: a green check beside each of the eight manifest programs, a blue one
+# beside the programs from the SD card, nothing for the empty open slots
 green = lambda r, g, b: g > 150 and r < 120 and b < 140
 blue = lambda r, g, b: b > 180 and r < 100
 def count(k, pred):
     y0 = sy + 65 + 14 * k
     return sum(1 for y in range(y0 + 2, y0 + 14) for x in range(sx + 20, sx + 36) if pred(*at(x, y)))
-for k in range(1, 10):
+# (slot 5 holds nothing and has no row)
+for k in range(1, 9):
     assert count(k, green) > 60, ("check", k)
-for k in (10, 11):
-    assert count(k, blue) > 60 and count(k, green) == 0, ("open slot", k, count(k, blue))
-for k in (12, 13, 14, 15):   # (the edge of Apps' check, just below slot 15, may show)
-    assert count(k, blue) == 0 and count(k, green) < 12, ("empty open slot", k, count(k, green))
-assert count(16, green) > 60, ("Apps, started at boot for the startup items", count(16, green))
-# Terminal's dark window, below Security's: its left edge, left of Security
-assert tx + 6 < sx, ("Terminal is not beside Security", (tx, ty), (sx, sy))
+for k in (9, 10, 11, 14):    # the shell, hello and clock, and the shell's last command, which stopped
+    assert count(k, blue) > 60 and count(k, green) < 12, ("open slot", k, count(k, blue))
+for k in (12, 13):
+    assert count(k, blue) < 12 and count(k, green) < 12, ("empty open slot", k, count(k, blue))   # (the next row's edge may show)
+assert count(15, green) > 60, ("Apps, started at boot for the startup items", count(15, green))
+# The shell's dark window, below Security's: its left edge, left of Security
+assert tx + 6 < sx, ("the shell is not beside Security", (tx, ty), (sx, sy))
 assert max(at(tx + 6, ty + 60)) < 60, ("terminal", at(tx + 6, ty + 60))
-print("ok: the Graphite background, Security's nine checks and Terminal are on screen")
+print("ok: the Graphite background, Security's nine checks and the shell are on screen")
 PY
 
 # Restart the Pi with the same SD card: the files are still there.
 again=$(python3 test/run.py 40 --keep-sd)
 [ $? -eq 0 ] || fail "the second boot did not reach idle"
 echo "$again" | grep -E "^(fs: |apps: time zone|display: background)" | sed 's/^/  | /'
-echo "$again" | grep -qx "fs: ready, 38 files on the SD card" || fail "the files did not survive a restart"
+echo "$again" | grep -qx "fs: ready, 102 files on the SD card" || fail "the files did not survive a restart"
 echo "$again" | grep -qx "apps: time zone UTC, background Graphite, from settings.txt -> ok" || fail "Apps did not read the background back"
 echo "$again" | grep -qx "display: background 1, saved on the card" || fail "the Graphite background did not survive a restart"
 
@@ -153,7 +152,7 @@ echo "$again" | grep -qx "display: background 1, saved on the card" || fail "the
 nocard=$(python3 test/run.py 40 --no-sd)
 [ $? -eq 0 ] || fail "the boot with no SD card did not reach idle"
 echo "$nocard" | grep -qx "leanos: no SD card" || fail "the kernel did not notice the missing card"
-echo "$nocard" | grep -qx "fs: no SD card; files are kept in memory only; ready, 1 file" || fail "the file server did not fall back to memory"
+echo "$nocard" | grep -qx "fs: no SD card in use; files are kept in memory only; ready, 1 file" || fail "the file server did not fall back to memory"
 # A blank card is formatted on first boot.
 blank=$(python3 test/run.py 40 --blank-sd)
 [ $? -eq 0 ] || fail "the boot with a blank card did not reach idle"
@@ -162,6 +161,6 @@ echo "$blank" | grep -qx "fs: made a new file system on the SD card; ready, 1 fi
 raw=$(python3 test/run.py 40 --raw-sd)
 [ $? -eq 0 ] || fail "the boot with an unpartitioned card did not reach idle"
 echo "$raw" | grep -qx "leanos: SD card has no data partition (type 0xDA); files stay in memory" || fail "an unpartitioned card was not noticed"
-echo "$raw" | grep -qx "fs: no SD card; files are kept in memory only; ready, 1 file" || fail "the file server used an unpartitioned card"
+echo "$raw" | grep -qx "fs: no SD card in use; files are kept in memory only; ready, 1 file" || fail "the file server used an unpartitioned card"
 python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(any(d))" "$T/sd-test.img" || fail "something was written to the unpartitioned card"
 echo "ok: the files survive a restart on the SD card, a blank card is formatted, an unpartitioned card is never written, and the system runs without a card"

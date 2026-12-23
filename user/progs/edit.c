@@ -1,5 +1,5 @@
 /* edit: a text editor, from the SD card. It edits the file it was given (`run edit
-   notes.txt` in Terminal gives it notes.txt), or, given none, apps/edit/untitled.txt in its
+   notes.txt` in the shell gives it notes.txt), or, given none, apps/edit/untitled.txt in its
    own folder; the file server lets it reach nothing else, and says so if it tries.
 
    Type to insert (Tab too), Backspace deletes, Delete deletes the letter after the cursor,

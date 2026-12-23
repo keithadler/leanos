@@ -10,7 +10,7 @@ T=${LEANOS_TEST_DIR:-build}
 mkdir -p "$T"
 fail() { echo "FAIL: $*"; exit 1; }
 printf 'zone UTC+5:30\nbackground Indigo\n' > "$T/settings.txt"
-python3 tools/mksd.py "$T/sd-tty-clock.img" clock=build/progs/tty-clock.elf clock.icon=build/icons/clock.icon \
+python3 test/mkcard.py "$T/sd-tty-clock.img" clock=build/progs/tty-clock.elf clock.icon=build/icons/clock.icon \
   settings.txt="$T/settings.txt" >/dev/null || fail "no card"
 ntp_port=$((20000 + RANDOM % 20000))
 python3 - $ntp_port <<'NTP' &
@@ -32,19 +32,19 @@ sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, wclick, pause, snap, DOCK, TITLE_H
 keys = lambda s: [c.encode() for c in s]
 click = lambda p: [mouse("d", *p), mouse("u", *p)]
-steps = [wait_for("usb: network: ", 2), *click(DOCK["Terminal"]), wait_for("terminal: opened"),
-         *keys(f"ntp 10.0.2.2:{os.environ['NTP']}\r"), wait_for("terminal: ntp"),
+steps = [wait_for("usb: network: ", 2), *click(DOCK["Shell"]), wait_for("sh: opened"),
+         *keys(f"ntp 10.0.2.2:{os.environ['NTP']}\r"), wait_for("sh: ntp"),
          *click(DOCK["Clock"]), wait_for("clock: opened"), pause(1),
          snap("tick0"), pause(1.5), snap("tick1"), pause(1.5), snap("tick2"), pause(1.5), snap("tick3"),   # past one tick each
          *click(DOCK["Settings"]), wait_for("settings: time zone"), *wclick("Settings", 439, TITLE_H + 62),
          wait_for("display: time zone UTC+5:45, as"), *click(DOCK["Clock"]), pause(2), snap("zone"),
-         b"q", wait_for("clock: exit 0"), *click(DOCK["Terminal"]), *keys("ls\r")]
-sys.exit(boot(75, net=True, steps=steps, until="terminal: ls", sd=sys.argv[1], settle=0.5))
+         b"q", wait_for("clock: exit 0"), *click(DOCK["Shell"]), *keys("ls\r")]
+sys.exit(boot(75, net=True, steps=steps, until="sh: ls", sd=sys.argv[1], settle=0.5))
 PY
 )
 status=$?
 echo "$out" > "$T/tty-clock.txt"
-echo "$out" | grep -E "^(clock|apps: clock|terminal: ntp|display: time zone|leanos: slot .*stopped)" | sed "s/:$ntp_port/:NTP/; s/^/  | /"
+echo "$out" | grep -E "^(clock|apps: clock|sh: ntp|display: time zone|leanos: slot .*stopped)" | sed "s/:$ntp_port/:NTP/; s/^/  | /"
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 python3 - "$T" <<'PY' || fail "the clock's figures"
 import os, re, sys

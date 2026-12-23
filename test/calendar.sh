@@ -1,5 +1,5 @@
 #!/bin/bash
-# The calendar (user/progs/calendar.c), from Terminal, on one card booted twice.
+# The calendar (user/progs/calendar.c), from the shell, on one card booted twice.
 #
 #   1. The date math first, without a Pi: user/date.h's leap_year, month_days, days_of and
 #      weekday_of, compiled for this machine, against Python's calendar for every month of
@@ -7,11 +7,11 @@
 #      (date.h brings lib.h, whose system calls are arm64 code: on another host this part is
 #      skipped, and says so.)
 #   2. The Pi with no network, so no time server: calendar says the date is not set, shows
-#      January 2026 and no today. Terminal then writes apps/calendar/events.txt by hand: two
+#      January 2026 and no today. The shell then writes apps/calendar/events.txt by hand: two
 #      events, out of order, and two lines that are not events (words, and February 30th).
 #      Started again, calendar reads the two and skips the two.
 #   3. The same card, with the network and a time server on the host (as test/timezone.sh
-#      has) that says it is 2027-12-30 12:00 UTC. Calendar is open before Terminal's ntp sets
+#      has) that says it is 2027-12-30 12:00 UTC. Calendar is open before the shell's ntp sets
 #      the kernel's time (if pool.ntp.org answered at boot, it shows that day first); within
 #      a second of it, calendar selects 2027-12-30. The keys and the buttons go through the
 #      months: Right into 2028, Page Down to February 2028 (29 days), End, Down into March, Up,
@@ -122,11 +122,11 @@ FILE = "apps/calendar/events.txt"
 
 # 2. No network: the date is not set. Then events.txt, by hand.
 fresh_card()
-first = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+first = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
          *line("run calendar"), wait_for("calendar: opened a window"), pause(0.5), snap("cal-unset"),
-         *wclick("calendar", *CLOSE), wait_for("calendar: window closed"), *click(*DOCK["Terminal"])]
+         *wclick("calendar", *CLOSE), wait_for("calendar: window closed"), *click(*DOCK["Shell"])]
 for text in ("2027-12-31 New Years Eve dinner", "not an event", "2027-02-30 no such day", "2027-12-24 Christmas Eve"):
-    first += [*line(f"echo {text} >> {FILE}"), after("terminal: >> " + FILE)]
+    first += [*line(f"echo {text} >> {FILE}; log wrote {FILE}"), after("sh: wrote " + FILE)]
 first += [*line("run calendar")]
 status = boot(90, steps=first, until="calendar: read 2 events", settle=0.5)
 print("--- with a time server ---", flush=True)
@@ -135,11 +135,11 @@ if status:
 
 # 3. The same card, the network and a time server: today, the months, and events.
 seen.clear()
-steps = [wait_for("usb: ready"), wait_for("usb: network: ", 2), *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         *line("run calendar"), wait_for("calendar: opened a window"), *click(*DOCK["Terminal"]),
-         *line(f"ntp 10.0.2.2:{os.environ['NTP']}"), wait_for("terminal: ntp"),
+steps = [wait_for("usb: ready"), wait_for("usb: network: ", 2), *click(*DOCK["Shell"]), wait_for("sh: opened"),
+         *line("run calendar"), wait_for("calendar: opened a window"), *click(*DOCK["Shell"]),
+         *line(f"ntp 10.0.2.2:{os.environ['NTP']}"), wait_for("sh: ntp"),
          wait_for("calendar: today is 2027-12-30 in UTC"), sel("2027-12-30"),
-         *cal(100, -15), pause(0.5), snap("cal-today"),
+         *cal(250, -15), pause(0.5), snap("cal-today"),
          RIGHT, sel("2027-12-31"), RIGHT, sel("2028-01-01"), pause(0.5), snap("cal-jan"),
          PGDN, sel("2028-02-01"), pause(0.5), snap("cal-feb"),
          END, sel("2028-02-29"), DOWN, sel("2028-03-07"), UP, sel("2028-02-29"), HOME, sel("2028-02-01"),
@@ -160,7 +160,7 @@ PY
 )
 status=$?
 echo "$out" > "$T/serial.txt"
-echo "$out" | grep -E "^(--- |calendar: |terminal: (ntp|run calendar|>>))" | sed "s/:$ntp_port/:NTP/; s/^/  | /"
+echo "$out" | grep -E "^(--- |calendar: |sh: (ntp|wrote)|proc: run)" | sed "s/:$ntp_port/:NTP/; s/^/  | /"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 first=$(echo "$out" | sed '/^--- with a time server ---$/q')
@@ -213,7 +213,7 @@ assert events == ["calendar: typing an event for 2027-12-30",
 before = after_ntp[0].splitlines()
 start = "with the date not set" if "calendar: the date is not set (no time server has answered)" in before else \
     "on " + next(l.split()[3] for l in before if l.startswith("calendar: today is")) + " (pool.ntp.org answered at boot)"
-print(f"ok: calendar started {start}, and went to the time server's 2027-12-30 when Terminal's ntp set it")
+print(f"ok: calendar started {start}, and went to the time server's 2027-12-30 when the shell's ntp set it")
 print(f"ok: {months} months shown, each with Python's number of days and weekday of the 1st; "
       f"{len(selected)} days selected as the keys and clicks go; 2 events added, 1 cancelled, 2 deleted")
 CHECK

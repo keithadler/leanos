@@ -1,7 +1,7 @@
 #!/bin/bash
 # view, the picture viewer, on a card of its own (tools/mksd.py) with pictures made here by
 # tools/mksamples.py's writers: given.ppm in the top folder, and in view's folder, apps/view,
-# every kind it reads and some it must refuse. Terminal runs `run view given.ppm`: view shows
+# every kind it reads and some it must refuse. The shell runs `run view given.ppm`: view shows
 # that file first, then N goes through its folder's pictures, in the order of their names.
 #
 #   a..h   small pictures, each shown at its own size in the middle of the window: 24-bit BMP
@@ -91,7 +91,7 @@ write("s-index.bmp", bmp(30, 20, lambda x, y: 0 if x < 15 else 200, bpp=8, palet
 PY
 
 card=$T/sd-view.img
-python3 tools/mksd.py "$card" view=build/progs/view.elf view.icon=build/icons/view.icon given.ppm="$pics/given.ppm" \
+python3 test/mkcard.py "$card" view=build/progs/view.elf view.icon=build/icons/view.icon given.ppm="$pics/given.ppm" \
   $(cd "$pics" && for f in [a-s]-*; do echo "apps/view/$f=$pics/$f"; done) >/dev/null || fail "no card"
 
 out=$(python3 - "$card" <<'PY'
@@ -105,7 +105,7 @@ keys = lambda s: [c.encode() for c in s]
 GOOD = ["a-bottomup.bmp", "b-topdown.bmp", "c-pal8.bmp", "d-pal4.bmp", "e-pal1.bmp", "f-v4-32.bmp", "g-p6.ppm",
         "h-p5.pgm"]
 BAD = ["j-cut.bmp", "k-rle.bmp", "l-huge.bmp", "m-offset.bmp", "n-text.bmp", "o-p3.ppm", "p-16bit.ppm", "q-empty.bmp"]
-steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+steps = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
          *keys("run view given.ppm\r"), wait_for("view: drew given.ppm"), pause(0.3), snap("view-given")]
 for name in GOOD:
     steps += [b"n", wait_for("view: drew " + name), pause(0.3), snap("view-" + name.split(".")[0])]
@@ -125,7 +125,7 @@ PY
 )
 status=$?
 echo "$out" > "$T/serial.txt"
-echo "$out" | grep -E "^(view: |terminal: (run|gave)|display: view)" | sed 's/^/  | /'
+echo "$out" | grep -E "^(view: |sh: (run|gave)|display: view)" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopped"
 # (carol and mallory, the kernel's own test tasks, are stopped at boot on purpose)

@@ -1,7 +1,7 @@
 #!/bin/bash
 # The shell (dash, third_party/dash) and the tools in bin/ (sbase, third_party/sbase): the dock opens
 # it; a script tries every tool and what a shell does with programs; then, at the keyboard, Ctrl-C,
-# the arrows, a job in the background and what it may not reach.
+# the arrows and a job in the background. It reaches every file on the card; what it `run`s does not.
 set -u
 cd "$(dirname "$0")/.."
 T=${LEANOS_TEST_DIR:-build}
@@ -64,8 +64,13 @@ trap 'got=yes' USR1; kill -USR1 $$; is signal "$got" yes
 (kill -TERM $(sh -c 'echo $PPID') 2> /dev/null); sleep 0
 sleep 60 & sleep 1; kill $!; wait $!; is kill $? 143
 nosuch 2> /dev/null; is not-found $? 127
-cat /welcome.txt 2> /dev/null; is refused $? 1
-echo x > /bin/new 2> /dev/null; is bin-write "$(ls /bin | grep -c '^new$')" 0
+is whole-card "$(cut -c1-7 /welcome.txt) $(ls / | grep -c '^welcome.txt$')" "Welcome 1"
+echo x > /new; is write "$(cat /new)" x; rm /new
+is lua "$(echo 'print(6 * 7)' > a.lua; lua a.lua)" 42
+is ps "$(ps | grep -c running)" 9
+run nosuch 2> err; is run-none "$? $(cat err)" "1 run: nosuch: no such program"
+run w.txt 2> err; is run-text "$? $(cat err)" "1 run: w.txt: not a program leanos can run"
+stop 13 2> err; is stop-none "$? $(cat err)" "1 stop: nothing running there"
 is full "$(a() { echo 1 | cat | cat | cat | cat; }; a 2>&1 | grep -c -i fork)" 1
 SH
 card=$T/sd-shell.img
@@ -79,7 +84,7 @@ import sys
 sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, pause, snap, DOCK
 steps = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: opened"), pause(0.5),
-         b". ./t.sh > out 2> err; echo done ${bad-well} >> out; exec 3> mark; sh -c 'exit 9'\r", wait_for("sh: exit 9"), pause(0.5),
+         b"cd; . ./t.sh > out 2> err; echo done ${bad-well} >> out; exec 3> mark; sh -c 'exit 9'\r", wait_for("sh: exit 9"), pause(0.5),
          b"sleep 60\r", pause(1), b"\x03", pause(0.7), b"echo $? >> keys\r", pause(0.7),
          b"while :; do echo x; done\r", pause(1), b"\x03", pause(0.7), b"echo $? loop >> keys\r", pause(0.7),
          b"echo one two >> keyx\x1b[D\x7fys\x1b[C\x7f\r", pause(0.7), b"\x1b[A\r", pause(0.7),       # keyx -> keys; again
@@ -92,7 +97,7 @@ sys.exit(boot(240, steps=steps, until="proc: process 2 ended", sd=sys.argv[1], s
 PY
 )
 status=$?
-echo "$out" | grep -E "^(sh: (opened|exit [1-9])|terminal: run|leanos: .*(stopped|PANIC))" | sed 's/^/  | /'
+echo "$out" | grep -E "^(sh: (opened|exit [1-9])|proc: run|leanos: .*(stopped|PANIC))" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 python3 test/cardfile.py "$card" apps/sh/out > "$T/shell-out.txt" || fail "no output from the script"

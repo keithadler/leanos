@@ -1,7 +1,7 @@
 #!/bin/bash
 # Apps (user/launcher.c) with more programs than one page shows. The card holds the ten
 # programs of the usual card and fourteen more, copies of hello under other names (every
-# other one with hello's icon): 24 programs, three pages of ten.
+# other one with hello's icon): 25 programs, three pages of ten.
 #
 #   1. Apps, from the dock, lists all 24 and shows the first page, with the pager on the card
 #      heading's line. The next button, twice, turns to page 3, whose icons are loaded then
@@ -22,7 +22,7 @@ extra="amber birch cedar dune ember fjord grove heath iris jade kelp lotus maple
 with_icon="amber cedar ember grove iris kelp maple"
 make -s $(for p in $progs; do echo "build/progs/$p.elf build/icons/$p.icon"; done) || fail "the programs did not build"
 card=$T/sd-apps-pages.img
-python3 tools/mksd.py "$card" $(for p in $progs; do echo "$p=build/progs/$p.elf"; done) \
+python3 test/mkcard.py "$card" $(for p in $progs; do echo "$p=build/progs/$p.elf"; done) \
   $(for p in $extra; do echo "$p=build/progs/hello.elf"; done) \
   $(for p in $progs; do echo "$p.icon=build/icons/$p.icon"; done) \
   $(for p in $with_icon; do echo "$p.icon=build/icons/hello.icon"; done) >/dev/null || fail "no card"
@@ -58,8 +58,8 @@ echo "$out" | grep -qE "PANIC|exception in the kernel" && fail "the kernel stopp
 # (the first list is at boot, when Apps looks for startup.txt: this card has none)
 got=$(echo "$out" | grep -E "^apps: " | grep -vE "^apps: (time zone|saved)")
 expected=$(printf '%s\n' \
-  "apps: 24 programs, 17 with icons" \
-  "apps: 24 programs, 17 with icons" \
+  "apps: 25 programs, 18 with icons" \
+  "apps: 25 programs, 18 with icons" \
   "apps: opened a window -> ok" \
   "apps: page 2 of 3" \
   "apps: page 3 of 3" \
@@ -68,14 +68,14 @@ expected=$(printf '%s\n' \
   "apps: selected amber" \
   "apps: page 1 of 3" \
   "apps: selected lynx" \
-  'apps: find "z": 2 of 24 programs' \
+  'apps: find "z": 2 of 25 programs' \
   "apps: selected zulu" \
-  'apps: find "zu": 1 of 24 programs' \
-  'apps: find "zux": 0 of 24 programs' \
-  'apps: find "zu": 1 of 24 programs' \
+  'apps: find "zu": 1 of 25 programs' \
+  'apps: find "zux": 0 of 25 programs' \
+  'apps: find "zu": 1 of 25 programs' \
   "apps: selected zulu" \
   "apps: zulu started in slot 11" \
-  "apps: find cleared: 24 programs")
+  "apps: find cleared: 25 programs")
 [ "$got" = "$expected" ] || { echo "expected:"; echo "$expected"; echo "got:"; echo "$got"; fail "Apps did not page, find and start as asked"; }
 
 python3 - "$T" <<'PY' || fail "the pages are not what Apps drew"
@@ -99,8 +99,8 @@ assert len(set(icon(three, 2))) > 20, "no icon where maple is"
 # lotus (page 3, second) has no icon: a tile of one color with its initial
 tile = icon(three, 1)
 assert tile[24 * 48 + 8] == tile[40 * 48 + 24] and tile[24 * 48 + 8] != (247, 247, 250), ("lotus's tile", tile[24 * 48 + 8])
-# page 3 has four programs: the fifth cell and the second row are empty
-assert set(icon(three, 4)) == {(247, 247, 250)}, "a fifth program on page 3"
+# page 3 has five programs, one row: the second is empty
+assert {at for at in (three(ax + 40 + i, ay + 170 + 84 + 6 + j) for j in range(48) for i in range(48))} == {(247, 247, 250)}, "a sixth program on page 3"
 # the pager: the previous button lit on page 3 (dark chevron), gray on page 1
 dark = lambda at: sum(1 for y in range(ay + 144, ay + 166) for x in range(ax + 346, ax + 368) if max(at(x, y)) < 110)
 assert dark(three) > 10 and dark(one) == 0, ("the previous button", dark(one), dark(three))
@@ -113,4 +113,4 @@ assert set(icon(find, 1)) == {(247, 247, 250)}, "more than one match shown"
 print("ok: page 3 shows its own icons (hello's for maple, a tile for lotus), the pager each page's buttons, "
       "and the search field what was typed, with the match selected")
 PY
-echo "ok: Apps lists 24 programs on three pages; one on the last page starts by paging, and by typing its name"
+echo "ok: Apps lists 25 programs on three pages; one on the last page starts by paging, and by typing its name"

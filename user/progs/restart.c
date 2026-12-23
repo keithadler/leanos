@@ -4,7 +4,7 @@
 
      blip   opens a window, then asks the file server about its own folder, over and over,
             timing each answer. When one takes far longer than the rest, someone else is
-            loading a program (Terminal reading it from the card, after it has asked the
+            loading a program (the shell reading it from the card, after it has asked the
             display whether one is open, and before it starts it): blip exits then, so the
             slot it leaves is stopped between the display's last answer and the start.
      other  opens a window titled with its name and waits on it, printing every event it

@@ -1,5 +1,5 @@
 /* big: a test program larger than one file-server request (16 KiB): 40 KiB of table in
-   its read-only data, which must arrive whole for the sum to come out right. Terminal and
+   its read-only data, which must arrive whole for the sum to come out right. The shell and
    Apps load it piece by piece (user/elfload.h). test/bigprog.sh runs it. */
 #include "../lib.h"
 

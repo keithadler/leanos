@@ -2,7 +2,7 @@
 """Writes an SD card image for leanos: a partition table (MBR) and a data partition of type
 0xDA holding the file server's file system (user/fs.c: a superblock, a journal, a bitmap of
 4 KiB clusters, inodes, and the files, all in the top folder), with welcome.txt and the
-programs given, so Terminal can run them (`run NAME`). A NAME with '/' in it goes in folders,
+programs given, so the shell can run them (`run NAME`). A NAME with '/' in it goes in folders,
 made as needed: apps/view/colors.bmp=FILE puts a picture in view's own folder.
 
 The machine layer finds the data partition at boot and keeps every block the file server
@@ -19,13 +19,14 @@ SECTOR = 512
 CARD_BYTES = 8 * 1024 * 1024
 DATA_START = 2048                 # the data partition's first block (1 MiB in)
 WELCOME = (b"Welcome to leanos. Files are kept on the SD card, so they are still here after "
-           b"a restart. Terminal can ls, cat, write and rm, and Files shows "
+           b"a restart. The Shell can ls, cat, cp and rm, and Files shows "
            b"them all.")
 
 # The file system of user/fs.c (keep the two in step): 512-byte blocks, 4 KiB clusters.
 MAGIC = b"LEANOSF2"
 CLUSTER, PER_CLUSTER, PTRS, NDIRECT = 4096, 8, 1024, 12
-MAX_CLUSTERS, JOURNAL, INODES = 4 * 4096 * 8, 256, 1024
+MAX_CLUSTERS, JOURNAL = 240 * 4096 * 8, 256
+LARGE_CARD = 100000               # blocks: from here on, room to grow and more inodes
 FS_FILE, FS_DIR = 1, 2
 NAME_MAX = 55
 
@@ -44,10 +45,11 @@ def mbr(partitions):
     return m
 
 
-def geometry(total, journal=JOURNAL, inodes=INODES):
+def geometry(total, journal=JOURNAL):
     """Where everything goes on a partition of `total` blocks (fs.c: geometry)."""
+    inodes = 16384 if total >= LARGE_CARD else 1024
     g = {"total": total, "journal_start": 1, "journal_blocks": journal, "bitmap_start": 1 + journal}
-    est = min((total - g["bitmap_start"] - inodes // 8) // PER_CLUSTER, MAX_CLUSTERS)
+    est = MAX_CLUSTERS if total >= LARGE_CARD else (total - g["bitmap_start"] - inodes // 8) // PER_CLUSTER
     g["bitmap_blocks"] = (est + 4095) // 4096
     g["inode_start"] = g["bitmap_start"] + g["bitmap_blocks"]
     g["inode_count"] = inodes

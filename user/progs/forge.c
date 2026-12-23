@@ -5,7 +5,7 @@
    write. But a program chooses which four pages of it to lend, and its code run holds
    whatever its file holds. So this one carries, at the start of a page of its constants,
    the marker, an icon and the name "clock", and lends those pages with the execute right.
-   The loaders (Terminal's `run`, Apps) must refuse to run it at all: the marker may start
+   The loaders (the shell's `run`, Apps) must refuse to run it at all: the marker may start
    no page of an image but the one the loader writes (image_marked in user/elf.h). If it
    runs all the same, it says what the display did with its claim. */
 #include "../app.h"

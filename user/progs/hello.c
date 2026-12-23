@@ -1,5 +1,5 @@
 /* hello: the first program that is not in the kernel image. It lives on the SD card as an
-   ELF file; Terminal's `run hello` loads it into an open slot. The manifest gives that slot
+   ELF file; the shell's `run hello` loads it into an open slot. The manifest gives that slot
    its own memory and a window from the display server, and nothing else, whatever program
    runs there. It draws its window with the built-in 5x7 font (it has no assets) and counts
    the keys typed into it. */

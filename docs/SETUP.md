@@ -105,9 +105,9 @@ to build and boot again: that is all it takes to see a change to the source.
 
 - **Click the screen** first, then type: keys go to the window in front.
 - **Drag** a window by its title bar; the red dot closes it.
-- The **dock** at the bottom starts apps: Files, Terminal, Settings, Security,
+- The **dock** at the bottom starts apps: Files, Settings, Security,
   Apps, the pencil, which is **Editor** (kilo), Clock (tty-clock), Calculator (bc), the globe, **Web**, and **Shell** (dash).
-- In **Terminal**, type `help`. Try `ps`, `caps`, `date`, `ls`, `ping 10.0.2.2`,
+- In the **Shell**, type `help`. Try `ls`, `ps`, `date`, `ping 10.0.2.2`,
   or `run kilo hi.txt`.
 - In **Web**, type `en.wikipedia.org` and press Enter. It shows pages as text. An address
   typed without `http://` is opened over https, so for a site without it type `http://` too;
@@ -120,16 +120,17 @@ sets its clock from the internet, and reaches the web through your computer.
 When `make` builds newer programs, the next boot starts from a fresh card and keeps the old
 one as `build/sd-old.img`.
 
-**Stop** stops the emulator. Press Ctrl-C in the terminal to stop the server.
+**Stop** stops the emulator. Press Ctrl-C in the terminal to stop the server. The emulated Pi has a
+1280x720 monitor; `LEANOS_SCREEN=1920x1080 python3 tools/serve.py` gives it another.
 
 ### What opens at startup
 
 `startup.txt` on the card lists what opens at boot, one name per line or separated by
 spaces: `apps` is the Apps window, anything else is a program on the card, and the last one
-ends up in front. To change it, in Terminal:
+ends up in front. To change it, in the Shell:
 
 ```
-write startup.txt apps clock
+echo apps clock > /startup.txt
 ```
 
 ## 4. Other ways to run it
@@ -169,10 +170,10 @@ make mutants
   3 or Zero: they are different machines, and leanos does not start on them. The Pi 400 has
   the Pi 4's chip, but nobody has tried it.
 - An **Ethernet cable** to your router. leanos has no Wi-Fi.
-- A **microSD card** (any size; leanos uses the first 128 MiB, and everything on it is
+- A **microSD card** (any size; leanos uses up to 30 GiB of it, and everything on it is
   erased) and a card reader
-- An **HDMI screen** and a **micro-HDMI to HDMI** cable. leanos draws at 1024×600, so a
-  7-inch 1024×600 screen matches exactly; others scale it.
+- An **HDMI screen** and a **micro-HDMI to HDMI** cable. leanos draws at the
+  monitor's own size, from 1024×600 to 1920×1200; a larger one shows the same shape, scaled up.
 - Strongly advised for a first boot, a **3.3 V USB-to-serial cable** (for example Adafruit 954, or FTDI TTL-232R-3V3). This is
   how you see leanos's boot log, and how you type into it if a USB keyboard does not work
   (leanos drives the USB-A ports, but that has not run on a Pi yet: see
@@ -277,8 +278,8 @@ What you type goes to the window in front; the arrow keys, Return, Backspace, Ta
 Ctrl+C / Ctrl+V (leanos's copy and paste) and Ctrl+O (the next window) work as in the
 browser console. With `--mouse`,
 this terminal window stands for the Pi's screen: a click or a drag at a spot in the window
-is a click or drag at the same spot on the Pi's screen (`--screen WxH` if it is not
-1024x600). **Ctrl+]** stops it.
+is a click or drag at the same spot on the Pi's screen (leanos says its size at boot;
+`--screen WxH` if the tool started later). **Ctrl+]** stops it.
 
 ### One boot that tells us everything: the self-test card
 
@@ -359,7 +360,7 @@ the firmware prints its own log first, on the same pins: it names the files it r
 | 1 | serial console: PL011 on GPIO 14/15, 115200 8N1 | `Raspberry Pi 4, booting on EL1` | The kernel runs and its UART works. |
 | 2 | board: the firmware's mailbox; revisions, RAM, USB power | `board revision <0xc03111>, firmware <0x...>`, `serial console: PL011, 115200 baud from a 48000000 Hz clock (the firmware's)`, `system counter: 54000000 Hz`, `RAM for the ARM: 0x0 to <0x3b400000>`, `USB controller powered on`, then the USB-A ports: `PCIe: link up, 5.0 GT/s x1 (bridge revision <0x304>)`, `PCIe: the firmware loaded the VL805's firmware (tag 0x30058)`, `xHCI: VL805 rev <0x1> (0x1106:0x3483), xHCI 0x100, 5 ports, 32 slots, <N> scratchpad pages, 32-byte contexts`, `xHCI: registers: <4096> bytes; ...`, `xHCI: USB 2 port 1`, `xHCI: USB 3 ports 2 to 5` | Its waits are bounded (the PCIe link: at most 600 ms); see the messages below. |
 | 3 | Lean runtime: initializing the kernel's Lean code | | The heap after the image, or RAM. |
-| 4 | framebuffer: asking the firmware's mailbox for the screen | `the firmware's framebuffer: 1024x600 (screen 1024x600), 32 bits, pitch 4096, BGR, alpha mode 2, 2457600 bytes at bus address <0xfe...>`, `framebuffer 1024x600 at <0x3e...>` | The firmware's answer; the screen console starts here. |
+| 4 | framebuffer: asking the firmware's mailbox for the screen | `the firmware says the screen is <1920x1080>`, `the firmware's framebuffer: <1920x1080> (virtual <1920x1201>), 32 bits, pitch <7680>, BGR, alpha mode 2, <9223680> bytes at bus address <0xfe...>`, `framebuffer <1920x1080> at <0x3d...>` | The firmware's answer; the screen console starts here. |
 | 5 | MMU: kernel page tables, then the caches | `MMU on` | Turning on the MMU and caches failed. Report it. |
 | 6 | SD card: EMMC2, then EMMC; the partition table | `SD: EMMC2: SDHCI 3.0, base clock <100000> kHz (the firmware's)`, `SD: EMMC2: I/O lines at 3.3 V`, `SD: EMMC2: identification clock <400> kHz`, `SD: EMMC2: an SDHC or SDXC card, powered up after <N> ms`, `SD: EMMC2: ready, transfer clock 25000 kHz`, `SD card ready, data partition of 63 MiB` | The `SD:` lines say which command got no answer; see below. |
 | 7 | Lean kernel: the first state, from the boot manifest | `Lean kernel initialized, 18 tasks` | Lean code and its heap. |
@@ -383,8 +384,8 @@ the firmware prints its own log first, on the same pins: it names the files it r
 | `PANIC: the firmware left the ARM RAM from ...` | Too much memory went to the GPU: remove any `gpu_mem` line you added. leanos needs the first 224 MiB. |
 | `the firmware did not power the USB controller on` | USB will not work; everything else goes on. |
 | `no framebuffer: ...` | The firmware gave no usable screen; leanos runs without one (the serial console still works). Check the monitor is on HDMI 0 and `hdmi_force_hotplug=1` is in `config.txt`. |
-| `PANIC: the firmware's framebuffer has rows of N bytes, not 4096` (also on the screen) | The firmware pads each row; the display server cannot draw on that yet. Please report the line: it needs a kernel change. |
-| `PANIC: the firmware gave a WxH framebuffer, not 1024x600`, or one about its size or address | The firmware did not honor the request; report it with the framebuffer line above it. |
+| `PANIC: the firmware's framebuffer has rows of N bytes, which the display cannot draw WxH with` (also on the screen) | Set `framebuffer_width` and `framebuffer_height` in `config.txt` to a smaller size, such as 1280 and 720, and please report the line. |
+| `PANIC: the firmware gave a WxH framebuffer, not WxH`, or one about its size or address | The firmware did not honor the request; report it with the framebuffer line above it. |
 | `the firmware kept RGB pixel order: red and blue will look swapped` | leanos runs, with red and blue swapped. Report it. |
 | `the firmware kept alpha reversed` | The screen may stay black while everything else works. Report it. |
 | The framebuffer lines look right but the screen is black or says "no signal" | The monitor may not like the mode the firmware picked. Try adding `hdmi_safe=1`, or `hdmi_group=2` and `hdmi_mode=16` (1024x768 at 60 Hz), to `config.txt`. |

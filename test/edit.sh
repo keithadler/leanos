@@ -1,7 +1,7 @@
 #!/bin/bash
-# The editor from the card, given one file: Terminal writes memo.txt, runs `edit memo.txt`
+# The editor from the card, given one file: the shell writes memo.txt, runs `edit memo.txt`
 # (which gives edit that file and its own folder, nothing else), types into it, and the
-# change is saved by itself; Terminal reads it back. Then the keys above the arrows, from
+# change is saved by itself; the shell reads it back. Then the keys above the arrows, from
 # the serial line (each way a terminal sends them) and from the USB keyboard: End and a
 # second line; Home and End around it; Up, Home and Delete (four letters go), End and a
 # letter, Delete at the line's end (the second line joins the first); twenty short lines,
@@ -54,9 +54,9 @@ sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, wclick, pause, usb_key, DOCK
 click = lambda x, y: [mouse("d", x, y), mouse("u", x, y)]
 keys = lambda s: [c.encode() for c in s]
-term = wclick("Terminal", 230, 60)      # in Terminal's window, where edit's does not cover it
-steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         *keys("write memo.txt hello\r"), wait_for("terminal: write"),
+term = wclick("sh", 230, 60)      # in the shell's window, where edit's does not cover it
+steps = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
+         *keys("write memo.txt hello\r"), wait_for("sh: write"),
          *keys("run edit memo.txt\r"), wait_for("edit: opened a window"),
          *keys("Say "), wait_for("edit: saved"),
          # (a moment between the serial line and the USB keyboard: they reach the display apart)
@@ -66,29 +66,29 @@ steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          b"\x1b[4~", *keys("!"), b"\x1b[3~", b"\x1b[8~", *keys("".join(f"\rL{i}" for i in range(1, 21))),
          b"\x1b[5~", *keys("^"), pause(0.3), *usb_key("pgdn"), pause(0.3), *keys("~"),
          b"\x1b[5~", b"\x1b[5~", *keys("_"), wait_for("edit: saved memo.txt (85"),
-         *term, *keys("cat memo.txt\r"), wait_for("terminal: cat"),
-         *keys("grep hel_lo![two] memo.txt\r"), wait_for("terminal: grep hel_lo"),
-         *keys("grep L6^ memo.txt\r"), wait_for("terminal: grep L6^"),
-         *keys("grep L20~ memo.txt\r"), wait_for("terminal: grep L20~"),
-         *keys("wc memo.txt\r"), wait_for("terminal: wc"),
-         *keys("ls apps\r"), wait_for("terminal: ls")]
-sys.exit(boot(120, usb=True, steps=[wait_for("usb: ready")] + steps, until="terminal: ls apps", settle=0.5))
+         *term, *keys("cat memo.txt\r"), wait_for("sh: cat"),
+         *keys("grep 'hel_lo![two]' memo.txt\r"), wait_for("sh: grep hel_lo"),
+         *keys("grep 'L6^' memo.txt\r"), wait_for("sh: grep L6^"),
+         *keys("grep 'L20~' memo.txt\r"), wait_for("sh: grep L20~"),
+         *keys("wc memo.txt\r"), wait_for("sh: wc"),
+         *keys("ls apps\r"), wait_for("sh: ls")]
+sys.exit(boot(120, usb=True, steps=[wait_for("usb: ready")] + steps, until="sh: ls apps", settle=0.5))
 PY
 )
 status=$?
-echo "$out" | grep -E "^(edit|terminal: (write|run|gave|cat|ls|grep|wc)|fs: refused)" | sed 's/^/  | /'
+echo "$out" | grep -E "^(edit|sh: (write|cat|ls|grep|wc)|proc: (run|gave)|fs: refused)" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
-echo "$out" | grep -qx "terminal: gave edit memo.txt -> ok" || fail "Terminal did not give edit the file"
+echo "$out" | grep -qx "proc: gave edit memo.txt -> ok" || fail "the shell did not give edit the file"
 echo "$out" | grep -qx "edit: opened memo.txt (5 bytes)" || fail "edit did not open the file it was given"
 echo "$out" | grep -qx "edit: saved memo.txt (9 bytes)" || fail "edit did not save"
 echo "$out" | grep -qx "edit: saved memo.txt (85 bytes)" || fail "edit did not save the keys' changes"
-echo "$out" | grep -qx "terminal: cat memo.txt -> 85 bytes" || fail "the saved file did not read back"
+echo "$out" | grep -qx "sh: cat memo.txt -> 85 bytes" || fail "the saved file did not read back"
 for w in "hel_lo![two]" "L6^" "L20~"; do
-  echo "$out" | grep -qxF "terminal: grep $w -> 1 line" || fail "Home, End, Delete or the page keys: no $w in the file"
+  echo "$out" | grep -qxF "sh: grep $w -> 1 line" || fail "Home, End, Delete or the page keys: no $w in the file"
 done
-echo "$out" | grep -qx "terminal: wc memo.txt -> 20 lines, 21 words, 85 bytes" || fail "the file does not have its 21 lines"
-echo "$out" | grep -qx "terminal: ls apps -> 2 files" || fail "edit's own folder was not made beside lynx's"
+echo "$out" | grep -qx "sh: wc memo.txt -> 20 lines, 21 words, 85 bytes" || fail "the file does not have its 21 lines"
+echo "$out" | grep -qx "sh: ls apps -> 3 files" || fail "edit's own folder was not made beside lynx's"
 echo "ok: edit opens only the file it was given, saves it by itself, and has a folder of its own"
 
 # ---- the mouse, selections, copy and paste, undo, find ----
@@ -107,8 +107,8 @@ Y = lambda row: TITLE_H + PAD + LINE_H * row + LINE_H // 2
 at = lambda kind, col, row=0: wmouse(kind, "edit", X(col), Y(row))
 CTRL = lambda c: bytes([ord(c) - 96])
 END, HOME, RIGHT = b"\x1b[F", b"\x1b[H", b"\x1b[C"
-steps = [wait_for("usb: ready"), *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         *keys("write sel.txt alpha beta gamma\r"), wait_for("terminal: write"),
+steps = [wait_for("usb: ready"), *click(*DOCK["Shell"]), wait_for("sh: opened"),
+         *keys("write sel.txt alpha beta gamma\r"), wait_for("sh: write"),
          *keys("run edit sel.txt\r"), wait_for("edit: opened a window"),
          at("d", 6), at("u", 6), wait_for("edit: cursor at"), *keys("big "),
          at("d", 10), at("v", 12), at("v", 14), at("u", 14), wait_for("edit: selected"),
@@ -166,8 +166,8 @@ click = lambda x, y: [mouse("d", x, y), mouse("u", x, y)]
 keys = lambda s: [c.encode() for c in s]
 CTRL = lambda c: bytes([ord(c) - 96])
 END, S_RIGHT, S_END, S_HOME, F3, F3_RXVT = b"\x1b[F", b"\x1b[1;2C", b"\x1b[1;2F", b"\x1b[1;2H", b"\x1bOR", b"\x1b[13~"
-steps = [wait_for("usb: ready"), *click(*DOCK["Terminal"]), wait_for("terminal: opened"),
-         *keys("write cut.txt one two three two\r"), wait_for("terminal: write"),
+steps = [wait_for("usb: ready"), *click(*DOCK["Shell"]), wait_for("sh: opened"),
+         *keys("write cut.txt one two three two\r"), wait_for("sh: write"),
          *keys("run edit cut.txt\r"), wait_for("edit: opened a window"),
          *[S_RIGHT] * 4, CTRL("x"), wait_for("edit: cut"), END, b" ", CTRL("v"), wait_for("edit: pasted"),
          pause(0.3), *usb_key("home"), *[x for _ in range(3) for x in usb_key("right", shift=True)],
@@ -210,7 +210,7 @@ open(sys.argv[2], "w").write("".join(f"{i:05d}huge\n" for i in range(7000)))
 PY
 [ "$(wc -c < "$big" | tr -d ' ')" = 59800 ] || fail "big.txt is not 59800 bytes"
 [ "$(wc -c < "$huge" | tr -d ' ')" = 70000 ] || fail "huge.txt is not 70000 bytes"
-python3 tools/mksd.py "$card2" edit=build/progs/edit.elf edit.icon=build/icons/edit.icon big.txt="$big" \
+python3 test/mkcard.py "$card2" edit=build/progs/edit.elf edit.icon=build/icons/edit.icon big.txt="$big" \
   huge.txt="$huge" >/dev/null || fail "no card for big.txt"
 out=$(python3 - "$card2" <<'PY'
 import sys
@@ -219,7 +219,7 @@ from run import boot, mouse, wait_for, pause, wclick, DOCK, CLOSE
 click = lambda x, y: [mouse("d", x, y), mouse("u", x, y)]
 keys = lambda s: [c.encode() for c in s]
 GOTO, SAVE = b"\x07", b"\x13"
-steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
+steps = [*click(*DOCK["Shell"]), wait_for("sh: opened"),
          *keys("run edit big.txt\r"), wait_for("edit: opened a window"),
          GOTO, *keys("1500\r"), wait_for("edit: went to line 1500"), *keys("MARK "),
          GOTO, *keys("1\r"), wait_for("edit: went to line 1", 2), *keys("TOP "), SAVE,
@@ -228,11 +228,11 @@ steps = [*click(*DOCK["Terminal"]), wait_for("terminal: opened"),
          *wclick("edit", *CLOSE), wait_for("edit: window closed"),
          *keys("run edit huge.txt\r"), wait_for("edit: opened a window", 2), *keys("x"), SAVE, pause(1.5),
          *wclick("edit", *CLOSE), wait_for("edit: window closed", 2), *keys("ls apps/edit\r")]
-sys.exit(boot(120, steps=steps, until="terminal: ls apps/edit", sd=sys.argv[1], settle=0.3))
+sys.exit(boot(120, steps=steps, until="sh: ls apps/edit", sd=sys.argv[1], settle=0.3))
 PY
 )
 status=$?
-echo "$out" | grep -E "^(edit|terminal: (gave|ls)|fs: refused)" | sed 's/^/  | /'
+echo "$out" | grep -E "^(edit|proc: gave|sh: ls|fs: refused)" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run with big.txt did not finish (status $status)"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 has "edit: opened big.txt (59800 bytes)"
@@ -240,7 +240,7 @@ has "edit: went to line 1500"
 has "edit: saved big.txt (59812 bytes)"
 has "edit: opened huge.txt (70000 bytes, more than 65536: not opened, never saved over)"
 echo "$out" | grep -q "^edit: saved huge.txt" && fail "huge.txt was saved over"
-has "terminal: ls apps/edit -> 0 files"
+has "sh: ls apps/edit -> 0 files"
 
 # The files, off the card: the file system of user/fs.c (as test/paint.sh reads it).
 python3 - "$card2" "$big" "$huge" "$card" "$card3" <<'PY' || fail "the files on the card are not what was typed"

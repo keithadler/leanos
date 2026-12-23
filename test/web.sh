@@ -30,14 +30,14 @@ from run import boot, mouse, wait_for, wclick, pause, snap, DOCK
 click = lambda x, y: [mouse("d", x, y), mouse("u", x, y)]
 keys = lambda s: [c.encode() for c in s]
 url = lambda what: keys(f"ghttp://10.0.2.2:{os.environ['PORT']}/index.html?{what}\r")
-quit = lambda n: [*wclick("lynx", 18, 15), wait_for("lynx: window closed", n), *click(*DOCK["Terminal"])]
+quit = lambda n: [*wclick("lynx", 18, 15), wait_for("lynx: window closed", n), *click(*DOCK["Shell"])]
 steps = [wait_for("usb: network: address"),
-         *click(*DOCK["Web"]), wait_for("lynx: opened"), pause(1.5), *url("dock"), pause(3), *quit(1), wait_for("terminal: opened"),
+         *click(*DOCK["Web"]), wait_for("lynx: opened"), pause(1.5), *url("dock"), pause(3), *quit(1), wait_for("sh: opened"),
          *keys("run lynx\r"), wait_for("lynx: opened", 2), pause(1.5), *url("refused"), pause(3), *quit(2),
          *keys("run -net lynx\r"), wait_for("lynx: opened", 3), pause(1.5), *url("allowed"), pause(3), snap("web-page"),
          b"p", pause(1), b"\r", pause(1), b"\x15", *keys("page.txt\r"), pause(3),        # P, "Save to a local file"
          snap("web-saved"), b"\r", pause(2), *quit(3), *keys("cat apps/lynx/page.txt\r")]
-sys.exit(boot(75, net=True, steps=steps, until="terminal: cat apps/lynx/page.txt", settle=0.5))
+sys.exit(boot(75, net=True, steps=steps, until="sh: cat apps/lynx/page.txt", settle=0.5))
 PY
 )
 status=$?
@@ -48,7 +48,7 @@ sed -n 's/.*"\(GET .*\)" \(...\).*/  | the server: \1 \2/p' "$www/log"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 grep -q 'GET /index.html?dock .* 200' "$www/log" || fail "Lynx from the dock did not load the page"
 grep -q 'refused' "$www/log" && fail "Lynx reached the network without being allowed"
-echo "$out" | grep -qx "usb: network: slot 10 may use the network" || fail "run -net did not allow it"
+echo "$out" | grep -qx "usb: network: slot 11 may use the network" || fail "run -net did not allow it"
 grep -q 'GET /index.html?allowed .* 200' "$www/log" || fail "Lynx did not load the page"
 python3 - "$T/sd-test.img" <<'PY' || fail "the page it saved is not as Lynx should lay it out"
 import re, sys
@@ -59,4 +59,4 @@ assert b"never shown" not in text and b"color: red" not in text
 print("  | on the card: " + repr(saved[0].decode()))
 PY
 grep -q 'GET /page2.html .* 200' "$www/log" || fail "the first link did not lead to page 2"
-echo "ok: Lynx is refused the network until Terminal allows it, then shows a page and follows a link; from the dock it may"
+echo "ok: Lynx is refused the network until the shell allows it, then shows a page and follows a link; from the dock it may"

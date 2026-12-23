@@ -324,11 +324,10 @@ def poolFrames : Nat := framesPerTask * maxTasks
 
 def runCap (base count : Nat) (r : Rights) : Cap := ⟨.frames base count, r, 0⟩
 
-/-- The framebuffer: 1024 × 600 pixels of 4 bytes, 600 pages. Its pages are frames
+/-- The framebuffer: room for the largest screen, 1920 × 1200 pixels of 4 bytes, 2250 pages, and
+one more page, where the machine layer writes the size the screen has. Its pages are frames
 `poolFrames` to `poolFrames + fbPages - 1`. -/
-def fbWidth : Nat := 1024
-def fbHeight : Nat := 600
-def fbPages : Nat := 600
+def fbPages : Nat := 2251
 
 /-- The task that owns the framebuffer at boot: the display server. -/
 def displayTask : Nat := 1
@@ -366,8 +365,8 @@ def epCap (e : Nat) (recv send grant : Bool) (badge : Nat) : Cap := ⟨.endpoint
 def irqCap (n : Nat) : Cap := ⟨.irq n, ⟨true, true, false⟩, 0⟩
 def launchCap (k : Nat) : Cap := ⟨.launch k, ⟨true, true, false⟩, 0⟩
 
-/-- How much of the SD card the file server may use: blocks 0 to 2047 (1 MiB). -/
-def diskBlocks : Nat := 1048576
+/-- How much of the SD card's data partition the file server may use: 32 GiB. -/
+def diskBlocks : Nat := 67108864
 def blocksCap (base count : Nat) : Cap := ⟨.blocks base count, ⟨true, true, false⟩, 0⟩
 def powerCap : Cap := ⟨.power, ⟨true, true, false⟩, 0⟩
 /-- The Raspberry Pi's own settings: read the board and its sensors (read right), change the
@@ -405,54 +404,51 @@ def moreCodePages : Nat := 496
 capability 7. It is not mapped at the start: a program that has a second part maps it. -/
 def moreCode (i : Nat) : Cap := runCap (2048 * i + 256) moreCodePages Rights.rx
 /-- The large run, 1024 pages (4 MiB) of plain memory: an open slot's heap (its capability 8),
-and where Terminal and Apps (capability 13) make the image of a program they start. -/
+and where Apps (capability 13) and the process server make the image of a program they start. -/
 def largeRun (i : Nat) : Cap := runCap (2048 * i + 1024) 1024 Rights.rw
 
 /-- Task 0 is the process server: programs in the open slots ask it to start others (`fork`,
 `exec`), to wait for them, and for pipes between them. It receives on endpoint 3 (capability 4),
 is a client of the file server (capability 5, badge 0), may start the open slots (capabilities
-6 to 11), and has a large run of memory (12). The open slots may send to it and grant, with their
+6 to 11), has a large run of memory (12), and may tell the network service which program may use
+it (13). The open slots may send to it and grant, with their
 slot as badge (their capability 9). Nobody may start it (`nobody_starts_slot0`).
 
 Endpoint 0 is the display server's inbox. Task 1 (the display server) receives from it, holds
-the framebuffer as capability 5, may start the four apps (capabilities 6 to 9), may switch the
-machine off or restart it (capability 10), and may start the Apps launcher (capability 11).
+the framebuffer as capability 5, may start three apps (capabilities 6 to 8), may switch the
+machine off or restart it (capability 9), and may start the Apps launcher (capability 10).
 Task 2 (mallory) may send to it, without grant, with badge 2. Task 3 (carol) holds no
 endpoint. Task 4 (the input driver) may send to it with badge 3, and holds the UART's
-registers (capability 5) and its interrupt (capability 6). Tasks 5 (Terminal), 6
-(Settings), 7 (Security) and 9 (Files) may send and grant with badges 5, 6, 7 and 9.
+registers (capability 5) and its interrupt (capability 6). Tasks 6 (Settings),
+7 (Security) and 9 (Files) may send and grant with badges 6, 7 and 9. Slot 5 is empty.
 Each of these endpoint capabilities is capability 4 of its task.
 
-Terminal also holds the launch capabilities for the open slots, 10 to 15 (its
-capabilities 6 to 11), which run programs from the SD card; they may send and grant to the
-display server with badges 10 to 15. Task 16, the Apps launcher, holds the same: a window
+The programs in the open slots, 10 to 15, come from the SD card; they may send and grant to the
+display server with badges 10 to 15. Task 16, the Apps launcher, starts them: it holds a window
 (badge 16), the file server (badge 16, its capability 5, to read programs and their icons),
 and the open slots' launch capabilities (its capabilities 6 to 11).
 
 Endpoint 1 is the file server's inbox. Task 8 (the file server) receives from it, and
-Terminal and Files may send to it and grant (a buffer, for one request), with badges 5 and
-9, as their capability 5. The file server alone holds the SD card's first
-`diskBlocks` blocks, as its capability 5.
+Files may send to it and grant (a buffer, for one request), with badge 9, as its capability 5. The file server alone holds the SD card's first
+`diskBlocks` blocks, as its capability 5, and a large run of memory (6), for the card's
+bitmap and inodes.
 
 Task 17, the USB driver, sends to the display server (badge 17), holds the USB interrupt
 (capability 5) and the USB controllers (6), receives on endpoint 2, the network service
 (7), holds the time of day (8), and holds its xHCI memory read-only (9, `xhciCap`). -/
 def initCaps : Nat → List Cap
-  | 0 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 0) (epCap 3 true false false 0))
+  | 0 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 0) (epCap 3 true false false 0))
            (epCap 1 false true true 0)) (launchCap 10)) (launchCap 11)) (launchCap 12)) (launchCap 13))
-           (launchCap 14)) (launchCap 15)) (largeRun 0)
-  | 1 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 1) (epCap 0 true false false 0))
-           (runCap poolFrames fbPages Rights.rw)) (launchCap 5)) (launchCap 6)) (launchCap 7))
+           (launchCap 14)) (launchCap 15)) (largeRun 0)) (epCap 2 false true true 0)
+  | 1 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 1) (epCap 0 true false false 0))
+           (runCap poolFrames fbPages Rights.rw)) (launchCap 6)) (launchCap 7))
            (launchCap 9)) powerCap) (launchCap 16)
   | 2 => snoc (frameCaps 2) (epCap 0 false true false 2)
   | 4 => snoc (snoc (snoc (frameCaps 4) (epCap 0 false true false 3)) (runCap devBase devPages Rights.rw))
            (irqCap uartIrq)
-  | 5 => snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 5) (epCap 0 false true true 5))
-           (epCap 1 false true true 5)) (launchCap 10)) (launchCap 11)) (launchCap 12)) (launchCap 13))
-           (launchCap 14)) (launchCap 15)) (epCap 2 false true true 5)) (largeRun 5)
   | 6 => snoc (snoc (frameCaps 6) (epCap 0 false true true 6)) boardCap
   | 7 => snoc (frameCaps 7) (epCap 0 false true true 7)
-  | 8 => snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)
+  | 8 => snoc (snoc (snoc (frameCaps 8) (epCap 1 true false false 0)) (blocksCap 0 diskBlocks)) (largeRun 8)
   | 9 => snoc (snoc (frameCaps 9) (epCap 0 false true true 9)) (epCap 1 false true true 9)
   | 10 => snoc (snoc (snoc (snoc (snoc (snoc (frameCaps 10) (epCap 0 false true true 10)) (epCap 1 false true true 10))
            (epCap 2 false true true 10)) (moreCode 10)) (largeRun 10)) (epCap 3 false true true 10)
@@ -473,8 +469,8 @@ def initCaps : Nat → List Cap
            (launchCap 14)) (launchCap 15)) (epCap 2 false true true 16)) (largeRun 16)
   | i => frameCaps i
 
-/-- The open slots, 10 to 15: they run whatever program they are started with (Terminal
-loads one from the SD card), not a program the manifest names. What such a program may do
+/-- The open slots, 10 to 15: they run whatever program they are started with (Apps
+or the process server loads one from the SD card), not a program the manifest names. What such a program may do
 is fixed here all the same: its own frames, and a window from the display server. -/
 def openSlot (i : Nat) : Bool := Nat.ble 10 i && Nat.ble i 15
 
@@ -483,7 +479,7 @@ machine layer puts the first 64 KiB of it in the first, and the rest in the seco
 def maxImage : Nat := (16 + moreCodePages) * 4096
 
 /-- The programs the machine layer loads and checks at boot. The apps in slots
-5 (Terminal), 6 (Settings), 7 (Security), 9 (Files) and 16 (Apps) wait until the display
+6 (Settings), 7 (Security), 9 (Files) and 16 (Apps) wait until the display
 server launches them. -/
 def autostart (i : Nat) : Bool := i < 5 || i == 8 || i == 17
 
@@ -1764,7 +1760,7 @@ def sysStart (s : KState) (t : Task) (ci src len : Nat) : Reply :=
     | _ => ret s t (eBadArg :: .nil)
 
 /-- Stop the program in slot `k`, named by launch capability `ci`: for a program that does
-not answer (its window's close button, Terminal's `kill`). It is marked stopped, as a fault
+not answer (its window's close button, the shell's `stop`). It is marked stopped, as a fault
 would; nothing else changes (the display server takes its window back, as for any stopped
 program; the next `start` or `exec` takes back what it shared). Not the caller itself, and
 not a slot that is not running. -/
@@ -1953,8 +1949,6 @@ def enter (s : KState) (c b0 b1 b2 : Nat) : KState := { s with cur := c, busy :=
 @[export leanos_io_failed] def exIoFailed (s : KState) : KState := ioFailed s
 @[export leanos_autostart] def exAutostart (i : Nat) : Bool := autostart i
 /-- The screen the machine layer asks the firmware for. -/
-@[export leanos_fb_width] def exFbWidth (u : Nat) : Nat := fbWidth + u * 0
-@[export leanos_fb_height] def exFbHeight (u : Nat) : Nat := fbHeight + u * 0
 @[export leanos_fb_pages] def exFbPages (u : Nat) : Nat := fbPages + u * 0
 
 @[export leanos_cur] def exCur (s : KState) : Nat := s.cur

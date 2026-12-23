@@ -29,15 +29,15 @@
    several) and whether it was started elsewhere. It refreshes once a second while shown.
    Select a row (a click, or Up and Down), then press Quit (or Delete, or Backspace): the
    view asks "Quit NAME? Return to confirm, or click Quit again", and only then stops it,
-   with the same call as Terminal's `kill`, whether it answers or not; any other key, click
+   with the same call as the shell's `kill`, whether it answers or not; any other key, click
    or selection lets it be. The display takes its window back, and the row goes. Escape
    (with nothing to confirm), Ctrl+Q or the button go back to the grid.
 
    The kernel lets Apps stop any open slot, whoever started it (`only_launchers_stop`:
-   Terminal and Apps hold the same six launch capabilities), so what Terminal's `run`
-   started is listed and can be quit too, marked "started elsewhere" (Terminal, or an
+   the process server and Apps hold the same six launch capabilities), so what the shell's `run`
+   started is listed and can be quit too, marked "started elsewhere" (the shell, or an
    earlier Apps, such as one started for the dock). The kernel says only whether a slot
-   runs and the first words of its measured hash; the display names what Terminal started,
+   runs and the first words of its measured hash; the display names what the shell started,
    from the name the loader wrote in its image, if it has a window (app_program), and a
    program Apps started before with the same hash is the same program. How long a program
    Apps did not start has run is how long its oldest window has been open, or how long Apps
@@ -48,8 +48,8 @@
    cannot start programs itself: the display passes it on, only right after the user's key
    or click in Files (user/app.h, OP_OPEN_WITH), as an event "@open", or as the name pending
    if Apps is not running. Apps asks the display for the program's name and the file's path
-   (OP_PENDING), then starts the program as Terminal's `run PROG FILE` does: in a free open
-   slot, given its own folder and that file, read-write (edit saves to it; Terminal gives
+   (OP_PENDING), then starts the program as the shell's `run PROG FILE` does: in a free open
+   slot, given its own folder and that file, read-write (edit saves to it; the shell gives
    files read-write too). Its window opens in front. A program that is open already gets a
    second copy, in another slot, with the file: a program is given its files as it starts,
    so the running copy cannot take one; two copies of edit on one file would each save their
@@ -124,8 +124,8 @@ enum { F_UI = 1, F_TITLE = 2, F_SMALL = 3, F_LABEL = 4 };
 enum { PREV = 5, NEXT = 6, TOGGLE = 7, QUIT = 8, CARD = 10, ROW = 100, NONE = -1 };
 enum { GRID, RUNNING };
 
-#define NBUILTIN 4
-static const char *const builtin_names[NBUILTIN] = {"Files", "Terminal", "Settings", "Security"};
+#define NBUILTIN 3
+static const char *const builtin_names[NBUILTIN] = {"Files", "Settings", "Security"};
 
 struct prog {
     char name[FS_NAME_MAX + 1];
@@ -319,7 +319,7 @@ static void refilter(struct launcher *st) {
 
 static int pages(struct launcher *st) { return st->nshown ? (st->nshown + PER_PAGE - 1) / PER_PAGE : 1; }
 
-/* Whether the run Apps started of p still runs: its slot runs, with the same hash (Terminal
+/* Whether the run Apps started of p still runs: its slot runs, with the same hash (the shell
    may have started something else there since). */
 static int running(struct prog *p) {
     if (!p->slot) return 0;
@@ -573,6 +573,7 @@ static void draw(struct launcher *st) {
                                         rgb(120, 120, 130));
 }
 
+COLD static int same(const char *a, const char *b);
 /* Read the program (and its icon), make its image, and start it in a free open slot, given
    the file `file` too if it is not "" (then even if the program is open already). */
 static void start(struct launcher *st, struct line *l, int i, const char *file) {
@@ -603,11 +604,14 @@ static void start(struct launcher *st, struct line *l, int i, const char *file) 
         why = "no free slot: close a program first";
         for (int k = 0; k < OPEN_SLOTS; k++) {
             if (sys1(SYS_BOOTINFO, OPEN_FIRST + (u64)k).x[4] == 1) continue;
-            /* its own folder on the card, apps/NAME, and nothing else */
+            /* its own folder on the card, apps/NAME, and, but for the shell, nothing else */
             char folder[FS_PATH_MAX + 1] = "apps/";
             for (int i = 0; p->name[i] && i < FS_NAME_MAX; i++) { folder[5 + i] = p->name[i]; folder[6 + i] = 0; }
             fs_unshare(&st->fs, OPEN_FIRST + (u64)k);
             fs_share(&st->fs, folder, OPEN_FIRST + (u64)k, FS_R | FS_W, 1);
+            /* the shell on the card's top is the user's own hand: it reaches every file, and so
+               does what it starts in its place in the terminal (not what `run` starts) */
+            if (same(p->name, "sh")) fs_share(&st->fs, "", OPEN_FIRST + (u64)k, FS_R | FS_W, 0);
             /* the file opened in Files, read-write, as `run PROG FILE` gives it */
             if (file[0]) {
                 u64 given = fs_share(&st->fs, file, OPEN_FIRST + (u64)k, FS_R | FS_W, 0);
@@ -904,7 +908,7 @@ COLD static void cancel_quit(struct launcher *st, struct line *l) {
     flush(l);
 }
 
-/* Confirmed: stop the program, as Terminal's `kill` does (the kernel's stop, through the
+/* Confirmed: stop the program, as the shell's `kill` does (the kernel's stop, through the
    slot's launch capability, answering or not), and take back what the file server gave its
    slot. The display takes its window back before it answers anything next, which the
    refresh here asks of it. If the program ended meanwhile, nothing is stopped. */
@@ -914,7 +918,7 @@ COLD static void quit(struct launcher *st, struct line *l) {
     char name[16], label[FS_NAME_MAX + 1];
     for (int i = 0; i < 16; i++) name[i] = run_name(st, k)[i < 15 ? i : 15];
     name[15] = 0;
-    /* only the run asked about: not another the slot has started since (Terminal's) */
+    /* only the run asked about: not another the slot has started since (the shell's) */
     struct res now = sys1(SYS_BOOTINFO, OPEN_FIRST + (u64)k), r = {.x = {BAD_ARG}};
     if (now.x[4] == 1 && now.x[2] == st->run[k].hash) {
         r = sys1(SYS_STOP, LAUNCH_OPEN + (u64)k);

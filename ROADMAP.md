@@ -755,6 +755,12 @@ RAISE bring all of a program's windows forward. `test/windows.sh` runs a program
 windows through clicks, keys, copy and paste, both ways of closing one, and closing the
 last; dfuzz asks CLOSE for numbers it does not hold and checks every number it is given.
 
+Done too: the shell in place of Terminal. Terminal, a command line written for leanos, is gone from the
+manifest (slot 5 is empty) and from the source; where the stages above say Terminal, read what was there then. The dock's
+Shell is dash, unmodified, with the whole card, and starts programs by themselves with `run`, stops
+them with `stop`, and has `ping`, `get`, `ip` and `ntp`, the four commands of its that may use the network
+([docs/PROCESSES.md](docs/PROCESSES.md)).
+
 Next: the first boot on real Pi 4 hardware (EMMC2, colors, timings), the USB-A ports
 (xHCI on PCIe) and the Ethernet port, both so far run only against models, a kernel lock finer than the whole kernel
 (disk and USB transfers hold it today), and the Pi 5.

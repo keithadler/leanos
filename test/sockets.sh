@@ -23,21 +23,21 @@ SRV
 server=$!
 trap 'kill $server 2>/dev/null; wait $server 2>/dev/null' EXIT
 echo "10.0.2.2 $port" > "$T/where.txt"
-python3 tools/mksd.py "$T/sd-sockets.img" cnet=build/progs/cnet.elf where.txt="$T/where.txt" >/dev/null || fail "no card"
+python3 test/mkcard.py "$T/sd-sockets.img" cnet=build/progs/cnet.elf where.txt="$T/where.txt" >/dev/null || fail "no card"
 out=$(python3 - "$T/sd-sockets.img" <<'PY'
 import sys
 sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, pause, snap, DOCK
 keys = lambda s: [c.encode() for c in s]
-term = [mouse("d", *DOCK["Terminal"]), mouse("u", *DOCK["Terminal"])]
-steps = [wait_for("usb: network: address"), *term, wait_for("terminal: opened"),
+term = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"])]
+steps = [wait_for("usb: network: address"), *term, wait_for("sh: opened"),
          *keys("run cnet where.txt\r"), wait_for("cnet: exit"), pause(0.3), snap("refused"), b"x", pause(0.5),
          *term, *keys("run -net cnet where.txt\r"), wait_for("cnet: exit", 2), pause(0.3), snap("sockets")]
-sys.exit(boot(120, net=True, steps=steps + [b"x", pause(0.3), *term, *keys("ls\r")], until="terminal: ls", sd=sys.argv[1], settle=0.5))
+sys.exit(boot(120, net=True, steps=steps + [b"x", pause(0.3), *term, *keys("ls\r")], until="sh: ls", sd=sys.argv[1], settle=0.5))
 PY
 )
 status=$?
-echo "$out" | grep -E "^(cnet|terminal: run|leanos: slot .*stopped|usb: network)" | sed 's/^/  | /'
+echo "$out" | grep -E "^(cnet|proc: run|leanos: slot .*stopped|usb: network)" | sed 's/^/  | /'
 [ $status -eq 0 ] || fail "the run did not finish (status $status)"
 [ "$(echo "$out" | grep -cx "cnet: exit 0")" = 2 ] || fail "cnet found something wrong"
 echo "ok: C programs list folders, share descriptors, and reach the network only when allowed"

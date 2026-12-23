@@ -6,9 +6,10 @@ them: `posix_spawn`, `system`, `popen`. musl's source for these is unchanged.
 ## What stays as it was
 
 - A program holds no launch capability, and the kernel has no new operation. The boot manifest has
-  one new server and one new endpoint, and the proofs cover both (`process_server_knows_the_sender`,
+  one server and one endpoint for this, and the proofs cover both (`process_server_knows_the_sender`,
   `process_server_frames`, `nobody_starts_slot0`).
-- A child can never reach more than its parent: files, folders, or the network, which it never gets.
+- A child can never reach more files than its parent. It has no network, but for four commands of the
+  shell's (below).
 - No program can take every slot.
 
 ## How it works
@@ -29,6 +30,18 @@ and reads itself: that is how `./script` runs.
 
 **Files.** The file server gives the child the paths the parent has (`FS_INHERIT`, for the process
 server alone). A file open in both has one position, kept by the process server.
+
+**The shell.** Apps gives one program the whole card: `sh`, from the dock. The file server tells the
+process server whether the slot that asks has it (`FS_FOR`), and only for such a slot does it:
+
+- run a program that is not in `bin/` in the caller's place (`kilo notes.txt`, `lua a.lua`), which then
+  reaches every file, as in any Unix;
+- start a program by itself (`run`, `P_RUN`): in a slot and a window of its own, with its folder, the files
+  named and, with `-net`, the network. It is not the shell's child, and reaches nothing else;
+- stop a program in an open slot (`stop`, `P_STOP`), and take back its files;
+- allow the network to `bin/ping`, `bin/get`, `bin/ip` and `bin/ntp` as it starts them. Any other program
+  the shell runs in its own window is refused it. `bin/` is on the card, so whoever can write the whole card
+  could put another program under one of those names: the shell, Files, and what the shell runs in its place.
 
 **Pipes** are 16 KiB each, in the process server. Reading an empty one waits; writing one nobody reads
 ends the writer.
@@ -58,5 +71,7 @@ included, so two of the six stay free. When the first ends, the others are stopp
 - A shell started inside the shell ends at Ctrl-C.
 - The first program must be waiting (for a child, a pipe, the keyboard, or time) for its children's
   output to be drawn.
-- A child has no window of its own, and no network.
+- A child has no window of its own. `run` starts a program that does.
+- Six programs run at once, the shell and each command it runs among them. With all six slots taken the
+  shell cannot run a command, not `stop` either: close a window, or quit a program in Apps.
 - Programs not written against musl (`user/progs/`) cannot start others.

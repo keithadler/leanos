@@ -3,11 +3,11 @@ leanos: a short guide
 The dock
   Files     the files on the card; click one to read it, double-click it (or press
             Return) to open it in its program (more under Files below)
-  Terminal  commands; type help
   Settings  the background and the time zone (both kept on the card, in settings.txt),
             and the Raspberry Pi's speed and light
   Security  what every program's boot check found, and what is proved
   Editor    kilo, a text editor (more under Editor below)
+  Shell     commands; type help (more under Shell below)
   Apps      every program, built in or on the card, with its icon; click one to start it,
             or type part of its name and press Return (Page Down: the next page)
 
@@ -19,7 +19,7 @@ Windows
   red       close it (a program with one window stops)
   yellow    minimize it: it leaves the screen, and its program keeps running; the dot
             under its icon in the dock turns amber. Click that icon (or `run` it again
-            in Terminal) to bring it back, where it was, in front.
+            in the Shell) to bring it back, where it was, in front.
   green     zoom it: to the middle of the screen, in front; click again to put it back.
             Windows keep their size: a program draws its window at one size.
   F11       zoom the window in front, as its green button does (press it again to put
@@ -36,10 +36,7 @@ Copy and paste
 
   What each program copies, and where a paste goes:
   Editor    copies nothing; a paste goes in at the cursor
-  Terminal  the command line you are typing, or, when it is empty, what the last
-            command printed; a paste goes onto the command line at the cursor, line
-            breaks as spaces, so it never runs anything until you press Return; a cut
-            empties the command line
+  Shell     copies nothing (Ctrl+C stops what runs); a paste is typed at the cursor
   Files     while you rename something, the name; a paste goes into the name
   With nothing selected (or in a program that does not know cut), Ctrl+X copies as
   Ctrl+C does and deletes nothing. Other programs do not answer a copy, and the
@@ -59,24 +56,41 @@ Copy and paste
 Keys
   Home, End, Delete (it deletes after the cursor; Backspace deletes before it), Page Up
   and Page Down come from a USB keyboard, the browser console, and a serial terminal
-  (tools/serial.py --keys). Terminal and Editor use them. F11 zooms
+  (tools/serial.py --keys). The Shell and Editor use them. F11 zooms
   the window in front.
 
 Editor
   kilo, an ordinary Unix program with its source unchanged. From the dock it edits
-  untitled.txt in its own folder; from Files (Return on a text file) or Terminal
-  (run kilo FILE) it edits that file, and can reach no other.
+  untitled.txt in its own folder; from Files (Return on a text file) or the
+  Shell (run kilo FILE) it edits that file, and can reach no other.
   Ctrl+S    save
   Ctrl+F    find
   Ctrl+Q    quit (three times if there are changes it has not saved)
 
 Shell
-  dash, a Unix shell, with its tools in /bin (ls /bin lists them). It works in its own
-  folder; in Terminal, run sh FILE hands it a file.
+  dash, a Unix shell, with some fifty tools in /bin (ls /bin lists them; help names the
+  ones most used). It starts at the top of the card and reaches every file on it, and so
+  does what it starts here. What it starts with run does not (below).
+  ls, cat FILE, cp, mv, rm, mkdir, rmdir, find, du, df, ed      files and folders
+  grep, sed, sort, uniq, wc, head, tail, cut, tr, nl            text
+  CMD > FILE, CMD >> FILE, CMD | CMD2, CMD &, loops, if, $VAR   as in any Unix shell
+  date, cal, seq, expr                                          the time, and numbers
+  kilo FILE, lua FILE, bc FILE              these run here, in the shell's window
+  run PROGRAM [FILE...]                     start a program in its own window, giving it
+                                            those files, 7 at most, its own folder
+                                            (apps/NAME), and nothing else
+  run -net PROGRAM [FILE...]                and the network
+  ps                                        every program slot, and what runs in it
+  stop SLOT                                 stop a program from the card (10 to 15),
+                                            answering or not, and take back its files
+  ip, ping HOST, get http://URL [FILE]      the network (the Ethernet port)
+  ntp [HOST[:PORT]]                         set the clock (leanos does it once a day)
+  Only those last four may use the network from the shell.
   Up, Down  the lines typed before; Left, Right, Home, End move in this one
   Ctrl+C    stop what runs; Ctrl+D or exit ends the shell
   command & runs it in the background; jobs lists those, fg brings one back
-  At most three programs run at once from one shell.
+  Six programs from the card run at once, the shell and each command it runs among
+  them: with six open, close one before the shell can run another.
 
 Files
   Click a file to read it; click a folder again (or press Return) to open it; Left goes
@@ -100,80 +114,14 @@ Files
   The mark is Files' own, not the clipboard. The status line says what is marked, what
   the keys do, and how much of the card is free.
 
-Terminal
-  ls, cat FILE, write FILE TEXT, rm FILE    files on the card (ls -a: icons too)
-  touch FILE, stat FILE                     an empty file if there is none; a file's size,
-                                            or how many names a folder holds
-  mkdir FOLDER, cd FOLDER, cd .., pwd       folders
-  mv FROM TO                                move or rename, in one step
-  cp FROM TO                                copy a file (TO may be a folder)
-  head, tail [-n N] FILE                    its first or last N lines (10 if not said)
-  wc FILE                                   its lines, words and bytes
-  grep [-i] TEXT FILE...                    the lines that hold TEXT (-i: in any case)
-  find [FOLDER] [NAME]                      every file and folder under FOLDER, or those
-                                            whose names hold NAME (16 folders down, 100
-                                            names at most)
-  du [FOLDER], tree [FOLDER]                the bytes in the files under FOLDER; what is
-                                            under it, each folder's names further in
-  df                                        the card's size, and what is used and free
-  sort [-r] [-n] [FILE]                     its lines in order (-r: backward, -n: by number)
-  uniq [-c] [FILE]                          each run of the same line once (-c: how many)
-  rev, nl [FILE]                            each line backward; each line numbered
-  tr SET1 SET2 [FILE]                       letters of SET1 as those of SET2 (tr a-z A-Z)
-  cut [-d C] -f N [FILE]                    the Nth field of each line, split at C (a space
-                                            if not said)
-  CMD | tee FILE                            what CMD prints into FILE, and on as well
-  seq [FIRST] LAST, calc EXPR               numbers, one a line; whole-number arithmetic
-                                            with + - * / % and ( )
-  cal [MONTH YEAR]                          a month, Monday first, today in [ ]
-  sleep N, time CMD                         wait N seconds; how long CMD took
-  fill FILE KB CHAR, verify FILE            a big test file, and checking one
-  ip, ping HOST, get http://URL [FILE]      the network (the Ethernet port)
-  date, ntp [HOST]                          the time in your zone and UTC (set by ntp)
-  run PROGRAM [FILE...]                     start a program from the card, giving it
-                                            those files, 7 at most (and its own folder,
-                                            apps/NAME)
-  ps                                        every program slot, and what runs in it
-  kill SLOT                                 stop a program from the card (10 to 15), answering or
-                                            not, and take back the files it was given
-  whoami, caps, boot, uptime                what the kernel says about this program
-
-  CMD > FILE    what CMD prints goes into FILE instead of the screen (echo TEXT > FILE
-                makes a small file). The old FILE stays until the new one is whole: if
-                the command fails or prints more than 64 KiB, nothing is written
-  CMD >> FILE   the same, added at the end of FILE
-  CMD | CMD2    what CMD prints becomes CMD2's input: grep, head, tail, wc, cat, sort, uniq,
-                rev, tr, cut and nl read it when they are given no file (ls | grep txt,
-                cat big | grep x | wc, seq 10 | sort -n -r | head -n 3, history | tail
-                -n 5). As many | as fit on the line, and > at the end
-  > and | work with spaces around them or not, and there are no quotes, so echo cannot
-  print them. Errors, and notes such as "no match", still go to the screen. run,
-  kill, cd, exit and clear cannot be piped or redirected. Tab completes a command's name
-  after a | too.
-
-  fill, cp and > (and Files, when V puts a copy) make the new FILE in FILE.part~ and then
-  put it in place in one step, so FILE is always its old self or the new one. A file
-  FILE.part~ is taken to be one a power cut left behind, and is written over; a folder of
-  that name is refused. A FILE.tmp of yours is never touched.
-
-  Up, Down      the commands you ran before (the last 32; history lists them), and back to
-                the line you were typing
-  !!, !N        the last command again, and command N of history's list, anywhere on the
-                line (!! | wc)
-  Left, Right   move along the command line; what you type goes in at the cursor
-  Home, End     the start or end of the command line
-  Delete        delete the letter under the cursor (Backspace: the one before it)
-  Tab           complete a command's name, or a file or folder name (a folder gets a /);
-                when several match, Tab completes what they share and a second Tab lists them
-
 Apps
   Type      find a program by its name; Return starts the one selected
   Arrows    move the selection; Page Up, Page Down turn the pages
   Running   the button at the top right (or Ctrl+Q): what runs from the card, one row
             each, with its slot, how long it has run and its windows; once a second
   Quit      select a row, then Quit (or Delete, or Backspace): it asks first, and Return
-            or Quit again stops the program, answering or not (Terminal's kill); any
-            other key lets it be. Programs Terminal started are there too ("started
+            or Quit again stops the program, answering or not (the Shell's stop); any
+            other key lets it be. Programs the Shell started are there too ("started
             elsewhere"). Escape or Ctrl+Q goes back to the programs.
 
 Programs on the card

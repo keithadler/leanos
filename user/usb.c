@@ -22,7 +22,7 @@
 #define EP 4
 #define IRQ 5
 #define USB 6
-#define NETEP 7              /* endpoint 2: the network service, which Terminal calls */
+#define NETEP 7              /* endpoint 2: the network service, which the shell calls */
 #define WALL 8               /* the time of day: this driver says what it is (setwall) */
 #define SPARE 3
 #define REQ_PAGE 3000        /* where a request's buffer is mapped */
@@ -89,7 +89,7 @@ struct usb {
     int next_addr, nhid, keyboards, mice, touch;
     struct hid hid[MAX_HID];
     unsigned char prev[8];       /* the keyboard's last report */
-    int mx, my, buttons;
+    int mx, my, buttons, sw, sh;    /* the pointer, the buttons, and the screen's size (0: not asked) */
     /* the network adapter (CDC Ethernet), if one is plugged in */
     int has_net, net_in, net_out, net_mps, net_in_pid, net_out_pid, net_armed;
     struct dev netdev;
@@ -127,6 +127,15 @@ static u64 rd(u64 reg) { return sys(SYS_USB, USB, 0, reg, 0, 0).x[1]; }
 static u64 wr(u64 reg, u64 v) { return sys(SYS_USB, USB, 1, reg, v, 0).status; }
 static u64 pa(const void *va) { return DMA_PA + ((u64)va - PAGE(DMA_PAGE)); }
 static void event(u64 type, u64 a, u64 b) { sys(SYS_SEND, ENDPOINT, type, a, b, 0); }
+/* The screen's size, from the display server (OP_SCREEN), once: it answers at once, and never
+   waits for this driver. */
+static void screen_size(struct usb *u) {
+    if (u->sw) return;
+    struct res r = sys(SYS_CALL, ENDPOINT, 15, 0, 0, 0);
+    int ok = r.status == OK && !r.x[1] && r.x[2] && r.x[3];
+    u->sw = ok ? (int)r.x[2] : 1024;
+    u->sh = ok ? (int)r.x[3] : 600;
+}
 static void say(struct usb *u) { put_s(&u->l, "\n"); flush(&u->l); }
 
 /* Start one transfer on channel `ch` (the kernel checks `buf` .. `buf + len` is ours). */
@@ -434,14 +443,15 @@ static void keyboard(struct usb *u, const unsigned char *r, int n) {
 static void mouse(struct usb *u, const unsigned char *r, int n) {
     enum { EV_RDOWN = 9, EV_RUP = 10 };
     if (n < 3) return;
+    screen_size(u);
     int dx = (signed char)r[1], dy = (signed char)r[2];
     if (dx || dy) {
         u->mx += dx;
         u->my += dy;
         if (u->mx < 0) u->mx = 0;
-        if (u->mx > 1023) u->mx = 1023;
+        if (u->mx >= u->sw) u->mx = u->sw - 1;
         if (u->my < 0) u->my = 0;
-        if (u->my > 599) u->my = 599;
+        if (u->my >= u->sh) u->my = u->sh - 1;
         event(EV_MOVE, (u64)u->mx, (u64)u->my);
     }
     int now = r[0] & 3, was = u->buttons;
@@ -454,6 +464,7 @@ static void mouse(struct usb *u, const unsigned char *r, int n) {
    is the left button. */
 static void absolute(struct usb *u, struct hid *h, const unsigned char *r, int n) {
     struct abs *a = &h->a;
+    screen_size(u);
     if (a->id > 0) {
         if (n < 1 || r[0] != a->id) return;
         r++;
@@ -461,11 +472,11 @@ static void absolute(struct usb *u, struct hid *h, const unsigned char *r, int n
     }
     int rx = bits(r, n, a->x) , ry = bits(r, n, a->y);
     int wx = a->x.max > a->x.min ? a->x.max - a->x.min : 1, wy = a->y.max > a->y.min ? a->y.max - a->y.min : 1;
-    int x = (int)((long)(rx - a->x.min) * 1023 / wx), y = (int)((long)(ry - a->y.min) * 599 / wy);
+    int x = (int)((long)(rx - a->x.min) * (u->sw - 1) / wx), y = (int)((long)(ry - a->y.min) * (u->sh - 1) / wy);
     if (x < 0) x = 0;
-    if (x > 1023) x = 1023;
+    if (x >= u->sw) x = u->sw - 1;
     if (y < 0) y = 0;
-    if (y > 599) y = 599;
+    if (y >= u->sh) y = u->sh - 1;
     if (x != u->mx || y != u->my) {
         u->mx = x;
         u->my = y;
@@ -577,7 +588,7 @@ static unsigned net_random(void) {
 /* Should the connection a request waits on stop waiting? Yes once the request has had
    NET_REQUEST_MS in all, however the other side spends them, and yes once the program that
    asked is gone (stopped, or another started in its slot): nobody will read the answer, and
-   while this service waits it answers nobody else, Terminal and Apps starting a program
+   while this service waits it answers nobody else, the shell and Apps starting a program
    among them. A program from the card is looked at ten times a second. */
 static int net_give_up(void) {
     struct usb *u = U;
@@ -604,7 +615,7 @@ static void net_poll(void) {
     if (!got) sleep_ms(1);
 }
 
-/* ---- the service: requests from Terminal, and polling in between ---- */
+/* ---- the service: requests from the shell, and polling in between ---- */
 
 static void put_ip(struct line *l, unsigned ip) {
     for (int k = 3; k >= 0; k--) { put_dec(l, (ip >> (8 * k)) & 255); if (k) put_s(l, "."); }
@@ -634,10 +645,9 @@ static unsigned set_time(struct usb *u, const char *host, int tries) {
     return secs;
 }
 
-/* May the caller with this badge use the network? Terminal, yes; a program from the card,
-   only the one Terminal allowed in its slot (the same program: the kernel's hash of it). */
+/* May the caller with this badge use the network? A program from the card, only
+   the one allowed in its slot (the same program: the kernel's hash of it). */
 static int allowed(struct usb *u, u64 badge) {
-    if (badge == 5) return 1;
     if (badge < 10 || badge > 15) return 0;
     struct res b = sys1(SYS_BOOTINFO, badge);
     int k = (int)badge - 10;
@@ -702,14 +712,14 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
     char text[NET_TEXT_MAX];
     for (int i = 0; i < NET_TEXT_MAX - 1; i++) text[i] = buf[i];
     text[NET_TEXT_MAX - 1] = 0;
-    if (!allowed(u, badge) && !(badge == 16 && op == NET_ALLOW)) return NET_DENIED;   /* Apps: only to allow */
-    if ((op == NET_TIME && badge != 5) || (op == NET_ALLOW && badge != 5 && badge != 16)) return NET_DENIED;
+    if (!allowed(u, badge) && !((badge == 16 || badge == 0) && op == NET_ALLOW)) return NET_DENIED;   /* Apps, the process server: only to allow; past here, unless it is that, the badge is an open slot's */
+    if ((op == NET_TIME && !(u->allow[badge - 10].on & 2)) || (op == NET_ALLOW && badge != 16 && badge != 0)) return NET_DENIED;
     if (op == NET_ALLOW) {
         u64 slot = arg & 255;
         if (slot < 10 || slot > 15) return NET_BAD;
         struct res b = sys1(SYS_BOOTINFO, slot);
         int k = (int)slot - 10;
-        u->allow[k].on = (int)(arg >> 8 & 1) && b.x[4] == 1;
+        u->allow[k].on = b.x[4] == 1 ? (int)(arg >> 8 & 3) : 0;
         u->allow[k].h0 = b.x[2];
         u->allow[k].h1 = b.x[3];
         put_s(&u->l, "usb: network: slot ");
@@ -796,8 +806,8 @@ static u64 request(struct usb *u, u64 badge, u64 op, u64 arg, char *buf, u64 *v2
         u->req_until = 0;
         if (late) {
             put_s(&u->l, "usb: network: gave up a page for ");
-            if (badge >= 10 && badge <= 15) { put_s(&u->l, "slot "); put_dec(&u->l, badge); }
-            else put_s(&u->l, "Terminal");
+            put_s(&u->l, "slot ");
+            put_dec(&u->l, badge);
             put_s(&u->l, u->req_gone ? ": its program is gone" : ": it took too long");
             say(u);
         }

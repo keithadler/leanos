@@ -1,5 +1,5 @@
 /* Reading a program from an ELF file, in user space: the kernel never parses ELF. The
-   loader (Terminal) turns the file into the flat image `exec` takes: the bytes of every
+   loader (the shell) turns the file into the flat image `exec` takes: the bytes of every
    loadable segment at their place in the code run, which user mode sees at 0x80000000.
 
    A program runs from its code run, which is read and execute only, and keeps its state in
@@ -17,7 +17,7 @@
 #define MORE_MAX (496 * 4096UL)
 #define IMAGE_MAX (FIRST_MAX + MORE_MAX)
 
-/* Where Terminal and Apps make an image: their large run (capability 13), mapped once. */
+/* Where the shell and Apps make an image: their large run (capability 13), mapped once. */
 #define LARGE_RUN 13
 #define IMAGE_PAGE 2048
 static inline unsigned char *image_room(void) {

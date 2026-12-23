@@ -73,8 +73,6 @@ lean_object *leanos_reply_unmask(lean_object *r);
 lean_object *leanos_irq(lean_object *s, lean_object *n);
 lean_object *leanos_irq_line_count(lean_object *unused);
 lean_object *leanos_irq_line(lean_object *k);
-lean_object *leanos_fb_width(lean_object *unused);
-lean_object *leanos_fb_height(lean_object *unused);
 lean_object *leanos_fb_pages(lean_object *unused);
 
 uint64_t rt_heap_live(void);
@@ -371,14 +369,18 @@ int mbox_tag(uint32_t tag, const uint32_t *in, int nin, uint32_t *out, int nout)
  * Asked of the VideoCore firmware through the mailbox, once, at boot, before anything
  * else runs. The mailbox is a DMA path (the firmware writes wherever the request says), so
  * it never leaves this layer: user space only ever sees the resulting pages, as frame
- * capabilities the Lean kernel hands out. The request is fixed: `fbWidth` x `fbHeight`,
- * 32 bits per pixel, from LeanOS/Kernel.lean.
+ * capabilities the Lean kernel hands out: `fbPages` of them (LeanOS/Kernel.lean), always,
+ * whatever the screen: room for 1920 x 1200 pixels of 32 bits, and one page more, where this
+ * layer writes the screen's size for the display server (`struct screen_size`).
  *
- * The display server draws `fbWidth` x 4 bytes per row into `fbPages` contiguous pages, so
- * the firmware's answer is checked, not assumed: the virtual size, the depth, a row pitch
- * of exactly `fbWidth` x 4 bytes (the firmware may pad rows; QEMU never does), the size,
- * and the address. What it returned is printed either way. If it gave a framebuffer that
- * is not the one asked for, but that can be drawn on, the machine stops with the reason on
+ * The size is the monitor's own, which the firmware has read from it, up to that room; a
+ * larger one gets the same shape, smaller, and the firmware scales it up. What reports less
+ * than 1024 x 600 (no monitor, or QEMU's default) gets 1024 x 600. The virtual height asked
+ * for is what makes the allocation large enough, not what is shown.
+ *
+ * The firmware's answer is checked, not assumed: the width, the depth, the size, the row
+ * pitch (it may pad rows: the display is told), and the address. What it returned is printed
+ * either way. If it gave a framebuffer that is not the one asked for, but that can be drawn on, the machine stops with the reason on
  * the serial console and on that screen, drawn at the pitch the firmware gave; if it gave
  * none, leanos runs without a screen and says why. Also asked, and only reported if not
  * honored: pixel order BGR (tag 0x48006: 0), which is what makes a word 0x00RRGGBB, and
@@ -406,13 +408,39 @@ static void why_x(uint64_t v) {
     why_s(b + i);
 }
 
+/* What the last page of the framebuffer says (user/display.c). */
+struct screen_size { uint32_t magic, w, h, stride; };
+#define SCREEN_MAGIC 0x3142464C     /* "LFB1" */
+enum { FB_MAX_W = 1920, FB_MAX_H = 1200, FB_MIN_W = 1024, FB_MIN_H = 600 };
+
+/* The size to ask for: the monitor's, as the firmware has it now. */
+static void fb_choose(uint32_t *w, uint32_t *h) {
+    int i = 2;
+    const int now = mbox_put(&i, 0x40003, 2, 0, 0);            /* physical (screen) size */
+    mbox_buf[i++] = 0;
+    mbox_buf[0] = (uint32_t)i * 4;
+    mbox_buf[1] = 0;
+    uint32_t x = 0, y = 0;
+    if (mbox_call() && mbox_answered(now)) { x = mbox_buf[now]; y = mbox_buf[now + 1]; }
+    kputs("leanos: the firmware says the screen is "); kputdec(x); kputs("x"); kputdec(y); kputs("\n");
+    if (x > 16384 || y > 16384) x = y = 0;
+    if (x > FB_MAX_W) { y = y * FB_MAX_W / x; x = FB_MAX_W; }
+    if (y > FB_MAX_H) { x = x * FB_MAX_H / y; y = FB_MAX_H; }
+    x &= ~1u;                   /* rows of whole 64-bit words (user/display.c, band_out) */
+    y &= ~1u;
+    if (x < FB_MIN_W || y < FB_MIN_H) { x = FB_MIN_W; y = FB_MIN_H; }
+    *w = x;
+    *h = y;
+}
+
 static uint64_t fb_alloc(void) {
-    const uint32_t FB_W = (uint32_t)nat(leanos_fb_width(lean_box(0)));
-    const uint32_t FB_H = (uint32_t)nat(leanos_fb_height(lean_box(0)));
+    uint32_t FB_W, FB_H;
+    fb_choose(&FB_W, &FB_H);
     const uint64_t FB_PAGES = nat(leanos_fb_pages(lean_box(0)));
+    const uint32_t rows = (uint32_t)((FB_PAGES * PAGE_SIZE + FB_W * 4 - 1) / (FB_W * 4));
     int i = 2;
     const int phys = mbox_put(&i, 0x48003, 2, FB_W, FB_H);     /* physical (screen) size */
-    const int virt = mbox_put(&i, 0x48004, 2, FB_W, FB_H);     /* virtual size: what is drawn */
+    const int virt = mbox_put(&i, 0x48004, 2, FB_W, rows);     /* virtual size: what is allocated */
     const int offs = mbox_put(&i, 0x48009, 2, 0, 0);           /* virtual offset: none */
     const int depth = mbox_put(&i, 0x48005, 1, 32, 0);         /* bits per pixel */
     const int order = mbox_put(&i, 0x48006, 1, 0, 0);          /* pixel order: BGR */
@@ -426,12 +454,12 @@ static uint64_t fb_alloc(void) {
         kputs("leanos: no framebuffer: the firmware did not answer the request for one\n");
         return 0;
     }
-    const uint32_t vw = mbox_buf[virt], vh = mbox_buf[virt + 1], bpp = mbox_buf[depth];
+    const uint32_t vw = mbox_buf[phys], vh = mbox_buf[phys + 1], bpp = mbox_buf[depth];
     const uint32_t bus = mbox_buf[alloc], size = mbox_buf[alloc + 1], row = mbox_buf[pitch];
     const uint64_t base = bus & 0x3FFFFFFF;                     /* bus address to ARM physical */
     kputs("leanos: the firmware's framebuffer: ");
     kputdec(vw); kputs("x"); kputdec(vh);
-    kputs(" (screen "); kputdec(mbox_buf[phys]); kputs("x"); kputdec(mbox_buf[phys + 1]);
+    kputs(" (virtual "); kputdec(mbox_buf[virt]); kputs("x"); kputdec(mbox_buf[virt + 1]);
     kputs("), "); kputdec(bpp); kputs(" bits, pitch "); kputdec(row);
     kputs(mbox_buf[order] == 0 ? ", BGR" : ", RGB");
     kputs(", alpha mode "); kputdec(mbox_buf[alpha]);
@@ -453,9 +481,9 @@ static uint64_t fb_alloc(void) {
         why_s("the firmware gave a ");
         why_d(vw); why_s("x"); why_d(vh); why_s(" framebuffer, not ");
         why_d(FB_W); why_s("x"); why_d(FB_H);
-    } else if (row != FB_W * 4) {
+    } else if (row % 8 || row < FB_W * 4 || (uint64_t)row * FB_H > (FB_PAGES - 1) * PAGE_SIZE) {
         why_s("the firmware's framebuffer has rows of "); why_d(row);
-        why_s(" bytes, not "); why_d(FB_W * 4); why_s(" (padding the display cannot draw with)");
+        why_s(" bytes, which the display cannot draw "); why_d(FB_W); why_s("x"); why_d(FB_H); why_s(" with");
     } else if (size < FB_PAGES * PAGE_SIZE) {
         why_s("the firmware's framebuffer is "); why_d(size); why_s(" bytes, not ");
         why_d(FB_PAGES * PAGE_SIZE);
@@ -477,6 +505,10 @@ static uint64_t fb_alloc(void) {
     if (mbox_buf[offs] != 0 || mbox_buf[offs + 1] != 0)
         kputs("leanos: the firmware kept a virtual offset: the picture may be shifted\n");
     panic_fb = (uint32_t *)base;
+    struct screen_size *say = (struct screen_size *)(base + (FB_PAGES - 1) * PAGE_SIZE);
+    *say = (struct screen_size){SCREEN_MAGIC, FB_W, FB_H, row / 4};
+    __asm__ volatile("dc civac, %0" :: "r"(say) : "memory");
+    DSB(sy);
     return base;
 }
 
@@ -1035,7 +1067,7 @@ static void load_program(uint64_t i) {
 }
 
 static const char *const names[] = {"proc", "display", "mallory", "carol", "input",
-                                    "terminal", "settings", "security", "fs", "files",
+                                    "slot 5", "settings", "security", "fs", "files",
                                     "slot 10", "slot 11", "slot 12", "slot 13", "slot 14", "slot 15",
                                     "apps", "usb"};
 #define NPROGS 18   /* the kernel image's program table: slots 0-17 (empty for the open slots) */
@@ -1502,9 +1534,9 @@ void kmain(void) {
     if (fb) {
         bootcon_start((uint32_t *)fb, panic_w, panic_h, panic_stride);
         kputs("leanos: framebuffer ");
-        kputdec(nat(leanos_fb_width(lean_box(0))));
+        kputdec(panic_w);
         kputs("x");
-        kputdec(nat(leanos_fb_height(lean_box(0))));
+        kputdec(panic_h);
         kputs(" at ");
         kputhex(fb);
         kputs("\n");
