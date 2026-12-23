@@ -1,6 +1,7 @@
 # What the shell reads when it starts (ENV). It has no way to clear the window of its own.
 clear() { printf '\033[2J\033[H'; }
 alias ll='ls -l'
+export PAGER=less
 help() {
     cat <<'END'
 Files     ls cat cp mv rm mkdir rmdir find du df ed; cd and pwd
@@ -8,8 +9,11 @@ Text      grep sed sort uniq wc head tail cut tr; join them with |, and
           send what they print to a file with >
 Programs  run NAME [FILE...] starts one in its own window, with those files
           ps lists what runs, stop SLOT ends it; kilo, lua and bc run here
+Read      less FILE, or a command | less: space for a page more, /word
+          finds, q leaves
 Network   ip, ping HOST, get URL [FILE], ntp; lynx is in the dock
+          ssh USER@HOST signs in to another computer
 Time      date, cal
-guide.txt says more: cat /guide.txt
+guide.txt says more: less /guide.txt
 END
 }

@@ -852,6 +852,10 @@ the kernel.
   still good), and Mozilla's list, whose hash is built in. None of it is proved, and
   revocation is not checked. It runs in Lynx's own task, so a mistake there reaches what
   Lynx holds and no more. `get` in the shell is still plain http.
+- `ssh` in the shell trusts Dropbear, the kernel's random numbers, and you, the first time it asks whether a computer's
+  fingerprint is right; after that it refuses one that changed ([test/ssh.sh](test/ssh.sh)). None of it
+  is proved. The shell has the whole card, and so does what it runs: Dropbear could reach every
+  file, and any program run there could read the key in `/.ssh`, which is not encrypted.
 - Floating point: every trap saves the program's 32 SIMD registers, FPSR, FPCR and TPIDR_EL0,
   and every return loads the next program's (`trap_common` and `restore` in `arch/boot.S`),
   so none is a way for one program to see or tell another anything. That is assembly,

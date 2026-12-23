@@ -761,6 +761,9 @@ Shell is dash, unmodified, with the whole card, and starts programs by themselve
 them with `stop`, and has `ping`, `get`, `ip` and `ntp`, the four commands of its that may use the network
 ([docs/PROCESSES.md](docs/PROCESSES.md)).
 
+Done too: `less`, and `ssh` (Dropbear's client), the fifth command that may use the network. The shell's window does
+what full-screen programs on other computers expect of a terminal.
+
 Next: the first boot on real Pi 4 hardware (EMMC2, colors, timings), the USB-A ports
 (xHCI on PCIe) and the Ethernet port, both so far run only against models, a kernel lock finer than the whole kernel
 (disk and USB transfers hold it today), and the Pi 5.

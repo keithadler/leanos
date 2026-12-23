@@ -92,10 +92,10 @@ assert "fs: grew to fill the card, from 60 to 30720 MiB" in out, "did not grow"
 scatter()
 if kind == "grow":
     out = up([*say("rm huge\r"), wait_for("sh: rm"), *say("fill f 200\r")], "sh: fill")
-    assert "fs: checked: 66 files" in out and "repaired" not in out and "grew" not in out
-    assert "fs: checked: 66 files in 4 folders, 2830" in out, "the 3 GiB are not counted"
+    assert "fs: checked: 69 files" in out and "repaired" not in out and "grew" not in out
+    assert "fs: checked: 69 files in 4 folders, 2830" in out, "the 3 GiB are not counted"
     out = up(say("verify f\r"), "sh: verify")
-    assert "repaired" not in out and "fs: checked: 66 files in 4 folders, 31453" in out, "not all of it is free again"
+    assert "repaired" not in out and "fs: checked: 69 files in 4 folders, 31452" in out, "not all of it is free again"
 else:
     g = geometry(BIG)
     with open(card, "r+b") as f:                 # the top folder's entry for huge, gone
@@ -104,9 +104,9 @@ else:
         f.seek((START + g["data_start"] + 8 * c) * SECTOR + 64)
         f.write(bytes(64))
     out = up(say("cat small.txt\r"), "sh: cat")
-    assert "fs: repaired " in out and "fs: checked: 65 files in 4 folders, 31453" in out, "the clusters were not freed"
+    assert "fs: repaired " in out and "fs: checked: 68 files in 4 folders, 31452" in out, "the clusters were not freed"
     out = up(say("cat small.txt\r"), "sh: cat")
-    assert "repaired" not in out and "fs: checked: 65 files in 4 folders, 31453" in out, "a second start found more to do"
+    assert "repaired" not in out and "fs: checked: 68 files in 4 folders, 31452" in out, "a second start found more to do"
 PY
 }
 run grow > "$T/big-grow.txt" 2>&1 & a=$!

@@ -15,6 +15,10 @@ nothing GPL-licensed in it. One program on the card is: Lynx, a program of its o
 | Lua 5.4.8, unchanged | `third_party/lua/` | [lua.org](https://www.lua.org/) | MIT, [`LICENSE`](third_party/lua/LICENSE) |
 | kilo, unchanged | `third_party/kilo/` | [antirez/kilo](https://github.com/antirez/kilo) | BSD 2-clause, [`LICENSE`](third_party/kilo/LICENSE) |
 | bc 7.0.3, unchanged | `third_party/bc/` | [gavinhoward/bc](https://github.com/gavinhoward/bc) | BSD 2-clause, [`LICENSE.md`](third_party/bc/LICENSE.md) |
+| dash 0.5.13.6, unchanged | `third_party/dash/` | [gondor.apana.org.au](http://gondor.apana.org.au/~herbert/dash/) | BSD 3-clause, [`COPYING`](third_party/dash/COPYING) |
+| sbase, the tools on the card, unchanged | `third_party/sbase/` | [git.suckless.org](https://git.suckless.org/sbase) | MIT, [`LICENSE`](third_party/sbase/LICENSE) |
+| less 710, unchanged | `third_party/less/` | [greenwoodsoftware.com](https://www.greenwoodsoftware.com/less/) | BSD 2-clause, [`LICENSE`](third_party/less/LICENSE) |
+| Dropbear 2026.95, its client, unchanged | `third_party/dropbear/` | [matt.ucc.asn.au](https://matt.ucc.asn.au/dropbear/dropbear.html) | MIT-style, [`LICENSE`](third_party/dropbear/LICENSE) |
 | tty-clock, unchanged | `third_party/tty-clock/` | [xorg62/tty-clock](https://github.com/xorg62/tty-clock) | BSD 3-clause, [`LICENSE`](third_party/tty-clock/LICENSE) |
 | Lynx 2.9.3, the files leanos builds, unchanged | `third_party/lynx/` | [invisible-island.net](https://lynx.invisible-island.net/) | GPL 2.0, [`COPYING`](third_party/lynx/COPYING), [`COPYHEADER`](third_party/lynx/COPYHEADER) |
 | ncurses 6.6, the plain library, unchanged | `third_party/ncurses/` | [invisible-island.net](https://invisible-island.net/ncurses/) | MIT-style, [`COPYING`](third_party/ncurses/COPYING) |

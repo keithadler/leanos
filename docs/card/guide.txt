@@ -73,6 +73,8 @@ Shell
   does what it starts here. What it starts with run does not (below).
   ls, cat FILE, cp, mv, rm, mkdir, rmdir, find, du, df, ed      files and folders
   grep, sed, sort, uniq, wc, head, tail, cut, tr, nl            text
+  less FILE, CMD | less     read page by page: space and b, arrows, /WORD to
+                            find, n for the next, q to leave
   CMD > FILE, CMD >> FILE, CMD | CMD2, CMD &, loops, if, $VAR   as in any Unix shell
   date, cal, seq, expr                                          the time, and numbers
   kilo FILE, lua FILE, bc FILE              these run here, in the shell's window
@@ -85,7 +87,14 @@ Shell
                                             answering or not, and take back its files
   ip, ping HOST, get http://URL [FILE]      the network (the Ethernet port)
   ntp [HOST[:PORT]]                         set the clock (leanos does it once a day)
-  Only those last four may use the network from the shell.
+  ssh USER@HOST [COMMAND]                   sign in to another computer (-p PORT). It
+                                            asks about a computer it has not met, and
+                                            remembers it in /.ssh/known_hosts
+  dropbearkey -t ed25519 -f /.ssh/id_dropbear
+                                            make a key for ssh, once (mkdir /.ssh first);
+                                            put the line it prints that starts ssh-ed25519
+                                            in the other computer's ~/.ssh/authorized_keys
+  Only ip, ping, get, ntp and ssh may use the network from the shell.
   Up, Down  the lines typed before; Left, Right, Home, End move in this one
   Ctrl+C    stop what runs; Ctrl+D or exit ends the shell
   command & runs it in the background; jobs lists those, fg brings one back

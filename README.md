@@ -69,8 +69,9 @@ This is the start. The next steps, in order:
   Up to six run at once, each confined to its own memory, a window, its
   own folder, the files you hand it, and the network only if you allow it.
 - **A Unix shell**: `sh` is dash, with 50 tools from sbase in `bin/` (`ls`, `grep`, `sed`, `sort`, `find`,
-  `ed` and more): pipes, scripts, jobs, Ctrl-C, and arrows that edit the line and bring old ones back. It is a program
-  like the others: it reaches its own folder and what you hand it, and nothing else.
+  `ed` and more): pipes, scripts, jobs, Ctrl-C, and arrows that edit the line and bring old ones back. `less` reads
+  long files, and `ssh` (Dropbear's client) signs in to other computers, with a password or a key.
+  It reaches every file on the card, and what it starts with `run` only what you hand it.
 - **Ordinary C programs**: C written for Unix builds against musl, a standard C library, and
   runs in a terminal window, with floating point, `malloc` and files. It is confined like
   any other program: it can break only itself, and reach only the files it was handed. Up
@@ -179,7 +180,7 @@ make run      # or: the same Pi 4, headless, on this terminal's serial console
 ```
 
 ```bash
-make test     # 58 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, the shell, its pipes, jobs and tools, windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
+make test     # 60 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, the shell, its pipes, jobs and tools, less, ssh to a real server, windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
 ```
 
 ```bash

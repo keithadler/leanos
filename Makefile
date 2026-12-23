@@ -192,8 +192,11 @@ SBASE_TOOLS := $(sort $(notdir $(basename $(wildcard third_party/sbase/*.c))))
 # And leanos's own few: run, stop, ps, and the network's (user/posix/bin). TEST_TOOLS are on the tests' card alone.
 TEST_TOOLS := fill verify
 OWN_TOOLS := $(sort $(notdir $(basename $(wildcard user/posix/bin/*.c))))
-BIN_ELFS := $(SBASE_TOOLS:%=build/sbase/%.elf) $(OWN_TOOLS:%=build/own/%.elf)
-BIN_SPEC := bin/sh=build/progs/dash.elf bin/shrc=user/posix/dash/shrc $(foreach t,$(SBASE_TOOLS),bin/$(t)=build/sbase/$(t).elf) $(foreach t,$(OWN_TOOLS),bin/$(t)=build/own/$(t).elf)
+# And bigger ones the shell runs: less, and Dropbear's ssh and what makes a key for it.
+UNIX_TOOLS := less ssh dropbearkey
+BIN_ELFS := $(SBASE_TOOLS:%=build/sbase/%.elf) $(OWN_TOOLS:%=build/own/%.elf) $(UNIX_TOOLS:%=build/unix/%.elf)
+BIN_SPEC := bin/sh=build/progs/dash.elf bin/shrc=user/posix/dash/shrc $(foreach t,$(SBASE_TOOLS),bin/$(t)=build/sbase/$(t).elf) $(foreach t,$(OWN_TOOLS),bin/$(t)=build/own/$(t).elf) \
+  $(foreach t,$(UNIX_TOOLS),bin/$(t)=build/unix/$(t).elf)
 DISK_PROGS := hello clock tour bc snake life tiles fuzz edit lynx mines calendar view paint solitaire
 DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf build/progs/lua.elf build/progs/tty-clock.elf build/progs/dash.elf
 CARD_SPEC = $(foreach p,$(CARD_PROGS),$(p)=$(or $(CARD_ELF_$(p)),build/progs/$(p).elf) $(p).icon=build/icons/$(p).icon)
@@ -292,6 +295,38 @@ build/progs/tty-clock.elf: third_party/tty-clock/ttyclock.c third_party/tty-cloc
 	@cp $(NC)/generated/curses.h build/posix/tty-clock/include/ncurses.h
 	LIBS=build/ncurses/libncurses.a $(MKPOSIX) tty-clock "$(POSIX_CFLAGS) -w -D_GNU_SOURCE -Ibuild/posix/tty-clock/include \
 	  -I$(NC)/generated" $< build/posix/tty-clock/port.c
+
+# less, the pager (tools/less-config.sh made third_party/less).
+LESS := third_party/less
+build/unix/less.elf: $(wildcard $(LESS)/*.c $(LESS)/*.h $(LESS)/*/*.h $(LESS)/*.uni $(LESS)/*.inc) build/ncurses/libncurses.a $(POSIX)
+	OUT=build/unix/less/less.elf LIBS=build/ncurses/libncurses.a $(MKPOSIX) less "$(POSIX_CFLAGS) -w -D_GNU_SOURCE -DBINDIR=\"/bin\" -DSYSDIR=\"/bin\" \
+	  -I$(LESS)/generated -I$(LESS) -I$(NC)/generated" $(sort $(wildcard $(LESS)/*.c))
+	@cp build/unix/less/less.elf $@
+
+# ssh: Dropbear's client (tools/dropbear-config.sh made third_party/dropbear).
+DB := third_party/dropbear
+DB_CFLAGS = $(POSIX_CFLAGS) -w -DLOCALOPTIONS_H_EXISTS=1 -DDROPBEAR_CLIENT -Iuser/posix/dropbear -I$(DB)/generated -I$(DB)/src \
+  -I$(DB)/libtomcrypt/src/headers -I$(DB)/libtommath
+DB_TOM := $(patsubst %.c,build/dropbear/%.o,$(shell cat $(DB)/generated/libtom.txt))
+DB_CLI := $(filter-out cli-main,$(basename $(notdir $(wildcard $(DB)/src/cli-*.c))))
+DB_KEY := dropbearkey
+DB_COMMON := $(filter-out cli-main $(DB_CLI) $(DB_KEY),$(basename $(notdir $(wildcard $(DB)/src/*.c))))
+DB_HEADERS := $(shell find $(DB) -name '*.h') $(wildcard user/posix/dropbear/*.h)
+$(DB_TOM): build/dropbear/%.o: $(DB)/%.c $(DB_HEADERS) $(POSIX)
+	@mkdir -p $(dir $@)
+	$(CC) $(DB_CFLAGS) -DLTC_SOURCE -c $< -o $@
+build/dropbear/src/%.o: $(DB)/src/%.c $(DB_HEADERS) $(POSIX)
+	@mkdir -p $(dir $@)
+	$(CC) $(DB_CFLAGS) $(if $(filter cli-main,$*),-Dmain=dropbear_ssh) -c $< -o $@
+build/dropbear/common.a: $(DB_COMMON:%=build/dropbear/src/%.o) $(DB_TOM)
+	@rm -f $@
+	$(LLVM)/llvm-ar rcs $@ $^
+build/unix/ssh.elf: user/posix/dropbear/ssh.c user/posix/dropbear/port.c build/dropbear/src/cli-main.o $(DB_CLI:%=build/dropbear/src/%.o) build/dropbear/common.a
+	OUT=build/unix/ssh/ssh.elf LIBS="$(filter %.o %.a,$^)" $(MKPOSIX) ssh "$(DB_CFLAGS)" $(filter user/%.c,$^)
+	@cp build/unix/ssh/ssh.elf $@
+build/unix/dropbearkey.elf: user/posix/dropbear/port.c build/dropbear/src/dropbearkey.o build/dropbear/common.a
+	OUT=build/unix/dropbearkey/dropbearkey.elf LIBS="$(filter %.o %.a,$^)" $(MKPOSIX) dropbearkey "$(DB_CFLAGS)" $<
+	@cp build/unix/dropbearkey/dropbearkey.elf $@
 
 # https for a program written for Unix (user/posix/tls.h): BearSSL (third_party/bearssl, unchanged,
 # the files it needs), checking servers against Mozilla's roots (third_party/roots): a file on
@@ -453,7 +488,7 @@ build/leanos.elf: $(ARCH_O) $(INIT_O) arch/kernel.ld
 build/kernel8.img: build/leanos.elf
 	$(OBJCOPY) -O binary $< $@
 
-# The SD card: an 8 MiB image, made once and kept, so files survive a reboot.
+# The SD card: a 16 MiB image, made once and kept, so files survive a reboot.
 SD_IMAGE := build/sd.img
 $(SD_IMAGE): build/sd-desktop.img
 	cp build/sd-desktop.img $@
