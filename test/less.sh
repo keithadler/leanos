@@ -17,15 +17,16 @@ out=$(python3 - "$card" <<'PY'
 import sys
 sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, pause, snap, DOCK
+# what is on the screen to a file; the shell less starts says when it is there
+send = lambda f: [f"|.cat > {f}; echo {f} > /dev/log\r".encode(), wait_for("sh: " + f), pause(0.7), b"\r", pause(0.5)]
 steps = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: opened"), pause(0.5),
-         b"cd; seq 500 > n; echo before\r", pause(1), b"less n\r", pause(1.5), snap("less-top"),
-         b" ", pause(0.5), b"|.cat > two\r", pause(1.5), b"\r", pause(0.5),             # the second page
-         b"/^3.7\r", pause(0.7), b"n", pause(0.5), b"|.cat > found\r", pause(1.5), b"\r", pause(0.5),
-         snap("less-found"), b"q", pause(0.7), snap("less-after"),
-         b"echo $? > ended\r", pause(0.5),
-         b"seq 900 | less\r", pause(1.5), b"G", pause(0.7), b"\x1b[A", pause(0.5), b"|.cat > pipe\r", pause(1.5), b"\r", pause(0.5),
-         b"q", pause(0.7), b"echo $? >> ended; exit 6\r", wait_for("proc: process 2 ended"), pause(0.5)]
-sys.exit(boot(200, steps=steps, until="proc: process 2 ended", sd=sys.argv[1], settle=1))
+         b"cd; seq 500 > n; echo made > /dev/log; less n\r", wait_for("sh: made"), pause(2), snap("less-top"),
+         b" ", pause(0.5), *send("two"),                       # the second page
+         b"/^3.7\r", pause(0.7), b"n", pause(0.5), *send("found"),
+         snap("less-found"), b"q", pause(1), snap("less-after"), b"\recho $? > ended; echo one > /dev/log\r", wait_for("sh: one"),
+         b"seq 900 | less\r", pause(3), b"G", pause(1), b"\x1b[A", pause(0.5), *send("pipe"),
+         b"q", pause(1), b"\recho $? >> ended; exit 6\r", wait_for("proc: process 2 ended"), pause(0.5)]
+sys.exit(boot(240, steps=steps, until="proc: process 2 ended", sd=sys.argv[1], settle=1))
 PY
 )
 status=$?

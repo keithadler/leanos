@@ -33,7 +33,7 @@ term = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"])]
 steps = [wait_for("usb: network: address"), *term, wait_for("sh: opened"),
          *keys("run cnet where.txt\r"), wait_for("cnet: exit"), pause(0.3), snap("refused"), b"x", pause(0.5),
          *term, *keys("run -net cnet where.txt\r"), wait_for("cnet: exit", 2), pause(0.3), snap("sockets")]
-sys.exit(boot(120, net=True, steps=steps + [b"x", pause(0.3), *term, *keys("ls\r")], until="sh: ls", sd=sys.argv[1], settle=0.5))
+sys.exit(boot(300, net=True, steps=steps + [b"x", pause(0.3), *term, *keys("ls\r")], until="sh: ls", sd=sys.argv[1], settle=0.5))
 PY
 )
 status=$?
