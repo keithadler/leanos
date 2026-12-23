@@ -124,6 +124,11 @@ static struct {
     int x, y, sx, sy, wrap, hide, drawn_y;
     unsigned char fg, bg, bold, inverse;
     int esc, np, p[8], priv;                    /* a sequence being read */
+    int top, bot;                               /* the rows that scroll: from top up to bot */
+    int appkeys, lines, last;                   /* arrows as ESC O; line drawing; the last character, for REP */
+    unsigned rune;                              /* a character of several bytes being read, */
+    int more;                                   /* and how many bytes of it are to come */
+    struct { int on, x, y; struct cell cell[ROWS][COLS]; } alt;     /* the screen a full-screen program covered */
     struct termios tio;
     char tz[24];                                /* TZ=..., in the environment */
     u64 tz_at;
@@ -298,13 +303,38 @@ static void blank(int y, int x0, int x1) {
     S.touched |= 1u << y;
 }
 
-static void scroll(void) {
-    for (int y = 1; y < ROWS; y++) for (int x = 0; x < COLS; x++) S.cell[y - 1][x] = S.cell[y][x];
-    blank(ROWS - 1, 0, COLS);
-    S.touched = (1u << ROWS) - 1;
+/* Rows y0 up to y1 move up by n (down, if n is below 0); blank ones come in behind them. */
+static void shift(int y0, int y1, int n) {
+    int h = y1 - y0, k = n < 0 ? -n : n;
+    if (k > h) k = h;
+    for (int i = 0; i < h; i++) {
+        int y = n < 0 ? y1 - 1 - i : y0 + i;
+        if (i < h - k) { memcpy(S.cell[y], S.cell[n < 0 ? y - k : y + k], sizeof S.cell[y]); S.touched |= 1u << y; }
+        else blank(y, 0, COLS);
+    }
 }
 
-static void newline(void) { if (S.y == ROWS - 1) scroll(); else S.y++; }
+static void scroll_all(void) { S.top = 0; S.bot = ROWS; }
+static void newline(void) { if (S.y == S.bot - 1) shift(S.top, S.bot, 1); else if (S.y < ROWS - 1) S.y++; }
+static void upline(void) { if (S.y == S.top) shift(S.top, S.bot, -1); else if (S.y) S.y--; }
+
+/* The other screen, for a program that fills the window and puts back what was there. */
+static void other_screen(int on) {
+    if (on == S.alt.on) return;
+    S.alt.on = on;
+    if (on) {
+        memcpy(S.alt.cell, S.cell, sizeof S.cell);
+        S.alt.x = S.x;
+        S.alt.y = S.y;
+        for (int y = 0; y < ROWS; y++) blank(y, 0, COLS);
+    } else {
+        memcpy(S.cell, S.alt.cell, sizeof S.cell);
+        S.x = S.alt.x;
+        S.y = S.alt.y;
+        S.touched = (1u << ROWS) - 1;
+        scroll_all();
+    }
+}
 
 static void open_window(void) {
     if (S.open) return;
@@ -312,6 +342,7 @@ static void open_window(void) {
     S.win = surface_of((unsigned *)PAGE(2048 + WIN_AT), WW, WH);
     fill(&S.win, 0, 0, WW, WH, color(0));
     S.fg = 7;
+    scroll_all();
     for (int y = 0; y < ROWS; y++) blank(y, 0, COLS);
     draw();
     char title[9] = {0};
@@ -338,12 +369,91 @@ static void sgr(int n) {
     else if (n >= 100 && n < 108) S.bg = (unsigned char)(n - 92);
 }
 
+/* One of 256 colors, or a red, green and blue, as the nearest of the 16 there are. */
+static unsigned char near_color(int r, int g, int b) {
+    int best = 0, far = 1 << 30;
+    for (unsigned i = 0; i < 16; i++) {
+        unsigned c = color(i);
+        int dr = r - (int)(c >> 16), dg = g - (int)(c >> 8 & 255), db = b - (int)(c & 255), d = dr * dr + dg * dg + db * db;
+        if (d < far) far = d, best = (int)i;
+    }
+    return (unsigned char)best;
+}
+static unsigned char of_256(int n) {
+    static const unsigned char step[6] = {0, 95, 135, 175, 215, 255};
+    if (n < 16) return (unsigned char)(n < 0 ? 0 : n);
+    if (n > 231) { int v = 8 + 10 * (n - 232); return near_color(v, v, v); }
+    n -= 16;
+    return near_color(step[n / 36 % 6], step[n / 6 % 6], step[n % 6]);
+}
+
+/* What `m` was given: 38 and 48 take the numbers after them. */
+static void sgr_all(void) {
+    for (int i = 0; i < (S.np ? S.np : 1); i++) {
+        int n = S.p[i];
+        if ((n == 38 || n == 48) && i + 2 < S.np && S.p[i + 1] == 5) {
+            *(n == 38 ? &S.fg : &S.bg) = of_256(S.p[i + 2]);
+            i += 2;
+        } else if ((n == 38 || n == 48) && i + 4 < S.np && S.p[i + 1] == 2) {
+            *(n == 38 ? &S.fg : &S.bg) = near_color(S.p[i + 2], S.p[i + 3], S.p[i + 4]);
+            i += 4;
+        } else sgr(n);
+    }
+}
+
 static int clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
+
+/* One character where the cursor is. */
+static void show(int c) {
+    if (S.wrap) { S.x = 0; newline(); S.wrap = 0; }
+    S.last = c;
+    S.cell[S.y][S.x] = S.inverse ? (struct cell){(unsigned char)c, S.bg, S.fg, 0} : (struct cell){(unsigned char)c, S.fg, S.bg, S.bold};
+    S.touched |= 1u << S.y;
+    if (S.x == COLS - 1) S.wrap = 1;
+    else S.x++;
+}
+
+/* The font has the letters of ASCII: another character as the nearest of them, 0 to show nothing. */
+static int plain(unsigned u) {
+    if (u >= 0x2500 && u < 0x2580) {            /* lines and corners */
+        unsigned k = u - 0x2500;
+        if (k == 0 || k == 1 || k == 4 || k == 5 || k == 8 || k == 9 || k == 0x4c || k == 0x4d || k == 0x50) return '-';
+        if (k == 2 || k == 3 || k == 6 || k == 7 || k == 10 || k == 11 || k == 0x4e || k == 0x4f || k == 0x51) return '|';
+        return '+';
+    }
+    if (u >= 0x2580 && u < 0x25a0) return u == 0x2591 ? ':' : '#';      /* blocks and shades */
+    if ((u >= 0x300 && u < 0x370) || (u >= 0x200b && u < 0x2010) || (u >= 0xfe00 && u < 0xfe10)) return 0;
+    switch (u) {
+    case 0xa0: case 0x2002: case 0x2003: case 0x2009: return ' ';
+    case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: case 0x2212: return '-';
+    case 0x2018: case 0x2019: case 0xb4: return '\'';
+    case 0x201c: case 0x201d: case 0xab: case 0xbb: return '"';
+    case 0x2022: case 0xb7: case 0x25cf: case 0x2219: return '*';
+    case 0x2190: case 0x25c0: return '<';
+    case 0x2192: case 0x25b6: case 0x276f: case 0x279c: return '>';
+    case 0x2191: case 0x25b2: return '^';
+    case 0x2193: case 0x25bc: return 'v';
+    case 0x2026: return '.';
+    case 0xd7: return 'x';
+    }
+    if (u >= 0xc0 && u < 0x180) {               /* a letter without its accent */
+        static const char latin[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy"
+            "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+        return latin[u - 0xc0];
+    }
+    return '?';
+}
 
 static void csi(int c) {
     int a = S.p[0], n = a ? a : 1, b = S.np > 1 && S.p[1] ? S.p[1] : 1;
     if (S.priv) {
-        if (a == 25 && (c == 'h' || c == 'l')) S.hide = c == 'l';
+        if (c != 'h' && c != 'l') return;
+        for (int i = 0; i < S.np; i++) {
+            int on = c == 'h';
+            if (S.p[i] == 25) S.hide = !on;
+            else if (S.p[i] == 1) S.appkeys = on;
+            else if (S.p[i] == 47 || S.p[i] == 1047 || S.p[i] == 1049) other_screen(on);
+        }
         return;
     }
     if (c != 'm') S.wrap = 0;
@@ -360,10 +470,41 @@ static void csi(int c) {
             if (a == 2 || a == 3 || (a == 0 && y > S.y) || (a == 1 && y < S.y)) blank(y, 0, COLS);
         /* fall through: and part of this row */
     case 'K': blank(S.y, a == 0 ? S.x : 0, a == 1 ? S.x + 1 : COLS); break;
-    case 'm': for (int i = 0; i < (S.np ? S.np : 1); i++) sgr(S.p[i]); break;
+    case 'm': sgr_all(); break;
+    case 'E': S.y = clamp(S.y + n, ROWS - 1); S.x = 0; break;
+    case 'F': S.y = clamp(S.y - n, ROWS - 1); S.x = 0; break;
+    case 'a': S.x = clamp(S.x + n, COLS - 1); break;
+    case 'e': S.y = clamp(S.y + n, ROWS - 1); break;
+    case '`': S.x = clamp(n - 1, COLS - 1); break;
+    case 'Z': for (; n > 0 && S.x; n--) S.x = (S.x - 1) & ~7; break;
+    case 'L': case 'M':
+        if (S.y >= S.top && S.y < S.bot) shift(S.y, S.bot, c == 'L' ? -n : n), S.x = 0;
+        break;
+    case 'S': shift(S.top, S.bot, n); break;
+    case 'T': shift(S.top, S.bot, -n); break;
+    case '@': case 'P': {
+        int k = n > COLS - S.x ? COLS - S.x : n;
+        struct cell *row = S.cell[S.y];
+        size_t rest = (size_t)(COLS - S.x - k) * sizeof *row;
+        if (c == '@') { memmove(row + S.x + k, row + S.x, rest); blank(S.y, S.x, S.x + k); }
+        else { memmove(row + S.x, row + S.x + k, rest); blank(S.y, COLS - k, COLS); }
+        break;
+    }
+    case 'X': blank(S.y, S.x, n > COLS - S.x ? COLS : S.x + n); break;
+    case 'b': for (n = n > COLS * ROWS ? COLS * ROWS : n; n > 0 && S.last; n--) show(S.last); break;
+    case 'r': {
+        int top = clamp(n - 1, ROWS - 1), bot = S.np > 1 && S.p[1] ? clamp(S.p[1], ROWS) : ROWS;
+        if (top + 1 >= bot) break;
+        S.top = top;
+        S.bot = bot;
+        S.x = S.y = 0;
+        break;
+    }
+    case 'c': if (!a) put_in("\x1b[?6c"); break;               /* what it is: a VT102 */
     case 's': S.sx = S.x; S.sy = S.y; break;
     case 'u': S.x = S.sx; S.y = S.sy; break;
     case 'n':
+        if (a == 5) put_in("\x1b[0n");
         if (a == 6) {
             struct line l = {.n = 0};
             put_s(&l, "\x1b[");
@@ -382,36 +523,63 @@ static void put(unsigned char c) {
     if (S.esc == 1) {
         S.esc = 0;
         if (c == '[') { S.esc = 2; S.np = S.priv = 0; S.p[0] = S.p[1] = 0; }
-        else if (c == '(' || c == ')') S.esc = 3;               /* a character set: its name follows */
+        else if (c == '(') S.esc = 4;                           /* a character set: its name follows */
+        else if (c == ')' || c == '*' || c == '+' || c == '#' || c == '%' || c == ' ') S.esc = 3;
+        else if (c == ']' || c == 'P' || c == '_' || c == '^' || c == 'X') S.esc = 5;       /* a title and such, not shown */
         else if (c == '7') S.sx = S.x, S.sy = S.y;
-        else if (c == '8') S.x = S.sx, S.y = S.sy;
+        else if (c == '8') S.x = S.sx, S.y = S.sy, S.wrap = 0;
+        else if (c == 'M') upline();
+        else if (c == 'D') newline();
+        else if (c == 'E') newline(), S.x = 0;
+        else if (c == 'c') {
+            other_screen(0);
+            sgr(0);
+            scroll_all();
+            S.appkeys = S.lines = S.hide = S.wrap = S.x = S.y = 0;
+            for (int y = 0; y < ROWS; y++) blank(y, 0, COLS);
+        }
         return;
     }
     if (S.esc == 3) { S.esc = 0; return; }
-    if (S.esc == 2) {
+    if (S.esc == 4) { S.esc = 0; S.lines = c == '0'; return; }
+    if (S.esc == 5) {                                           /* up to BEL, or ESC and a backslash */
+        if (c == 7 || c == 24) S.esc = 0;
+        else if (c == 27) S.esc = 3;
+        return;
+    }
+    if (S.esc == 2 && c >= 32) {
         if (c >= '0' && c <= '9') {
             if (!S.np) S.np = 1;
             int *p = &S.p[S.np - 1];
             if (*p < 10000) *p = *p * 10 + c - '0';
-        } else if (c == ';') {
+        } else if (c == ';' || c == ':') {
             if (!S.np) S.np = 1;
             if (S.np < 8) S.p[S.np++] = 0;
-        } else if (c >= '<' && c <= '?') S.priv = 1;
+        } else if (c < '0') S.priv = 1;                         /* a sequence this one does not know */
+        else if (c >= '<' && c <= '?') S.priv = 1;
         else if (c >= '@') { S.esc = 0; csi(c); }
         return;
     }
+    if (c >= 128) {                                             /* part of a character of several bytes */
+        if (c >= 192) {
+            S.more = c >= 240 ? 3 : c >= 224 ? 2 : 1;
+            S.rune = c & (63u >> S.more);
+        } else if (S.more) {
+            S.rune = S.rune << 6 | (c & 63);
+            if (!--S.more) { int k = plain(S.rune); if (k) show(k); }
+        }
+        return;
+    }
+    S.more = 0;
     if (c == 27) S.esc = 1;
-    else if (c == '\n') { S.wrap = 0; newline(); if (S.tio.c_oflag & OPOST) S.x = 0; }
+    else if (c == '\n' || c == 11 || c == 12) { S.wrap = 0; newline(); if (S.tio.c_oflag & OPOST) S.x = 0; }
     else if (c == '\r') S.x = 0, S.wrap = 0;
     else if (c == '\b') { if (S.x) S.x--; S.wrap = 0; }
     else if (c == '\t') S.x = clamp((S.x + 8) & ~7, COLS - 1);
-    else if (c >= 32 && c != 127 && (c < 128 || c >= 192)) {    /* a byte that starts a character */
-        if (S.wrap) { S.x = 0; newline(); S.wrap = 0; }
-        S.cell[S.y][S.x] = S.inverse ? (struct cell){c < 128 ? c : '?', S.bg, S.fg, 0}
-                                     : (struct cell){c < 128 ? c : '?', S.fg, S.bg, S.bold};
-        S.touched |= 1u << S.y;
-        if (S.x == COLS - 1) S.wrap = 1;
-        else S.x++;
+    else if (c >= 32 && c != 127) {
+        if (S.lines && c >= 0x60) c = (unsigned char)(c == 'q' || c == 'o' || c == 's' || c == 'p' || c == 'r' ? '-' : c == 'x' ? '|'
+                                   : c == 'a' || c == '0' ? '#' : c == '~' ? '*' : c >= 'j' && c <= 'w' ? '+' : c);
+        show(c);
     }
 }
 
@@ -437,7 +605,11 @@ static long tty_write(const unsigned char *b, u64 n) {
 static void key(u64 k) {
     static const char *const seq[] = {"\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D", "\x1b[H", "\x1b[F", "\x1b[3~", "\x1b[5~", "\x1b[6~"};
     k = KEY_UNSHIFTED(k);
-    if (k >= KEY_UP && k <= KEY_PGDN) put_in(seq[k - KEY_UP]);
+    if (k >= KEY_UP && k <= KEY_PGDN) {
+        char app[4] = "\x1bO";
+        app[2] = seq[k - KEY_UP][2];
+        put_in(S.appkeys && k < KEY_UP + 6 ? app : seq[k - KEY_UP]);
+    }
     else if (k > 0 && k < 128) {
         char one[2] = {(char)(k == '\n' ? '\r' : k), 0};
         put_in(one);
@@ -523,7 +695,7 @@ static struct {
 static void line_show(int from) {
     if (!(S.tio.c_lflag & ECHO)) return;
     int end = L.x0 + (L.len > L.shown ? L.len : L.shown);
-    for (; L.y0 + (L.x0 + L.len) / COLS > ROWS - 1; L.y0--) scroll();
+    for (; L.y0 + (L.x0 + L.len) / COLS > ROWS - 1; L.y0--) shift(0, ROWS, 1);
     for (int k = L.x0 + from; k < end; k++) {
         int y = L.y0 + k / COLS, i = k - L.x0;
         if (y < 0 || y >= ROWS) continue;
@@ -640,6 +812,8 @@ static long tty_read(unsigned char *b, u64 n, int mine) {
     if (L.at == L.len) {
         L.at = L.len = L.pos = L.shown = L.back = 0;
         open_window();
+        S.appkeys = S.lines = 0;                /* left on by a program that was stopped */
+        scroll_all();
         if (S.wrap) { S.wrap = 0; S.x = 0; newline(); }
         int x = L.x0 = S.x, y = L.y0 = S.y;
         for (int done = 0; !done;) {
@@ -1071,7 +1245,10 @@ static long do_read(long fd, char *b, u64 n) {
         fs_path(&S.fs, f->path);
         fs_offset(&S.fs, f->off);
         struct res r = fs_call(&S.fs, FS_READ, 0);
-        if (r.x[1] != FS_OK) return done ? (long)done : err_of(r.x[1]);
+        if (r.x[1] != FS_OK) {
+            if (done) moved(f);
+            return done ? (long)done : err_of(r.x[1]);
+        }
         u64 k = r.x[2] < n - done ? r.x[2] : n - done;
         if (!k) break;
         memcpy(b + done, fs_data(&S.fs), k);
@@ -1118,7 +1295,10 @@ static long do_write(long fd, const char *b, u64 n) {
     for (u64 done = 0; done < n;) {
         u64 k = n - done < FS_CHUNK ? n - done : FS_CHUNK;
         long e = err_of(fs_write_at(&S.fs, f->path, f->off, b + done, k));
-        if (e) return done ? (long)done : e;
+        if (e) {                                /* what was written stays written */
+            if (done) moved(f);
+            return done ? (long)done : e;
+        }
         f->off += k;
         done += k;
     }
@@ -1813,8 +1993,14 @@ static long answer_to(long n, long a, long b, long c, long d, long e) {
 }
 
 /* There are no users or groups, and few limits. */
-struct passwd *getpwuid(uid_t u) { (void)u; return 0; }
-struct passwd *getpwnam(const char *n) { (void)n; return 0; }
+/* The one user there is: whoever has the keyboard. */
+struct passwd *getpwuid(uid_t u) {
+    static struct passwd one = {.pw_name = "root", .pw_passwd = "x", .pw_gecos = "", .pw_shell = "/bin/sh"};
+    one.pw_dir = getenv("HOME");
+    if (!one.pw_dir) one.pw_dir = "/";
+    return u ? 0 : &one;
+}
+struct passwd *getpwnam(const char *n) { return strcmp(n, "root") ? 0 : getpwuid(0); }
 struct group *getgrgid(gid_t g) { (void)g; return 0; }
 struct group *getgrnam(const char *n) { (void)n; return 0; }
 long sysconf(int what) {
@@ -1894,7 +2080,11 @@ __attribute__((noreturn, used)) static void begin(u64 how, u64 pid) {
     S.brk0 = S.brk = HEAP;
     S.f[0] = (struct file){.type = T_TTY, .refs = 3, .flags = O_RDWR};
     S.fd[0] = S.fd[1] = S.fd[2] = 1;
-    S.tio = (struct termios){.c_iflag = ICRNL, .c_oflag = OPOST | ONLCR, .c_cflag = CS8, .c_lflag = ICANON | ECHO | ISIG};
+    /* a terminal's usual keys and habits: ssh tells the other computer's terminal to have them too */
+    S.tio = (struct termios){.c_iflag = ICRNL | IUTF8, .c_oflag = OPOST | ONLCR, .c_cflag = CS8 | CREAD | B38400,
+        .c_lflag = ICANON | ECHO | ISIG | IEXTEN | ECHOE | ECHOK | ECHOCTL | ECHOKE,
+        .c_cc = {[VINTR] = 3, [VQUIT] = 28, [VERASE] = 127, [VKILL] = 21, [VEOF] = 4, [VSTART] = 17, [VSTOP] = 19,
+                 [VSUSP] = 26, [VREPRINT] = 18, [VWERASE] = 23, [VLNEXT] = 22, [VDISCARD] = 15}};
     S.tio.c_cc[VMIN] = 1;
 
     if (how == START_EXEC) begin_exec();

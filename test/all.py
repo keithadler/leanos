@@ -27,7 +27,7 @@ OUT = os.path.join(ROOT, "build", "test")
 # Every test, in the order `make test` ran them, and about how long each takes alone
 # (seconds, on a 10-core Mac), to start the longest first.
 TESTS = {"boot": 4, "apps": 31, "programs": 25, "power": 8, "piimage": 3, "tamper": 8, "fuzz": 64,
-         "usb": 6, "touch": 5, "crash": 245, "bigprog": 14, "fpregs": 12, "posix": 15, "proc": 10, "bigcard": 12, "screens": 12, "shell": 62, "kilo": 25, "lua": 15, "bc": 20, "tty-clock": 25, "sockets": 25, "stack": 15, "stackcheck": 5, "edit": 32, "net": 23,
+         "usb": 6, "touch": 5, "crash": 245, "bigprog": 14, "fpregs": 12, "posix": 15, "proc": 10, "bigcard": 12, "screens": 12, "shell": 62, "less": 20, "ssh": 60, "kilo": 25, "lua": 15, "bc": 20, "tty-clock": 25, "sockets": 25, "stack": 15, "stackcheck": 5, "edit": 32, "net": 23,
          "kill": 7, "web": 33, "https": 55, "timezone": 25, "clipboard": 14,
          "chaos": 50, "freeze": 30, "fair": 20, "restart": 7, "fsfuzz": 40, "grants": 12,
          "dfuzz": 38, "spoof": 16, "windows": 9, "serial": 10, "winmgmt": 27, "responsive": 12,
@@ -35,7 +35,7 @@ TESTS = {"boot": 4, "apps": 31, "programs": 25, "power": 8, "piimage": 3, "tampe
          "apps-pages": 8, "calendar": 20, "view": 18, "paint": 32, "open-with": 15, "solitaire": 35,
          "force-quit": 12, "keys": 8, "netsafe": 50}
 # Tests that must not overlap: each group runs as one chain, in this order.
-CHAINS = [("net", "web", "https", "netsafe", "timezone", "tty-clock", "calendar")]
+CHAINS = [("net", "web", "https", "netsafe", "ssh", "timezone", "tty-clock", "calendar")]
 
 
 def default_jobs():

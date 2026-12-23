@@ -102,6 +102,7 @@
    Its fonts and icons were loaded at boot into the start of its spare run (capability 3),
    whose first 168 pages it maps read-only; the band and the window table, after them, it
    maps read-write. The desktop's background is a pattern it computes itself. */
+#include "names.h"
 #include "lib.h"
 #include "gfx.h"
 #include "assets.h"
@@ -514,6 +515,13 @@ static void traffic_lights(struct surface *s, int x, int y, int focus) {
 
 static int same_name(const char *a, const char *b);
 
+/* What a window is called on screen: its title, or, for a program every card has, what people
+   call it (known_name: by the file it was run from, not by what the program says). */
+static const char *shown_title(const struct win *w) {
+    const char *known = w->prog[0] ? known_name(w->prog) : 0;
+    return known ? known : w->title;
+}
+
 /* The icon for window k: the one its program lent, or the dock's for a built-in app or a
    pinned program that came without one. */
 static const struct picture *win_icon(struct state *st, int k) {
@@ -545,11 +553,11 @@ static void draw_window(struct state *st, int k) {
         round_gradient(s, x, y, ow, TITLE_H + RADIUS, RADIUS, rgb(248, 248, 250), rgb(234, 234, 238));
         fill(s, x, y + TITLE_H - 1, ow, 1, rgb(214, 214, 220));
         traffic_lights(s, x + 12, y + 9, focus);
-        int tw = text_w(&st->ui_bold, w->title);
+        int tw = text_w(&st->ui_bold, shown_title(w));
         const struct picture *ic = win_icon(st, k);
         int tx = x + ow / 2 - tw / 2 + (ic ? 11 : 0);
         if (ic) icon_scaled(s, tx - 24, y + 5, 20, ic);
-        font_text(s, &st->ui_bold, tx, y + 20, w->title, focus ? rgb(40, 40, 46) : rgb(150, 150, 158));
+        font_text(s, &st->ui_bold, tx, y + 20, shown_title(w), focus ? rgb(40, 40, 46) : rgb(150, 150, 158));
         blit_rounded(s, x, y + TITLE_H, &w->content, x, y, ow, oh, RADIUS);
     }
     s->cx0 = cx0;
@@ -563,7 +571,7 @@ static void draw_window(struct state *st, int k) {
 static int bar_x(struct state *st, int m) {
     int k = focused(st);
     if (k < 0) return -1;
-    int e = 104 + text_w(&st->ui, st->win[k].title) + 22;
+    int e = 104 + text_w(&st->ui, shown_title(&st->win[k])) + 22;
     return m == 3 ? e + text_w(&st->ui, "Edit") + 22 : e;
 }
 
@@ -586,7 +594,7 @@ static void top_bar(struct state *st) {
     font_text(s, &st->ui_bold, 36, 20, "leanos", rgb(245, 246, 250));
     int k = focused(st);
     if (k >= 0) {
-        font_text(s, &st->ui, 104, 20, st->win[k].title, rgb(200, 204, 214));
+        font_text(s, &st->ui, 104, 20, shown_title(&st->win[k]), rgb(200, 204, 214));
         for (int m = 2; m <= 3; m++) {
             int e = bar_x(st, m), ew = text_w(&st->ui, bar_names[m - 2]);
             if (st->menu == m) rounded(s, e - 8, 4, ew + 16, BAR_H - 8, 6, rgb(255, 255, 255), 40);
@@ -767,7 +775,7 @@ static void dock(struct state *st) {
     }
     if (st->hover) {
         int extra = st->hover > 100;
-        const char *label = extra ? st->win[st->hover - 101].title : dock_names[st->hover - 1];
+        const char *label = extra ? shown_title(&st->win[st->hover - 101]) : dock_names[st->hover - 1];
         int cx = 0;
         if (extra) {
             for (int i = 0; i < n; i++) if (which[i] == st->hover - 101) cx = extra_x_of(i, n) + MINI / 2;

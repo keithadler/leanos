@@ -47,21 +47,41 @@ static void draw(struct security *st, int n[3]) {
     n[0] = n[1] = n[2] = 0;
     fill(s, 0, 0, XW, XH, rgb(246, 246, 248));
     font_text(s, &st->bold, 20, 30, "Verified boot", rgb(30, 30, 36));
-    int row = 0;
+    /* a row for each program there is, spread over the space down to the line; the open slots
+       that hold none share the last row */
+    int rows = 0, empty = 0, row = 0;
+    for (u64 k = 0; k < NSLOTS; k++) {
+        struct res r = sys1(SYS_BOOTINFO, k);
+        if (!slot_name(k)[0]) continue;
+        if (r.status == OK && r.x[1]) rows++;
+        else empty++;
+    }
+    rows += empty > 0;
+    int pitch = (278 - 36) / rows;
+    if (pitch > 20) pitch = 20;
     for (u64 k = 0; k < NSLOTS; k++) {
         if (!slot_name(k)[0]) continue;
         struct res r = sys1(SYS_BOOTINFO, k);
         int kind = r.status == OK ? (int)r.x[1] : 0;
-        int y = 40 + 14 * row++ - 7;
+        if (!kind) { n[2]++; continue; }
+        int y = 36 + pitch * row++ + (pitch - 16) / 2;
         mark(s, 20, y, kind);
         font_text(s, &st->ui, 44, y + 13, slot_name(k), rgb(40, 40, 48));
         char h[9];
         hex8(h, r.x[2]);
-        const char *what = kind == 1 ? h : kind == 2 ? "does not match" : kind == 3 ? "from the SD card" : "not loaded";
+        const char *what = kind == 1 ? h : kind == 2 ? "does not match" : "from the SD card";
         font_text(s, &st->small, 200, y + 12, what, kind == 2 ? rgb(215, 50, 40) : rgb(120, 120, 130));
         const char *run = r.x[4] == 1 ? "running" : r.x[4] == 2 ? "stopped" : "";
         font_text(s, &st->small, XW - 20 - font_width(&st->small, run), y + 12, run, rgb(120, 120, 130));
-        n[kind == 1 || kind == 3 ? 0 : kind == 2 ? 1 : 2]++;
+        n[kind == 2]++;
+    }
+    if (empty) {
+        int y = 36 + pitch * row + (pitch - 16) / 2;
+        mark(s, 20, y, 0);
+        char t[] = "0 slots free";
+        t[0] = (char)('0' + empty % 10);
+        font_text(s, &st->ui, 44, y + 13, empty == 1 ? "1 slot free" : t, rgb(120, 120, 130));
+        font_text(s, &st->small, 200, y + 12, "for programs from the SD card", rgb(120, 120, 130));
     }
     fill(s, 20, 284, XW - 40, 1, rgb(224, 224, 230));
     font_text(s, &st->bold, 20, 306, "Proved in Lean", rgb(30, 30, 36));

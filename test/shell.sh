@@ -89,11 +89,13 @@ steps = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: o
          b"while :; do echo x; done\r", pause(1), b"\x03", pause(0.7), b"echo $? loop >> keys\r", pause(0.7),
          b"echo one two >> keyx\x1b[D\x7fys\x1b[C\x7f\r", pause(0.7), b"\x1b[A\r", pause(0.7),       # keyx -> keys; again
          b"echo gone\x15echo a b\x17c >> keys\r", pause(0.7),
-         b"sleep 1 && echo late >> keys &\r", pause(0.5), b"sleep 60\r", pause(0.3), b"\x03", pause(2),
+         # Ctrl-C only once the job is in the background, or it is the shell's to stop, as in any Unix
+         b"sleep 1 && echo late >> keys & echo job > /dev/log\r", wait_for("sh: job"), b"echo now > /dev/log; sleep 60\r", wait_for("sh: now"),
+         pause(0.7), b"\x03", pause(0.7), b"wait; echo waited > /dev/log\r", wait_for("sh: waited"),
          b"sleep 1 & sleep 60 &\r", pause(0.5), b"jobs | wc -l | tr -d ' ' >> keys\r", pause(0.9), b"kill %2; fg %1; echo back >> keys\r", pause(2),
          b"cat >> keys\r", pause(0.7),
          b"typed\r", b"\x04", pause(0.7), snap("shell"), b"exit 6\r", wait_for("proc: process 2 ended"), pause(0.5)]
-sys.exit(boot(240, steps=steps, until="proc: process 2 ended", sd=sys.argv[1], settle=1))
+sys.exit(boot(400, steps=steps, until="proc: process 2 ended", sd=sys.argv[1], settle=1))
 PY
 )
 status=$?

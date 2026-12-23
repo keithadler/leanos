@@ -388,8 +388,8 @@ static u64 do_exec(int k, int i, u64 grant) {
     answer(k, P_BAD, 0, 0);                       /* the one that asked is gone */
     if (sys(SYS_EXEC, LAUNCH + (u64)k, IMG, len, 0, 0).status != OK) { ended(i, SIGKILLED); return P_OK; }
     /* the shell's own network commands, and nothing else it starts, may use the network */
-    static const char nets[][10] = {"bin/ping", "bin/get", "bin/ip", "bin/ntp"};
-    for (int n = 0; whole && n < 4; n++)
+    static const char nets[][10] = {"bin/ping", "bin/get", "bin/ip", "bin/ntp", "bin/ssh"};
+    for (int n = 0; whole && n < 5; n++)
         if (same_path(x->path, nets[n]))
             sys(SYS_CALL, MY_NET, NET_ALLOW, (u64)(FIRST + k) | (n == 3 ? 3UL : 1UL) << 8, 0, S->fs.cap);
     p->state = STARTING;

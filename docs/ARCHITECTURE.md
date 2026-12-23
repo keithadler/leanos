@@ -685,7 +685,10 @@ the spare run.
 [PROCESSES.md](PROCESSES.md) says how one program starts another, and how signals and jobs work. The
 terminal edits the line being typed (arrows, Home, End, Delete, Ctrl-A, E, B, F, K, U, W) and the up
 arrow brings back the last 24. The shell is [dash](../third_party/dash) ([tools/mkdash.sh](../tools/mkdash.sh)
-makes the files its own build would), and the tools in `bin/` are [sbase](../third_party/sbase)'s.
+makes the files its own build would), and the tools in `bin/` are [sbase](../third_party/sbase)'s, but for [less](../third_party/less) and
+[Dropbear](../third_party/dropbear)'s `ssh` and `dropbearkey`. The window does what a full-screen program
+expects of an xterm: a scrolling region, a second screen, 256 colors as the nearest of 16, and characters
+outside ASCII as the nearest in it. `TERM` is `leanos` for programs here, `xterm-256color` for ones ssh reaches.
 [tools/mkposix.sh](../tools/mkposix.sh) links one program; `chello`, `kilo` and `lua` in the Makefile
 show how. A port may set the options its program always starts with (`__leanos_options`, as
 [user/posix/bc.c](../user/posix/bc.c) does). `TZ` is the zone chosen in Settings, kept up to date.
@@ -756,7 +759,7 @@ not proved (TRUST.md, Known gaps).
   buffer grant as the file server. Only a call is a request; the name or URL is copied out
   of the buffer before it is read; and a page gets 30 seconds in all, or none once the
   program that asked is gone ([test/netsafe.sh](../test/netsafe.sh)). A program in an open slot is answered only if its slot
-  was allowed for that program's hash (`run -net` in the shell, and its commands `ping`, `get`, `ip` and `ntp`, by the process server; Apps allows `lynx`), and only `ntp` may set the time. The stack
+  was allowed for that program's hash (`run -net` in the shell, and its commands `ping`, `get`, `ip`, `ntp` and `ssh`, by the process server; Apps allows `lynx`), and only `ntp` may set the time. The stack
   is being reworked, so this document stops at its interface.
 - **The input driver** ([user/input.c](../user/input.c)) holds the UART and its interrupt,
   and turns bytes into events: a plain byte is a key; `ESC m` then `d`, `u`, `D`, `U` or `v`
@@ -871,7 +874,7 @@ flowchart LR
 - **The proofs.** `proofs` runs `lake build`: every module in [LeanOS.lean](../LeanOS.lean).
   `make proofs` does only that.
 - **Cards.** The card programs (`DISK_PROGS`: hello, clock, tour, bc, snake, life, tiles,
-  fuzz, edit, lynx, mines, calendar, view, paint, solitaire) go on an 8 MiB image with their
+  fuzz, edit, lynx, mines, calendar, view, paint, solitaire) go on a 16 MiB image with their
   icons and `guide.txt` ([tools/mksd.py](../tools/mksd.py)): `build/sd-template.img`, which
   the tests boot. `build/sd-desktop.img` and the Pi's card hold only `CARD_PROGS` (bc, clock,
   which there is tty-clock, kilo, lua, lynx, sh, and in `bin/` the shell again and its tools), and add `startup.txt`. `make run` copies the latter to `build/sd.img` once and keeps it.

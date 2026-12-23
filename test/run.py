@@ -270,6 +270,7 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
         + (["-device", "usb-tablet,id=tablet"] if touch else []),
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     qmp = Qmp(sock)
+    started = time.monotonic()
     deadline = [time.monotonic() + timeout + (60 if clock_from else 0)]
     # The loop below only looks at the clock when a line arrives; a machine that goes
     # silent would hang it. A watchdog ends QEMU at the deadline instead.
@@ -318,16 +319,21 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
                 status = 0
                 break
             if line.startswith("leanos: idle") and steps and waiting_for is None:
+                # The pauses below suit a computer that gets here in 2.5 seconds. One that took
+                # longer (a shared one, building for GitHub) gets longer pauses, and more time.
+                slow = min(4, max(1, (time.monotonic() - started) / 3))
+                if not clock_from and not cut:
+                    deadline[0] += timeout * (slow - 1)
                 def type_steps():
                     for chunk in steps:
                         if isinstance(chunk, tuple) and chunk[0] == "qmp":
                             reply = qmp.cmd(chunk[1], **chunk[2])
                             if isinstance(reply, dict) and "error" in reply:
                                 print("run.py: QMP", chunk[1], "failed:", reply["error"], flush=True)
-                            time.sleep(0.05)
+                            time.sleep(0.1 * slow)
                             continue
                         if isinstance(chunk, tuple) and chunk[0] == "sleep":
-                            time.sleep(chunk[1])
+                            time.sleep(chunk[1] * slow)
                             continue
                         if isinstance(chunk, tuple) and chunk[0] in ("win", "usbwin"):
                             if chunk[0] == "usbwin":
@@ -347,7 +353,9 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
                                     qmp.cmd("input-send-event", events=[
                                         {"type": "rel", "data": {"axis": "x", "value": mx}},
                                         {"type": "rel", "data": {"axis": "y", "value": my}}])
-                                    time.sleep(0.3)     # the mouse reports it 127 at a time
+                                    # the mouse reports it 127 at a time, and QEMU makes one move of two
+                                    # the driver has not read yet: past the corner and back would be neither
+                                    time.sleep(0.8 * slow)
                                 continue
                             if not (0 <= x <= 999 and 0 <= y <= 999):
                                 print(f"run.py: ({x}, {y}) in {name}'s window is past what a mouse report can say", flush=True)

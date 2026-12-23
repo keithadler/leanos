@@ -60,6 +60,7 @@
    write the card: "@prefs" from the display (pending, or an event) saves the time zone and
    the background in settings.txt, and at boot ("@startup") it reads them back and gives
    them to the display (user/prefs.h). */
+#include "names.h"
 #include "app.h"
 #include "fs.h"
 #include "elfload.h"
@@ -305,6 +306,14 @@ static int found_at(const char *name, const char *find, int n) {
     return n ? -1 : 0;
 }
 
+/* Where program i has what was typed: 0 its name starts with it, 1 further in, -1 nowhere. Its
+   file's name or what people call it, whichever is nearer the start. */
+static int match(struct launcher *st, int i) {
+    const char *known = known_name(st->p[i].name);
+    int a = found_at(st->p[i].name, st->find, st->nfind), b = known ? found_at(known, st->find, st->nfind) : -1;
+    return a < 0 ? b : b < 0 ? a : a < b ? a : b;
+}
+
 /* The programs the grid shows: every one, or those that match what was typed, those whose
    names start with it first. The first page, with the first match selected (none selected
    with nothing typed). */
@@ -312,7 +321,7 @@ static void refilter(struct launcher *st) {
     st->nshown = 0;
     for (int where = 0; where < 2; where++)
         for (int i = 0; i < st->n; i++)
-            if (found_at(st->p[i].name, st->find, st->nfind) == where) st->shown[st->nshown++] = i;
+            if (match(st, i) == where) st->shown[st->nshown++] = i;
     st->page = 0;
     st->sel = st->nfind && st->nshown ? 0 : -1;
 }
@@ -339,8 +348,10 @@ static struct picture pic_of(struct launcher *st, int i) {
     return pic;
 }
 
-/* A name as a label: its first letter a capital. */
+/* A name as a label: what people call it, or the file's name, its first letter a capital. */
 static void label_of(char out[FS_NAME_MAX + 1], const char *name) {
+    const char *known = known_name(name);
+    if (known) name = known;
     int k = 0;
     for (; name[k] && k < FS_NAME_MAX; k++) out[k] = name[k];
     out[k] = 0;

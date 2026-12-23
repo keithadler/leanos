@@ -8,7 +8,7 @@ them: `posix_spawn`, `system`, `popen`. musl's source for these is unchanged.
 - A program holds no launch capability, and the kernel has no new operation. The boot manifest has
   one server and one endpoint for this, and the proofs cover both (`process_server_knows_the_sender`,
   `process_server_frames`, `nobody_starts_slot0`).
-- A child can never reach more files than its parent. It has no network, but for four commands of the
+- A child can never reach more files than its parent. It has no network, but for five commands of the
   shell's (below).
 - No program can take every slot.
 
@@ -39,7 +39,7 @@ process server whether the slot that asks has it (`FS_FOR`), and only for such a
 - start a program by itself (`run`, `P_RUN`): in a slot and a window of its own, with its folder, the files
   named and, with `-net`, the network. It is not the shell's child, and reaches nothing else;
 - stop a program in an open slot (`stop`, `P_STOP`), and take back its files;
-- allow the network to `bin/ping`, `bin/get`, `bin/ip` and `bin/ntp` as it starts them. Any other program
+- allow the network to `bin/ping`, `bin/get`, `bin/ip`, `bin/ntp` and `bin/ssh` as it starts them. Any other program
   the shell runs in its own window is refused it. `bin/` is on the card, so whoever can write the whole card
   could put another program under one of those names: the shell, Files, and what the shell runs in its place.
 

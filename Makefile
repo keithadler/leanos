@@ -113,10 +113,10 @@ build/%.o: rt/%.c arch/arch.h
 FONTS := assets/fonts
 DISPLAY_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-SemiBold.ttf:15 \
   font:3:$(FONTS)/Inter-Regular.ttf:12 font:4:$(FONTS)/Inter-Bold.ttf:48 font:5:$(FONTS)/Inter-Medium.ttf:17 \
-  icon:10:assets/icons/file_folder_3d.png:52 icon:11:assets/icons/gear_3d.png:52 \
-  icon:12:assets/icons/locked_3d.png:52 icon:13:assets/icons/rocket_3d.png:52 \
-  icon:14:assets/icons/pencil_3d.png:52 icon:15:assets/icons/alarm_clock_3d.png:52 icon:16:assets/icons/abacus_3d.png:52 \
-  icon:17:assets/icons/globe_with_meridians_3d.png:52 icon:18:assets/icons/shell.png:52
+  icon:10:assets/icons/files.png:52 icon:11:assets/icons/settings.png:52 \
+  icon:12:assets/icons/security.png:52 icon:13:assets/icons/apps.png:52 \
+  icon:14:assets/icons/editor.png:52 icon:15:assets/icons/clock.png:52 icon:16:assets/icons/calculator.png:52 \
+  icon:17:assets/icons/web.png:52 icon:18:assets/icons/shell.png:52
 
 # The display maps only the first 168 pages of its spare run as assets (BAND_OFF in
 # user/display.c): its band and window table follow them.
@@ -131,7 +131,7 @@ SECURITY_ASSETS := $(SETTINGS_ASSETS)
 FILES_ASSETS := $(SETTINGS_ASSETS) font:4:$(FONTS)/JetBrainsMono-Regular.ttf:12
 LAUNCHER_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:13 font:2:$(FONTS)/Inter-SemiBold.ttf:20 \
   font:3:$(FONTS)/Inter-Regular.ttf:12 font:4:$(FONTS)/Inter-SemiBold.ttf:12 \
-  icon:10:assets/icons/file_folder_3d.png:48 icon:11:assets/icons/gear_3d.png:48 icon:12:assets/icons/locked_3d.png:48
+  icon:10:assets/icons/files.png:48 icon:11:assets/icons/settings.png:48 icon:12:assets/icons/security.png:48
 # The fonts every program from the SD card gets (user/ui.h names them): at most 40 pages, since
 # a C program's heap goes on after them (FONT_PAGES in user/posix/leanos.c).
 OPEN_ASSETS := font:1:$(FONTS)/Inter-Regular.ttf:15 font:2:$(FONTS)/Inter-SemiBold.ttf:15 \
@@ -192,8 +192,11 @@ SBASE_TOOLS := $(sort $(notdir $(basename $(wildcard third_party/sbase/*.c))))
 # And leanos's own few: run, stop, ps, and the network's (user/posix/bin). TEST_TOOLS are on the tests' card alone.
 TEST_TOOLS := fill verify
 OWN_TOOLS := $(sort $(notdir $(basename $(wildcard user/posix/bin/*.c))))
-BIN_ELFS := $(SBASE_TOOLS:%=build/sbase/%.elf) $(OWN_TOOLS:%=build/own/%.elf)
-BIN_SPEC := bin/sh=build/progs/dash.elf bin/shrc=user/posix/dash/shrc $(foreach t,$(SBASE_TOOLS),bin/$(t)=build/sbase/$(t).elf) $(foreach t,$(OWN_TOOLS),bin/$(t)=build/own/$(t).elf)
+# And bigger ones the shell runs: less, and Dropbear's ssh and what makes a key for it.
+UNIX_TOOLS := less ssh dropbearkey
+BIN_ELFS := $(SBASE_TOOLS:%=build/sbase/%.elf) $(OWN_TOOLS:%=build/own/%.elf) $(UNIX_TOOLS:%=build/unix/%.elf)
+BIN_SPEC := bin/sh=build/progs/dash.elf bin/shrc=user/posix/dash/shrc $(foreach t,$(SBASE_TOOLS),bin/$(t)=build/sbase/$(t).elf) $(foreach t,$(OWN_TOOLS),bin/$(t)=build/own/$(t).elf) \
+  $(foreach t,$(UNIX_TOOLS),bin/$(t)=build/unix/$(t).elf)
 DISK_PROGS := hello clock tour bc snake life tiles fuzz edit lynx mines calendar view paint solitaire
 DISK_ELFS := $(patsubst %,build/progs/%.elf,$(DISK_PROGS)) build/progs/kilo.elf build/progs/lua.elf build/progs/tty-clock.elf build/progs/dash.elf
 CARD_SPEC = $(foreach p,$(CARD_PROGS),$(p)=$(or $(CARD_ELF_$(p)),build/progs/$(p).elf) $(p).icon=build/icons/$(p).icon)
@@ -293,6 +296,38 @@ build/progs/tty-clock.elf: third_party/tty-clock/ttyclock.c third_party/tty-cloc
 	LIBS=build/ncurses/libncurses.a $(MKPOSIX) tty-clock "$(POSIX_CFLAGS) -w -D_GNU_SOURCE -Ibuild/posix/tty-clock/include \
 	  -I$(NC)/generated" $< build/posix/tty-clock/port.c
 
+# less, the pager (tools/less-config.sh made third_party/less).
+LESS := third_party/less
+build/unix/less.elf: $(wildcard $(LESS)/*.c $(LESS)/*.h $(LESS)/*/*.h $(LESS)/*.uni $(LESS)/*.inc) build/ncurses/libncurses.a $(POSIX)
+	OUT=build/unix/less/less.elf LIBS=build/ncurses/libncurses.a $(MKPOSIX) less "$(POSIX_CFLAGS) -w -D_GNU_SOURCE -DBINDIR=\"/bin\" -DSYSDIR=\"/bin\" \
+	  -I$(LESS)/generated -I$(LESS) -I$(NC)/generated" $(sort $(wildcard $(LESS)/*.c))
+	@cp build/unix/less/less.elf $@
+
+# ssh: Dropbear's client (tools/dropbear-config.sh made third_party/dropbear).
+DB := third_party/dropbear
+DB_CFLAGS = $(POSIX_CFLAGS) -w -DLOCALOPTIONS_H_EXISTS=1 -DDROPBEAR_CLIENT -Iuser/posix/dropbear -I$(DB)/generated -I$(DB)/src \
+  -I$(DB)/libtomcrypt/src/headers -I$(DB)/libtommath
+DB_TOM := $(patsubst %.c,build/dropbear/%.o,$(shell cat $(DB)/generated/libtom.txt))
+DB_CLI := $(filter-out cli-main,$(basename $(notdir $(wildcard $(DB)/src/cli-*.c))))
+DB_KEY := dropbearkey
+DB_COMMON := $(filter-out cli-main $(DB_CLI) $(DB_KEY),$(basename $(notdir $(wildcard $(DB)/src/*.c))))
+DB_HEADERS := $(shell find $(DB) -name '*.h') $(wildcard user/posix/dropbear/*.h)
+$(DB_TOM): build/dropbear/%.o: $(DB)/%.c $(DB_HEADERS) $(POSIX)
+	@mkdir -p $(dir $@)
+	$(CC) $(DB_CFLAGS) -DLTC_SOURCE -c $< -o $@
+build/dropbear/src/%.o: $(DB)/src/%.c $(DB_HEADERS) $(POSIX)
+	@mkdir -p $(dir $@)
+	$(CC) $(DB_CFLAGS) $(if $(filter cli-main,$*),-Dmain=dropbear_ssh) -c $< -o $@
+build/dropbear/common.a: $(DB_COMMON:%=build/dropbear/src/%.o) $(DB_TOM)
+	@rm -f $@
+	$(LLVM)/llvm-ar rcs $@ $^
+build/unix/ssh.elf: user/posix/dropbear/ssh.c user/posix/dropbear/port.c build/dropbear/src/cli-main.o $(DB_CLI:%=build/dropbear/src/%.o) build/dropbear/common.a
+	OUT=build/unix/ssh/ssh.elf LIBS="$(filter %.o %.a,$^)" $(MKPOSIX) ssh "$(DB_CFLAGS)" $(filter user/%.c,$^)
+	@cp build/unix/ssh/ssh.elf $@
+build/unix/dropbearkey.elf: user/posix/dropbear/port.c build/dropbear/src/dropbearkey.o build/dropbear/common.a
+	OUT=build/unix/dropbearkey/dropbearkey.elf LIBS="$(filter %.o %.a,$^)" $(MKPOSIX) dropbearkey "$(DB_CFLAGS)" $<
+	@cp build/unix/dropbearkey/dropbearkey.elf $@
+
 # https for a program written for Unix (user/posix/tls.h): BearSSL (third_party/bearssl, unchanged,
 # the files it needs), checking servers against Mozilla's roots (third_party/roots): a file on
 # the card, whose hash is built into the program (tools/mkroots.py).
@@ -343,19 +378,20 @@ build/codesize.txt: tools/codesize.py $(USER_BINS) $(DISK_ELFS) $(SELFTEST_ELF)
 # A card with welcome.txt and the programs, the way the tests boot (tools/mksd.py).
 DISK_DOCS := guide.txt
 
-# Each program's icon, NAME.icon beside it on the card (Fluent Emoji 3D, 56 px).
+# Each program's icon, NAME.icon beside it on the card, 56 px. The system's own set is drawn in
+# assets/icons/src (tools/mkicons.sh makes the PNGs); the tests' programs have Fluent Emoji.
 ICON_SRC_tour := shield_3d
-ICON_SRC_bc := abacus_3d
+ICON_SRC_bc := calculator
 ICON_SRC_snake := snake_3d
 ICON_SRC_life := seedling_3d
 ICON_SRC_tiles := game_die_3d
-ICON_SRC_clock := alarm_clock_3d
+ICON_SRC_clock := clock
 ICON_SRC_hello := waving_hand_3d_default
 ICON_SRC_fuzz := lady_beetle_3d
-ICON_SRC_edit := pencil_3d
-ICON_SRC_kilo := pencil_3d
-ICON_SRC_lua := seedling_3d
-ICON_SRC_lynx := globe_with_meridians_3d
+ICON_SRC_edit := editor
+ICON_SRC_kilo := editor
+ICON_SRC_lua := lua
+ICON_SRC_lynx := web
 ICON_SRC_sh := shell
 ICON_SRC_mines := bomb_3d
 ICON_SRC_calendar := spiral_calendar_3d
@@ -364,7 +400,7 @@ ICON_SRC_paint := artist_palette_3d
 ICON_SRC_solitaire := joker_3d
 ICON_SRC_selftest := lady_beetle_3d
 DISK_ICONS := $(patsubst %,build/icons/%.icon,$(DISK_PROGS)) build/icons/kilo.icon build/icons/lua.icon build/icons/sh.icon
-build/icons/%.icon: tools/mkicon.py tools/mkassets.py
+build/icons/%.icon: tools/mkicon.py tools/mkassets.py Makefile $(wildcard assets/icons/*.png)
 	@mkdir -p build/icons
 	python3 tools/mkicon.py $@ assets/icons/$(ICON_SRC_$*).png 56
 # The card people use: CARD_PROGS, and startup.txt. The tests boot the plain card, so they see the system as it starts with nothing
@@ -452,7 +488,7 @@ build/leanos.elf: $(ARCH_O) $(INIT_O) arch/kernel.ld
 build/kernel8.img: build/leanos.elf
 	$(OBJCOPY) -O binary $< $@
 
-# The SD card: an 8 MiB image, made once and kept, so files survive a reboot.
+# The SD card: a 16 MiB image, made once and kept, so files survive a reboot.
 SD_IMAGE := build/sd.img
 $(SD_IMAGE): build/sd-desktop.img
 	cp build/sd-desktop.img $@

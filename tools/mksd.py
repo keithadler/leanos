@@ -16,7 +16,7 @@ import struct
 import sys
 
 SECTOR = 512
-CARD_BYTES = 8 * 1024 * 1024
+CARD_BYTES = 16 * 1024 * 1024
 DATA_START = 2048                 # the data partition's first block (1 MiB in)
 WELCOME = (b"Welcome to leanos. Files are kept on the SD card, so they are still here after "
            b"a restart. The Shell can ls, cat, cp and rm, and Files shows "

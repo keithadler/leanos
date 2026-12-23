@@ -44,8 +44,8 @@ check_order sh \
   "sh: opened a window -> ok"
 
 check_order fs \
-  "fs: ready, 99 files on the SD card" \
-  "fs: checked: 99 files in 4 folders, N KiB free of 6968, journal 128 KiB"
+  "fs: ready, 102 files on the SD card" \
+  "fs: checked: 102 files in 4 folders, N KiB free of 15160, journal 128 KiB"
 
 check_order mallory \
   "mallory: I am task 2" \
@@ -102,7 +102,7 @@ for who in display mallory carol input fs; do
 done
 
 echo "$out" | grep -q "^leanos: framebuffer 1024x600 at 0x3c100000$" || fail "no framebuffer"
-echo "$out" | grep -qx "leanos: SD card ready, data partition of 7 MiB" || fail "no SD card data partition"
+echo "$out" | grep -qx "leanos: SD card ready, data partition of 15 MiB" || fail "no SD card data partition"
 echo "$out" | grep -q "^leanos: idle, 5 tasks waiting" || fail "did not settle with five tasks waiting"
 echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 echo "$out" | grep -qE "SHOULD NOT|CHANGED" && fail "a protection failed"
@@ -142,7 +142,7 @@ expected_boot=$(printf '%s\n' "leanos © 2026 Keith Adler" \
   "leanos: SD: EMMC: ready, transfer clock 25000 kHz" \
   "leanos: SD: EMMC: four data lines" \
   "leanos: SD: EMMC: high speed, transfer clock 50000 kHz" \
-  "leanos: SD card ready, data partition of 7 MiB" \
+  "leanos: SD card ready, data partition of 15 MiB" \
   "leanos: [7/13] Lean kernel: the first state, from the boot manifest" \
   "leanos: Lean kernel initialized, 18 tasks" \
   "leanos: [8/13] memory: clearing the task frames; SHA-256 self-test" \

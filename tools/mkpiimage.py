@@ -180,8 +180,10 @@ def licenses(firmware):
     parts = [("leanos", "LICENSE"), ("BearSSL, in lynx", "third_party/bearssl/LICENSE.txt"),
              ("Lua", "third_party/lua/LICENSE"),
              ("bc", "third_party/bc/LICENSE.md"), ("tty-clock, on the card as clock", "third_party/tty-clock/LICENSE"),
-             ("ncurses, in clock and lynx", "third_party/ncurses/COPYING"),
-             ("musl, in bc, clock, kilo, lua and lynx", "third_party/musl/COPYRIGHT"), ("kilo", "third_party/kilo/LICENSE"),
+             ("dash, on the card as sh", "third_party/dash/COPYING"), ("sbase, in bin", "third_party/sbase/LICENSE"),
+             ("less", "third_party/less/LICENSE"), ("Dropbear, on the card as ssh and dropbearkey", "third_party/dropbear/LICENSE"),
+             ("ncurses, in clock, less and lynx", "third_party/ncurses/COPYING"),
+             ("musl, in every program on the card", "third_party/musl/COPYRIGHT"), ("kilo", "third_party/kilo/LICENSE"),
              ("Lynx", "third_party/lynx/COPYHEADER"), ("Lynx: the GNU General Public License, version 2", "third_party/lynx/COPYING"),
              ("The fonts Inter", "assets/fonts/OFL.txt"), ("and JetBrains Mono", "assets/fonts/JetBrainsMono-OFL.txt"),
              ("The icons, Fluent Emoji", "assets/icons/LICENSE")]
