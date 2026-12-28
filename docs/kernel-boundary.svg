@@ -14,8 +14,8 @@
   </g>
   <rect x="22" y="256" width="516" height="100" rx="9" fill="#103a37" stroke="#59dcaf" stroke-width="2"/>
   <g stroke="#b5c9e1" stroke-width="2" fill="none">
-    <path d="M118 90v44m-6-7 6 7 6-7M442 138V94m-6 7 6-7 6 7"/>
-    <path d="M118 208v44m-6-7 6 7 6-7M442 256v-44m-6 7 6-7 6 7"/>
+    <path d="M74 90v44m-6-7 6 7 6-7M486 138V94m-6 7 6-7 6 7"/>
+    <path d="M74 208v44m-6-7 6 7 6-7M486 256v-44m-6 7 6-7 6 7"/>
   </g>
   <g text-anchor="middle">
     <text class="heading" x="280" y="49">User space · C</text>
@@ -26,8 +26,8 @@
     <text class="heading" x="280" y="309">Kernel decisions · Lean 4</text>
     <text x="280" y="334">Check permissions, compute mappings and pick a task</text>
   </g>
-  <text class="label" x="132" y="119">System call</text>
-  <text class="label" x="428" y="119" text-anchor="end">Resume a task</text>
-  <text class="label" x="132" y="237">State and arguments</text>
-  <text class="label" x="428" y="237" text-anchor="end">New state and actions</text>
+  <text class="label" x="88" y="119">System call</text>
+  <text class="label" x="472" y="119" text-anchor="end">Resume a task</text>
+  <text class="label" x="88" y="237">State and arguments</text>
+  <text class="label" x="472" y="237" text-anchor="end">New state and actions</text>
 </svg>
