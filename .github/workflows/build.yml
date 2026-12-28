@@ -9,6 +9,14 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner (use Intel when Arm runners are unavailable)
+        type: choice
+        options:
+          - macos-26
+          - macos-26-intel
+        default: macos-26
 
 permissions:
   contents: read
@@ -19,7 +27,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15            # its fsck_msdos checks the card; Ubuntu's QEMU has no raspi4b
+    runs-on: ${{ inputs.runner || 'macos-26' }}  # fsck_msdos checks the card
     timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -32,10 +40,11 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Build, and check every proof
         run: make -j3
-      - name: The proofs rest only on Lean's standard axioms, and it boots
-        run: JOBS=1 test/all.py boot
+      # Both measure guest timing. Avoid running another emulator alongside them.
+      - name: Check proof axioms, boot and hardware self-test
+        run: JOBS=1 test/all.py boot selftest
       - name: Tests in the emulated Pi, and of the drivers against model hardware
-        run: JOBS=2 test/all.py fpregs posix kilo lua bc tty-clock proc shell less bigcard screens sockets fuzz usb xhci genet net web https ssh files power spoof stackcheck piimage selftest
+        run: JOBS=2 test/all.py fpregs posix kilo lua bc tty-clock proc shell less bigcard screens sockets fuzz usb xhci genet net web https ssh files power spoof stackcheck piimage
       - name: Make the card image
         run: |
           tools/fetch-firmware.sh

@@ -203,8 +203,8 @@ def wait_for(prefix, times=1):
 
 
 def wait_after(marker, pattern):
-    """Wait for a serial line matching a regex after a unique marker line."""
-    return ("after", marker, re.compile(pattern))
+    """Match serial output following a unique marker line."""
+    return ("after", marker, re.compile(pattern, re.MULTILINE))
 
 
 def pause(seconds):
@@ -389,9 +389,11 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
                         if isinstance(chunk, tuple) and chunk[0] == "after":
                             _, marker, pattern = chunk
                             with cond:
-                                cond.wait_for(lambda: marker in seen and any(
-                                    pattern.match(line) for line in seen[seen.index(marker) + 1:]),
-                                    timeout=max(0, deadline[0] - time.monotonic()))
+                                if not cond.wait_for(lambda: marker in seen and pattern.search(
+                                        "\n".join(seen[seen.index(marker) + 1:])),
+                                        timeout=max(0, deadline[0] - time.monotonic())):
+                                    print(f"run.py: missing {pattern.pattern} after {marker}", flush=True)
+                                    return
                             continue
                         if isinstance(chunk, tuple):
                             with cond:

@@ -83,13 +83,16 @@ out=$(python3 - "$card" <<'PY'
 import sys
 sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, wait_after, pause, snap, DOCK
+started = r"^proc: process (\d+) became another program,"
+def interrupt_sleep(marker):
+    # Ctrl-C clears queued input. Wait for the foreground sleep to exec, then
+    # for that same PID (not a background job) to exit before typing again.
+    return [wait_after(marker, started), b"\x03",
+            wait_after(marker, started + r"[\s\S]*^proc: process \1 ended,")]
+
 steps = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: opened"), pause(0.5),
          b"cd; . ./t.sh > out 2> err; echo done ${bad-well} >> out; exec 3> mark; sh -c 'exit 9'\r", wait_for("sh: exit 9"), pause(0.5),
-         # Ctrl-C clears queued input. Wait for sleep to exec before interrupting it,
-         # and for it to exit before typing the command that records its status.
-         b"echo foreground > /dev/log; sleep 60\r",
-         wait_after("sh: foreground", r"proc: process \d+ became another program,"),
-         b"\x03", wait_after("sh: foreground", r"proc: process \d+ ended,"),
+         b"echo foreground > /dev/log; sleep 60\r", *interrupt_sleep("sh: foreground"),
          # The terminal handles EV_COPY as Ctrl-C without sending clipboard data.
          # Let the display's 2 s copy request expire on the guest clock before the next one.
          b"echo $? >> keys; sleep 3; echo recorded > /dev/log\r", wait_for("sh: recorded"),
@@ -97,9 +100,11 @@ steps = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: o
          b"echo $? loop >> keys; sleep 3; echo looped > /dev/log\r", wait_for("sh: looped"),
          b"echo one two >> keyx\x1b[D\x7fys\x1b[C\x7f\r", pause(0.7), b"\x1b[A\r", pause(0.7),       # keyx -> keys; again
          b"echo gone\x15echo a b\x17c >> keys\r", pause(0.7),
-         # Ctrl-C only once the job is in the background, or it is the shell's to stop, as in any Unix
-         b"sleep 1 && echo late >> keys & echo job > /dev/log\r", wait_for("sh: job"), b"echo now > /dev/log; sleep 60\r", wait_for("sh: now"),
-         pause(0.7), b"\x03", pause(0.7), b"wait; echo waited > /dev/log\r", wait_for("sh: waited"),
+         # Start the background sleep first so its exec cannot be mistaken for the foreground one.
+         b"echo background > /dev/log; sleep 5 && echo late >> keys & echo job > /dev/log\r",
+         wait_for("sh: job"), wait_after("sh: background", started),
+         b"echo now > /dev/log; sleep 60\r", *interrupt_sleep("sh: now"),
+         b"wait; echo waited > /dev/log\r", wait_for("sh: waited"),
          b"sleep 1 & sleep 60 &\r", pause(0.5), b"jobs | wc -l | tr -d ' ' >> keys\r", pause(0.9), b"kill %2; fg %1; echo back >> keys\r", pause(2),
          b"cat >> keys\r", pause(0.7),
          b"typed\r", b"\x04", pause(0.7), snap("shell"), b"exit 6\r", wait_for("proc: process 2 ended"), pause(0.5)]
