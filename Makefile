@@ -58,7 +58,9 @@ all: $(ASSET_BLOBS) build/kernel8.img build/sd-template.img build/sd-desktop.img
 # The asset blobs are real outputs, not intermediates: a missing one must be rebuilt.
 .PRECIOUS: build/assets/%.bin
 
-proofs: LeanOS/Manifest.lean
+# Lake writes shared .olean files. Order its invocations even under make -j:
+# FileAccess (needed by fs), then Manifest, Kernel and finally the proofs.
+proofs: $(KERNEL_LEAN_C)
 	lake build
 
 # The boot manifest: what each task must be loaded with (code, then assets), hashed ("": no
@@ -79,10 +81,10 @@ LeanOS/Manifest.lean: tools/mkmanifest.py $(USER_BINS) $(ASSET_BLOBS) FORCE
 .PHONY: FORCE
 FORCE:
 
-$(KERNEL_LEAN_C): LeanOS/Kernel.lean LeanOS/Manifest.lean
+MANIFEST_LEAN_C := .lake/build/ir/LeanOS/Manifest.c
+$(KERNEL_LEAN_C): LeanOS/Kernel.lean LeanOS/Manifest.lean $(MANIFEST_LEAN_C)
 	lake build LeanOS.Kernel:c
 
-MANIFEST_LEAN_C := .lake/build/ir/LeanOS/Manifest.c
 $(MANIFEST_LEAN_C): LeanOS/Manifest.lean
 	lake build LeanOS.Manifest:c
 
