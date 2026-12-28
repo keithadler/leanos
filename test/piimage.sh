@@ -20,10 +20,23 @@ assert card[510:512] == b"\x55\xaa"
 parts = [struct.unpack_from("<BxxxII", card, 446 + 16 * i + 4) for i in range(2)]
 (t1, s1, n1), (t2, s2, n2) = parts
 assert (t1, s1) == (0x0E, 2048) and t2 == 0xDA and s2 == s1 + n1 and s2 + n2 == len(card) // 512, parts
-open(sys.argv[2], "wb").write(card[s1 * 512:(s1 + n1) * 512])
+boot = card[s1 * 512:(s1 + n1) * 512]
+# FAT checkers differ on whether the volume label counts as a file.
+reserved, fats, entries = struct.unpack_from("<HBH", boot, 14)
+sectors_per_fat, = struct.unpack_from("<H", boot, 22)
+root = (reserved + fats * sectors_per_fat) * 512
+files = []
+for at in range(root, root + entries * 32, 32):
+    if boot[at] == 0:
+        break
+    if boot[at] != 0xe5 and boot[at + 11] != 0x08:
+        files.append(boot[at:at + 11])
+assert sorted(files) == [b"CONFIG  TXT", b"FIXUP4  DAT", b"KERNEL8 IMG", b"LICENSESTXT", b"START4  ELF"], files
+open(sys.argv[2], "wb").write(boot)
 PY
-fsck_msdos -n "$tmp/boot.img" > "$tmp/fsck.txt" 2>&1 || { cat "$tmp/fsck.txt"; fail "the boot partition is not a clean FAT file system"; }
-grep -q "5 files" "$tmp/fsck.txt" || { cat "$tmp/fsck.txt"; fail "the boot partition does not hold the four boot files and the licenses"; }
+checker=fsck_msdos
+if ! command -v "$checker" >/dev/null; then checker=fsck.fat; fi
+"$checker" -n "$tmp/boot.img" > "$tmp/fsck.txt" 2>&1 || { cat "$tmp/fsck.txt"; fail "the boot partition is not a clean FAT file system"; }
 cp "$tmp/boot.img" "$tmp/boot-before.img"
 
 out=$(python3 - "$tmp/card.img" <<'PY'

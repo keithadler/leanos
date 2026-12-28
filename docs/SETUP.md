@@ -40,7 +40,7 @@ comes with Apple's Command Line Tools: if it is missing, run `xcode-select --ins
 ### Linux (Debian 13, Ubuntu 25.04 or newer)
 
 ```bash
-sudo apt install clang lld llvm qemu-system-arm python3 make git curl
+sudo apt install clang lld llvm qemu-system-arm python3 make git curl dosfstools
 ```
 
 ```bash

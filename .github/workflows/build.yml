@@ -11,12 +11,12 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: macOS runner (use Intel when Arm runners are unavailable)
+        description: Build host
         type: choice
         options:
+          - ubuntu-26.04-arm
           - macos-26
-          - macos-26-intel
-        default: macos-26
+        default: ubuntu-26.04-arm
 
 permissions:
   contents: read
@@ -27,14 +27,22 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ inputs.runner || 'macos-26' }}  # fsck_msdos checks the card
+    runs-on: ${{ inputs.runner || 'ubuntu-26.04-arm' }}
     timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install LLVM, QEMU and Lean
+      - name: Install build and test tools on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm lld qemu-system-arm elan dosfstools openssh-server zip
+          echo "LLVM=$(llvm-config --bindir)" >> "$GITHUB_ENV"
+          qemu-system-aarch64 -machine help | grep raspi4b
+      - name: Install LLVM, QEMU and Lean on macOS
+        if: runner.os == 'macOS'
         run: |
           brew install llvm lld qemu elan-init
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
