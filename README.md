@@ -1,49 +1,121 @@
-# leanos
+# LeanOS
 
+[![Build](https://github.com/keithadler/leanos/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/keithadler/leanos/actions/workflows/build.yml)
 [![Tenet](https://keithadler.github.io/leanviz/data/leanos/badge.svg)](https://keithadler.github.io/leanviz/?p=leanos)
 
-**An operating system for the Raspberry Pi 4 whose kernel decisions are written in Lean 4
-and proved correct.**
+**LeanOS is a desktop operating system for the Raspberry Pi 4.** Its kernel uses Lean 4
+to decide which memory a program can access, which devices it can control, and when it
+gets CPU time. The proofs cover the same Lean functions that compile into the boot image.
 
-Who may touch which memory, which device, which file, which task runs next: every one of
-those decisions is Lean code, compiled into the kernel image. The theorems are about that
-same code, not about a separate specification that could drift from what runs. Underneath,
-about 3,100 lines of C and assembly boot the board, write page tables and switch tasks,
-but decide nothing.
+[Quick start](#quick-start) · [Why Lean](#why-lean-here) · [Proofs](#what-is-proved) ·
+[Architecture](docs/ARCHITECTURE.md) · [Trust assumptions](TRUST.md) · [Roadmap](ROADMAP.md)
 
-On top of it is a small but real desktop system: windows, a dock, a file system with a
-journal, USB, a network stack, the Lynx web browser, and programs you run from the SD card.
-Each of those is confined to exactly what it was given.
+> **Prototype** — LeanOS boots and runs in QEMU on an emulated Raspberry Pi 4.
+> The SD card image builds and passes offline checks. A physical Pi 4 boot is still untested.
 
-![The leanos desktop: the Shell with a pipe, a loop and the list of what runs, over Clock and Files](docs/screen.png)
+![LeanOS desktop with the Shell, Clock and Files open](docs/screen.png)
 
-> **Status: a working prototype, and a start.** Everything here runs and is tested on
-> QEMU's emulated Raspberry Pi 4 (`raspi4b`). The SD card image for a real Pi 4 builds and
-> is checked, but it has **not yet booted on real hardware**.
+## Why Lean here?
 
-## Why, and what comes next
+A bug in a text editor might lose your edits. A bug in the kernel's memory checks
+could let that editor overwrite another program. **LeanOS puts proof effort into
+rules that every program depends on**, including when a program deliberately tries
+to break them.
 
-Proved kernels exist: seL4, the best known, is written in C and proved in Isabelle/HOL, with a
-refinement proof tying the two together, and it remains far more thoroughly verified than
-leanos. leanos tries a different route: the kernel's decisions are written *in* Lean, the
-language the proofs are in, and that same code is compiled straight into the image a
-Raspberry Pi boots. The goal is a **real-world implementation** of that idea: not a model,
-but a system you can boot, click around in and try to break.
+Consider what happens when you type `run kilo hi.txt` in the Shell. The Shell can
+access the whole card. The editor should be able to save `hi.txt` without inheriting
+that same access.
 
-This is the start. The next steps, in order:
+1. **Who is asking?** The kernel attaches a sender ID, called a badge, to the
+   editor's request. The Lean theorem
+   [`file_server_knows_the_sender`](LeanOS/Proofs.lean) proves that the editor
+   cannot present itself as the Shell, regardless of the system calls it makes.
+2. **May it write this file?** The [file server](user/fs.c) uses that badge to
+   look up the program's grants. Its C function `allowed` checks the path and
+   requested rights. [Tests](test/grants.sh) exercise this policy. A bug here
+   could still expose files even if the kernel always identifies the caller correctly.
 
-1. **Real hardware.** Boot the image on a physical Raspberry Pi 4 and fix what the emulator
-   does not model: the SD controller, the screen, timing, the USB-A ports and the Pi's own
-   Ethernet (both drivers are written and tested against models of the hardware, not yet on
-   a Pi).
-2. **Newer Pis.** The Raspberry Pi 5, whose peripherals sit behind its RP1 chip, and later
-   boards. The Lean kernel carries over unchanged; the machine layer and drivers are the work.
-3. **Wider.** TLS 1.3, more programs, and the proofs pushed further down into the machine
-   layer.
+That division lets ordinary Unix programs like kilo, dash and Lynx run unchanged.
+A new editor benefits from the same identity and memory guarantees without needing
+a new proof. Writing the editor in Lean would still leave the work of specifying
+and proving what a correct edit or save means.
 
-[ROADMAP.md](ROADMAP.md) has the details, and what each stage proved.
+The same distinction applies below the kernel. Lean computes page table entries
+and [proves what they map](LeanOS/Tables.lean) against an Arm memory model.
+[C and assembly](arch/) install the tables and switch tasks. Those operations,
+the compiler, the [runtime](rt/) and the hardware remain part of the
+[trusted base](TRUST.md).
+
+## Quick start
+
+On macOS or Linux, follow the [tool installation guide](docs/SETUP.md#1-install-the-tools)
+for Lean 4 via elan, LLVM, QEMU 9+, Python 3.9+, Make, Git and curl.
+
+```bash
+git clone https://github.com/keithadler/leanos.git
+cd leanos
+make
+python3 tools/serve.py
+```
+
+Open [localhost on port 8796](http://127.0.0.1:8796) and click the emulated screen
+to type. Open **Shell** in the dock and try the file access example.
+
+```sh
+echo hello > hi.txt
+run kilo hi.txt
+```
+
+Edit the file, save with Ctrl+S and quit with Ctrl+Q. Back in the Shell, type
+`cat hi.txt` to see the change. Then start `run lua` and enter
+`print(io.open("/hi.txt"))`. Lua gets no grant for that file, so the open should fail.
+
+| From the host terminal | What it does |
+| --- | --- |
+| `make run` | Boot QEMU with a serial console |
+| `make test` | Check proof axioms and run the [test suite](test/all.py), including boot, desktop, network and power loss tests |
+| `make mutants` | Introduce deliberate kernel bugs and check that the proofs reject them |
+
+<details>
+<summary>More things to try on the desktop</summary>
+
+- Open the **Shell** at the end of the dock and type `help`, then `ls`, `ps`, `date` or `ping 10.0.2.2`.
+  It is dash, unmodified, with some fifty tools in `/bin`, and it reaches every file on the card.
+- `echo hello > hi.txt`, `grep -i tab guide.txt | wc -l`, `seq 5 | sort -r > n; cat n`,
+  `for f in *.txt; do wc $f; done`, `sleep 60 &`, `jobs`, `fg`, then Ctrl+C.
+- In **Files**, press N for a new folder (type its name, Return), select a file and press X,
+  open the folder and press V: the file moves there. R renames in place, C marks a copy, and
+  Delete on a folder with things in it asks first. The status line says which keys do what.
+  Double-click a `.txt` file (or press Return on it) to edit it, a `.bmp` to view it.
+- Pick a time zone in **Settings**: the menu bar, Clock and the Shell's `date` show the time there.
+  The zone and the background you pick there are kept on the card (`settings.txt`).
+- Click the **globe** in the dock for Lynx, press `g`, and type an address, such as `en.wikipedia.org`.
+- Click the **pencil** in the dock, or `run kilo hi.txt` in the Shell: kilo edits that one file, and can reach its
+  own folder and the shared read-only tools in /bin: Ctrl+S saves, Ctrl+F finds, Ctrl+Q quits. kilo is an ordinary Unix program,
+  its source unchanged.
+- A program started by `run` gets its own folder, the files you name and read access to /bin: `run lua`,
+  then `io.open("/welcome.txt")` is refused.
+- `run lynx` (without `-net`) and watch the network refuse it.
+- In **Apps**, click **Running** (or press Ctrl+Q): every program from the card that runs,
+  its slot, how long it has run and its windows, once a second, those the Shell started
+  too. Select one and press Quit (or Delete); it asks "Quit NAME?", and Return (or Quit
+  again) stops it, answering or not, as the Shell's `stop SLOT` does. Its window goes.
+- Click a window's yellow button: it leaves the screen, and its dock icon gets an amber dot;
+  click the icon to bring it back. The green button (or F11) moves a window to the middle
+  and back, and Ctrl+O brings the next window to the front (all three are in the Window
+  menu too).
+
+</details>
 
 ## What it does
+
+- **Desktop** — Drag, minimize and zoom windows, manage files and launch apps from the dock.
+- **Unix programs** — Run dash, Lua, kilo, bc and Lynx from the SD card, with pipes, jobs and command-line tools.
+- **Storage** — A journaled file system supports up to 30 GiB. The [journal proof](LeanOS/Journal.lean) covers a model of recovery after power loss.
+- **Hardware and networking** — Four Arm cores, USB input, TCP/IP and HTTPS. QEMU uses a USB network adapter. The Pi's onboard Ethernet and USB-A ports await hardware testing.
+
+<details>
+<summary>Desktop controls, program limits and device support</summary>
 
 - **A desktop** at your monitor's own size, up to 1920×1200 (a larger monitor gets the same shape, scaled up): windows you can drag, minimize, zoom and go through with
   Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Files, Settings,
@@ -67,14 +139,14 @@ This is the start. The next steps, in order:
   `bc` (a calculator), `clock` (tty-clock) and `sh`. All are Unix programs, built from their
   own unchanged source. (The tests boot a card with more on it: games, a paint program, attackers.)
   Up to six run at once, each confined to its own memory, a window, its
-  own folder, the files you hand it, and the network only if you allow it.
+  own folder, the files you hand it, read access to /bin, and the network only if you allow it.
 - **A Unix shell**: `sh` is dash, with 50 tools from sbase in `bin/` (`ls`, `grep`, `sed`, `sort`, `find`,
   `ed` and more): pipes, scripts, jobs, Ctrl-C, and arrows that edit the line and bring old ones back. `less` reads
   long files, and `ssh` (Dropbear's client) signs in to other computers, with a password or a key.
   It reaches every file on the card, and what it starts with `run` only what you hand it.
 - **Ordinary C programs**: C written for Unix builds against musl, a standard C library, and
   runs in a terminal window, with floating point, `malloc` and files. It is confined like
-  any other program: it can break only itself, and reach only the files it was handed. Up
+  any other program: its file access depends on its grants and the shared tools in /bin. Up
   to 2 MiB of code and 4 MiB of memory; folders, and, if started
   with `run -net`, one TCP connection at a time. They can start others: `fork`,
   `exec`, `wait` and pipes, up to three at once, each with what its parent may reach and no more.
@@ -87,20 +159,22 @@ This is the start. The next steps, in order:
   has no IOMMU, so the kernel checks every DMA transfer against the driver's own memory.
 - **Networking**: the Pi 4's own Ethernet port, or a USB adapter; DHCP, DNS, ping, TCP; the
   time of day from an NTP server. There is no Wi-Fi.
-- **https**: Lynx on leanos checks every server's certificate against Mozilla's
+- **HTTPS**: Lynx on leanos checks every server's certificate against Mozilla's
   roots, and refuses a page whose server cannot prove its name. The encryption (BearSSL, TLS
   1.2) runs inside Lynx, so even leanos's network driver sees only ciphertext.
 - **All four cores** run tasks.
-- **Verified boot**: every program is measured with SHA-256 and runs only if it matches
+- **Boot manifest**: every program listed in the manifest is measured with SHA-256 and runs only if it matches
   the boot manifest. Flip one bit and it is refused.
 
 ![The leanos boot screen, checking each program's SHA-256 against the boot manifest](docs/logo.png)
 
+</details>
+
 ## What is proved
 
-114 theorems in [`LeanOS/Proofs.lean`](LeanOS/Proofs.lean), [`LeanOS/Tables.lean`](LeanOS/Tables.lean),
-[`LeanOS/Bounds.lean`](LeanOS/Bounds.lean), [`LeanOS/Fair.lean`](LeanOS/Fair.lean), [`LeanOS/Xhci.lean`](LeanOS/Xhci.lean), [`LeanOS/Eth.lean`](LeanOS/Eth.lean) and [`LeanOS/Journal.lean`](LeanOS/Journal.lean), for every state the kernel can reach,
-under any sequence of system calls with any arguments. Among them:
+The [kernel proofs](LeanOS/Proofs.lean) cover every reachable kernel state,
+including arbitrary sequences of system calls with arbitrary arguments.
+[TRUST.md](TRUST.md) lists the individual guarantees, model assumptions and known gaps.
 
 - **Authority flows only along grants.** A task holds a frame of memory only if a chain of
   grants from its owner could have given it, never with more rights. Only four servers
@@ -110,13 +184,13 @@ under any sequence of system calls with any arguments. Among them:
 - **No page is ever both writable and executable.**
 - **No forged identity.** Endpoint badges never change, so a server always knows who is
   asking (`file_server_knows_the_sender`).
-- **Only verified code runs** in the manifest's slots (`only_verified_runs`).
+- **Manifest slots run only code that matches its recorded measurement** (`only_verified_runs`).
 - **Devices stay with their owners.** Only the display server reaches the screen, only
   the file server the disk, only the USB driver the USB controllers. The controller's DMA
   only ever touches the driver's own memory (`usb_dma_own_memory`), and so does the xHCI
   controller's for the USB-A ports, whose rings and contexts only the kernel writes, in
   memory the driver can only read (`xhci_dma_own_memory`).
-- **The hardware is safe from software.** Only Settings changes the board's settings, and
+- **Board controls are restricted.** Only Settings changes the board's settings, and
   never overclocks the CPU (`cpu_never_overclocked`). Only the display server can switch the
   machine off. Only the USB driver can set the time.
 - **The clock never goes back**, and `sleep` never ends early.
@@ -139,127 +213,17 @@ under any sequence of system calls with any arguments. Among them:
 
 **Browse every proof in [LeanViz](https://keithadler.github.io/leanviz/?p=leanos)**: each
 theorem's statement, what it uses, what uses it, and the axioms it rests on, re-checked by
-[Tenet](https://github.com/keithadler/tenet), an independent Lean 4 kernel (66,608
-declarations, 0 rejected). Start with
+[Tenet](https://github.com/keithadler/tenet), an independent Lean 4 kernel. Start with
 [`confined`](https://keithadler.github.io/leanviz/?p=leanos#/d/LeanOS.confined),
 [`no_write_execute`](https://keithadler.github.io/leanviz/?p=leanos#/d/LeanOS.no_write_execute)
 or [`crash_atomic`](https://keithadler.github.io/leanviz/?p=leanos#/d/LeanOS.Journal.crash_atomic).
 
-Every theorem rests only on Lean's standard axioms (checked by `make test`), and
-`make mutants` breaks the kernel in 179 specific ways and checks that the proofs reject every
-one. [TRUST.md](TRUST.md) says exactly what is proved and what is trusted: the Lean
-compiler, a small runtime shim, the machine layer, the MMU model, and the hardware.
-
-## Quick start
-
-Step by step, for macOS and Linux, with a real Pi and troubleshooting:
-**[docs/SETUP.md](docs/SETUP.md)**. The short version:
-
-You need, on macOS or Linux:
-
-- Lean 4 via [elan](https://github.com/leanprover/elan) (`lean-toolchain` picks the version)
-- LLVM's `clang`, `ld.lld` and `llvm-objcopy` (on macOS: `brew install llvm lld`; elsewhere,
-  `make LLVM=/path/to/llvm/bin` if they are not found)
-- QEMU 9 or later with `qemu-system-aarch64`
-- Python 3
-
-```bash
-make          # build build/kernel8.img, the SD card, and check every proof
-```
-
-```bash
-python3 tools/serve.py
-```
-
-Then open http://127.0.0.1:8796. QEMU's Pi 4 runs with no window of its own; the page shows
-its screen live and streams the serial console alongside. Click the screen to type and drag
-windows. The emulated Pi has a USB network adapter, so Lynx and `ping` reach the internet.
-
-```bash
-make run      # or: the same Pi 4, headless, on this terminal's serial console
-```
-
-```bash
-make test     # 60 tests: proofs, axioms, boot transcript and boot steps, pixels on screen, apps, Apps' pages and type to find, Force Quit, the hardware self-test, Clock's stopwatch and timer, Minesweeper played to a loss and a win, Klondike played to a win, the calendar and its events, Files as a file manager, opening a file from Files in its program, the picture viewer, paint and the BMP files it saves, the shell, its pipes, jobs and tools, less, ssh to a real server, windows, USB, the USB-A ports against a model of the xHCI controller, network, the network service against a hostile program and a server that never finishes, power cuts, the kernel stack, copy and paste, the time zone, the keys a keyboard has (function keys, Shift with the arrows), every limit at once, servers that serve in turn, and fuzzers for system calls, the file server and the display
-```
-
-```bash
-make mutants  # break the kernel 185 ways; the proofs must reject each (a few minutes)
-```
-
-Things to try once it is up:
-
-- Open the **Shell** at the end of the dock and type `help`, then `ls`, `ps`, `date` or `ping 10.0.2.2`.
-  It is dash, unmodified, with some fifty tools in `/bin`, and it reaches every file on the card.
-- `echo hello > hi.txt`, `grep -i tab guide.txt | wc -l`, `seq 5 | sort -r > n; cat n`,
-  `for f in *.txt; do wc $f; done`, `sleep 60 &`, `jobs`, `fg`, then Ctrl+C.
-- In **Files**, press N for a new folder (type its name, Return), select a file and press X,
-  open the folder and press V: the file moves there. R renames in place, C marks a copy, and
-  Delete on a folder with things in it asks first. The status line says which keys do what.
-  Double-click a `.txt` file (or press Return on it) to edit it, a `.bmp` to view it.
-- Pick a time zone in **Settings**: the menu bar, Clock and the Shell's `date` show the time there.
-  The zone and the background you pick there are kept on the card (`settings.txt`).
-- Click the **globe** in the dock for Lynx, press `g`, and type an address, such as `en.wikipedia.org`.
-- Click the **pencil** in the dock, or `run kilo hi.txt` in the Shell: kilo edits that one file, and can reach nothing else but its
-  own folder: Ctrl+S saves, Ctrl+F finds, Ctrl+Q quits. kilo is an ordinary Unix program,
-  its source unchanged.
-- A program started by `run` gets its own folder, the files you name and nothing else: `run lua`,
-  then `io.open("/welcome.txt")` is refused.
-- `run lynx` (without `-net`) and watch the network refuse it.
-- In **Apps**, click **Running** (or press Ctrl+Q): every program from the card that runs,
-  its slot, how long it has run and its windows, once a second, those the Shell started
-  too. Select one and press Quit (or Delete); it asks "Quit NAME?", and Return (or Quit
-  again) stops it, answering or not, as the Shell's `stop SLOT` does. Its window goes.
-- Click a window's yellow button: it leaves the screen, and its dock icon gets an amber dot;
-  click the icon to bring it back. The green button (or F11) moves a window to the middle
-  and back, and Ctrl+O brings the next window to the front (all three are in the Window
-  menu too).
-
 ## Run it on a Raspberry Pi 4
 
-```bash
-tools/fetch-firmware.sh      # once: the Pi's boot firmware, from the Raspberry Pi Foundation
-```
-
-```bash
-make pi-image                # build/leanos-pi4.img: a FAT boot partition and the data partition
-```
-
-```bash
-tools/serial.py --summary    # watch it boot over the serial cable, and say where it got to
-```
-
-```bash
-make pi-selftest             # or: the self-test card, which checks the board in one boot
-```
-
-Write `build/leanos-pi4.img` to a microSD card (Raspberry Pi Imager, "Use custom", or
-`dd`) and boot a **Raspberry Pi 4 Model B** (not a Pi 5: it is a different machine) with an
-HDMI screen and an Ethernet cable. [What to buy](docs/SETUP.md#what-you-need). Every change is
-also built by GitHub Actions, which keeps the finished card image with each run (Actions, the
-latest build, `leanos-pi4`). leanos draws at the monitor's own size, from
-1024×600 to 1920×1200, and fills the card it is on, up to 30 GiB.
-
-What you need to know first:
-
-- **Input on a Pi: the serial console, and the USB-A ports, untried.** A 3.3 V USB-serial
-  cable on header pins 6 (ground), 8 (TX) and 10 (RX), 115200 baud (`tools/serial.py --keys
-  --mouse`), always works. The USB driver runs the Pi 4's DWC2 controller (the USB-C port)
-  and the VL805 behind the PCIe bus (the four USB-A ports), for boot keyboards and mice,
-  through hubs, plugged in at any time. The xHCI side is proved on the kernel's part and
-  tested against a model of the controller (`test/xhci.sh`), but has not run on a Pi yet
-  ([ROADMAP.md](ROADMAP.md), stage 7; docs/SETUP.md, section 5, for what to look for).
-- **It has never booted on real hardware.** Likely trouble spots are the SD controller
-  (EMMC2), the screen's color order, and timings QEMU does not model. Each boot step is
-  announced before it runs, on the serial console, on the screen and (a panic's) on the
-  green LED, so whatever works shows where it stops; `make pi-bringup` builds a card whose
-  kernel also blinks every step on the LED
-  ([docs/SETUP.md](docs/SETUP.md#first-boot-on-a-real-pi-4-what-to-expect)), and `make
-  pi-selftest` a card that also checks the memory, the SD card, the clocks, the screen and
-  the input at boot, and reports each on serial and in a window
-  ([docs/SETUP.md](docs/SETUP.md#one-boot-that-tells-us-everything-the-self-test-card)). `make test`
-  checks what can be checked without a Pi: the boot partition is a clean FAT file system,
-  and leanos never writes to it.
+The next milestone is a first boot on a physical Pi 4 Model B. The
+[hardware guide](docs/SETUP.md#5-run-it-on-a-real-raspberry-pi-4) covers building
+and writing the image, wiring the serial console and diagnosing boot failures.
+See the [roadmap](ROADMAP.md) for Pi 5 support and plans to extend the proofs.
 
 ## How it fits together
 
