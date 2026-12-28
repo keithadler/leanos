@@ -198,12 +198,12 @@ build/user/proc.elf: user/elfload.h user/net.h
 # Programs that live on the SD card, not in the kernel image: stripped ELF files.
 # What is on the card people use (sd-desktop.img and the Pi's), then what is on the card the
 # tests boot with additional diagnostics and a smaller set of desktop apps.
-CARD_PROGS := edit calc calendar paint view clock lynx sh bc kilo lua
+CARD_PROGS := edit calc calendar paint view clock web sh bc kilo lua lynx
 VIEW_SAMPLES := build/samples/sunset.ppm build/samples/colors.bmp
 build/samples/%: tools/mksamples.py
 	python3 $< $@
-DESKTOP_FILES := build/progs/calc.elf build/icons/calc.icon $(VIEW_SAMPLES)
-DESKTOP_SPEC = $(CARD_SPEC) $(foreach f,$(VIEW_SAMPLES),apps/view/$(notdir $(f))=$(f))
+DESKTOP_FILES := build/progs/web.elf build/icons/web.icon build/progs/calc.elf build/icons/calc.icon $(VIEW_SAMPLES)
+DESKTOP_SPEC = $(CARD_SPEC) apps/web/roots.bin=$(LYNX_DIR)/roots.bin $(foreach f,$(VIEW_SAMPLES),apps/view/$(notdir $(f))=$(f))
 # The clock on the card people use is tty-clock; the tests' (user/progs/clock.c) logs what it shows.
 CARD_ELF_clock := build/progs/tty-clock.elf
 # The shell is dash. In bin/, for every program to start: the shell again, and sbase's tools.
@@ -383,6 +383,13 @@ $(LYNX_DIR)/lynx.elf: user/posix/lynx/port.c user/posix/tls.c user/posix/tls.h $
 build/progs/lynx.elf: $(LYNX_DIR)/lynx.elf
 	@mkdir -p build/progs
 	cp $< $@
+# Graphical Web is a separate user-mode app. It shares only the TLS port and root list with Lynx.
+WEB_C := user/posix/web/web.c user/posix/web/http.c user/posix/web/images.c user/posix/tls.c
+$(LYNX_DIR)/web/web.elf: $(WEB_C) user/posix/web/http.h user/posix/tls.h user/ui.h third_party/stb/stb_image.h $(LYNX_DIR)/roots.h $(BEAR_O) $(POSIX)
+	OUT=$@ LIBS="$(BEAR_O)" $(MKPOSIX) web "$(POSIX_CFLAGS) -Wall -D_GNU_SOURCE -Iuser/posix -I$(BEAR)/inc -I$(LYNX_DIR) -Ibuild/user" $(WEB_C)
+build/progs/web.elf: $(LYNX_DIR)/web/web.elf
+	@mkdir -p build/progs
+	cp $< $@
 LYNX_CARD := $(LYNX_DIR)/roots.bin user/posix/lynx/lynx.cfg user/posix/lynx/start.html
 LYNX_SPEC := $(foreach f,$(LYNX_CARD),apps/lynx/$(notdir $(f))=$(f))
 
@@ -413,6 +420,7 @@ ICON_SRC_edit := editor
 ICON_SRC_kilo := editor
 ICON_SRC_lua := lua
 ICON_SRC_lynx := web
+ICON_SRC_web := web
 ICON_SRC_sh := shell
 ICON_SRC_mines := bomb_3d
 ICON_SRC_calendar := spiral_calendar_3d

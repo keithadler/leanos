@@ -102,7 +102,10 @@ Edit the file, save with Ctrl+S and quit with Ctrl+Q. Back in the Shell, type
   Double-click a `.txt` file (or press Return on it) to edit it, a `.bmp` to view it.
 - Pick a time zone in **Settings**: the menu bar, Clock and the Shell's `date` show the time there.
   The zone and the background you pick there are kept on the card (`settings.txt`).
-- Click the **globe** in the dock for Lynx, press `g`, and type an address, such as `en.wikipedia.org`.
+- Click the **globe** to open **Web**. Click the address bar or press Ctrl+L, enter
+  `example.org` and press Return. Click links, use Left and Right for history and
+  Page Up and Page Down to scroll. The shell commands are `run -net web` for Web
+  and `run -net lynx` for the text browser.
 - Open **Calculator** from the dock. Type `12.5*4=`, press Ctrl+C, click the **pencil** and
   press Ctrl+V. **Editor** saves the result in `apps/edit/untitled.txt`. Drag to select text,
   use Ctrl+F to find a word and Ctrl+Z to undo.
@@ -176,9 +179,13 @@ Edit the file, save with Ctrl+S and quit with Ctrl+Q. Back in the Shell, type
   has no IOMMU, so the kernel checks every DMA transfer against the driver's own memory.
 - **Networking**: the Pi 4's own Ethernet port, or a USB adapter; DHCP, DNS, ping, TCP; the
   time of day from an NTP server. There is no Wi-Fi.
-- **HTTPS**: Lynx on leanos checks every server's certificate against Mozilla's
+- **Graphical browsing** runs in a user process. Web draws headings, paragraphs,
+  lists, links and images directly into its own window. It reads static HTML and
+  plain text, with a 384 KiB response limit and up to four small same-origin PNG
+  or JPEG images per page. It has no CSS engine, JavaScript runtime or form submission.
+- **HTTPS**: Each browser checks every server's certificate against Mozilla's
   roots, and refuses a page whose server cannot prove its name. The encryption (BearSSL, TLS
-  1.2) runs inside Lynx, so even leanos's network driver sees only ciphertext.
+  1.2) runs inside the browser, so even leanos's network driver sees only ciphertext.
 - **All four cores** run tasks.
 - **Boot manifest**: every program listed in the manifest is measured with SHA-256 and runs only if it matches
   the boot manifest. Flip one bit and it is refused.

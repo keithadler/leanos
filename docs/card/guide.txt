@@ -9,7 +9,7 @@ The dock
   Editor    edit text with mouse selection, undo and automatic saving
   Calculator   click the keys or type a calculation, then press Enter or =
   Clock     the time in your time zone
-  Web       Lynx, a text browser
+  Web       browse static pages with pictures and clickable links
   Shell     commands; type help (more under Shell below)
   Apps      every program, built in or on the card, with its icon; click one to start it,
             or type part of its name and press Return (Page Down: the next page)
@@ -62,6 +62,16 @@ Keys
   and Page Down come from a USB keyboard, the browser console, and a serial terminal
   (tools/serial.py --keys). The Shell and Editor use them. F11 zooms
   the window in front.
+
+Web
+  Click the address bar or press Ctrl+L or g. Type an address and
+  press Return. Web assumes HTTPS unless you include http://. Escape stops a load.
+  Click a link to follow it. Left and Right go back and forward. R reloads.
+  Up and Down scroll by line, Page Up and Page Down by page. Home in the toolbar
+  shows quick links. Ctrl+C copies the address.
+  Web reads static HTML and plain text. It can show up to four small PNG or JPEG
+  images from the same site. Pages that need JavaScript, CSS or forms may not work.
+  The shell command is run -net web. For a text browser, use run -net lynx.
 
 Editor
   The pencil opens apps/edit/untitled.txt. Double-click a text file in Files or

@@ -17,7 +17,7 @@
    A program from the card is answered only if the shell allowed it (`run -net`): the USB
    driver keeps, per open slot, the hash of the program allowed there (the kernel measured
    it, `bootinfo`), and refuses anything else in that slot with NET_DENIED. Setting the
-   time is the shell's alone; allowing, the shell's (`run -net`) and Apps' (for lynx, started
+   time is the shell's alone; allowing, the shell's (`run -net`) and Apps' (for web and lynx, started
    from the dock or the Apps window). */
 #pragma once
 #include "lib.h"

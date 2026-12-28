@@ -636,7 +636,7 @@ static void start(struct launcher *st, struct line *l, int i, const char *file) 
             app_before_start();
             if (sys(SYS_EXEC, LAUNCH_OPEN + (u64)k, (u64)image, len, 0, 0).status != OK) continue;
             /* the network: only for the browser (what ran in this slot before loses it) */
-            int wants = p->name[0] == 'l' && p->name[1] == 'y' && p->name[2] == 'n' && p->name[3] == 'x' && !p->name[4];
+            int wants = same(p->name, "web") || same(p->name, "lynx");
             net_call(&st->net, NET_ALLOW, OPEN_FIRST + (u64)k | (u64)wants << 8, 0);
             p->slot = OPEN_FIRST + k + 1;
             p->hash = sys1(SYS_BOOTINFO, OPEN_FIRST + (u64)k).x[2];   /* measured as it started */
@@ -666,7 +666,7 @@ static void start(struct launcher *st, struct line *l, int i, const char *file) 
    those when the graphical app is absent. Explicit file grants stay exact. */
 static const char *dock_program(struct launcher *st, const char *name) {
     for (int i = 0; i < st->n; i++) if (same(name, st->p[i].name)) return name;
-    return same(name, "calc") ? "bc" : same(name, "edit") ? "kilo" : name;
+    return same(name, "web") ? "lynx" : same(name, "calc") ? "bc" : same(name, "edit") ? "kilo" : name;
 }
 
 /* Start the card program called `name`, if the card has it, given `file` ("": none). */

@@ -54,8 +54,8 @@ jobs:
       - name: Exercise file grants and the file server across reboots
         run: JOBS=1 test/all.py grants fsfuzz
       # HTTPS already boots three guests in parallel.
-      - name: Test Lynx against local HTTP and HTTPS servers
-        run: JOBS=1 test/all.py web https
+      - name: Test Web and Lynx against local servers
+        run: JOBS=1 test/all.py browser web https
       - name: Tests in the emulated Pi, and of the drivers against model hardware
         run: JOBS=2 test/all.py fpregs posix desktop kilo lua bc tty-clock proc shell less bigcard screens sockets fuzz usb xhci genet net ssh files power spoof stackcheck piimage
       - name: Make the card image
