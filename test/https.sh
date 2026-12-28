@@ -131,7 +131,11 @@ PY
 python3 "$T/server.py" "$T" "$P" > "$T/server.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null; wait $server 2>/dev/null' EXIT
-for _ in $(seq 50); do grep -q ready "$T/server.log" && break; sleep 0.1; done
+for _ in $(seq 300); do
+  grep -q ready "$T/server.log" && break
+  kill -0 "$server" 2>/dev/null || break
+  sleep 0.1
+done
 grep -q ready "$T/server.log" || { cat "$T/server.log"; fail "the servers did not start"; }
 
 # Three at once: the good card's pages that load, the ones that do not, and the card whose roots

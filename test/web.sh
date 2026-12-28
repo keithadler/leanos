@@ -21,23 +21,43 @@ port=$((20000 + RANDOM % 20000))
 (cd "$www" && exec python3 -u -m http.server $port --bind 127.0.0.1 > "$www/log" 2>&1) &
 server=$!
 trap 'kill $server 2>/dev/null; wait $server 2>/dev/null; rm -rf "$www"' EXIT
-sleep 1
+# Wait for http.server to bind before starting the guest.
+for _ in $(seq 300); do
+  grep -q '^Serving HTTP on ' "$www/log" && break
+  kill -0 "$server" 2>/dev/null || break
+  sleep 0.1
+done
+grep -q '^Serving HTTP on ' "$www/log" || { cat "$www/log"; fail "HTTP server did not start"; }
 
-out=$(PORT=$port python3 - <<'PY'
-import os, sys
+out=$(PORT=$port HTTP_LOG="$www/log" python3 - <<'PY'
+import os, sys, time
 sys.path.insert(0, "test")
 from run import boot, mouse, wait_for, wclick, pause, snap, DOCK
 click = lambda x, y: [mouse("d", x, y), mouse("u", x, y)]
 keys = lambda s: [c.encode() for c in s]
 url = lambda what: keys(f"ghttp://10.0.2.2:{os.environ['PORT']}/index.html?{what}\r")
 quit = lambda n: [*wclick("lynx", 18, 15), wait_for("lynx: window closed", n), *click(*DOCK["Shell"])]
-steps = [wait_for("usb: network: address"),
-         *click(*DOCK["Web"]), wait_for("lynx: opened"), pause(1.5), *url("dock"), pause(3), *quit(1), wait_for("sh: opened"),
+# A loaded host may need more than three seconds to receive the first GET.
+def visit_from_dock():
+    yield from url("dock")
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        with open(os.environ["HTTP_LOG"]) as log:
+            if "GET /index.html?dock " in log.read():
+                break
+        time.sleep(0.1)
+    yield pause(1)
+
+def interactions():
+    yield from [wait_for("usb: network: address"),
+         *click(*DOCK["Web"]), wait_for("lynx: opened"), pause(2)]
+    yield from visit_from_dock()
+    yield from [*quit(1), wait_for("sh: opened"),
          *keys("run lynx\r"), wait_for("lynx: opened", 2), pause(1.5), *url("refused"), pause(3), *quit(2),
          *keys("run -net lynx\r"), wait_for("lynx: opened", 3), pause(1.5), *url("allowed"), pause(3), snap("web-page"),
          b"p", pause(1), b"\r", pause(1), b"\x15", *keys("page.txt\r"), pause(3),        # P, "Save to a local file"
          snap("web-saved"), b"\r", pause(2), *quit(3), *keys("cat apps/lynx/page.txt\r")]
-sys.exit(boot(75, net=True, steps=steps, until="sh: cat apps/lynx/page.txt", settle=0.5))
+sys.exit(boot(95, net=True, steps=interactions(), until="sh: cat apps/lynx/page.txt", settle=0.5))
 PY
 )
 status=$?
