@@ -6,7 +6,10 @@ The dock
   Settings  the background and the time zone (both kept on the card, in settings.txt),
             and the Raspberry Pi's speed and light
   Security  what every program's boot check found, and what is proved
-  Editor    kilo, a text editor (more under Editor below)
+  Editor    edit text with mouse selection, undo and automatic saving
+  Calculator   click the keys or type a calculation, then press Enter or =
+  Clock     the time in your time zone
+  Web       Lynx, a text browser
   Shell     commands; type help (more under Shell below)
   Apps      every program, built in or on the card, with its icon; click one to start it,
             or type part of its name and press Return (Page Down: the next page)
@@ -35,7 +38,8 @@ Copy and paste
   Ctrl+V    paste into the window in front (or Edit, Paste)
 
   What each program copies, and where a paste goes:
-  Editor    copies nothing; a paste goes in at the cursor
+  Editor    copies the selection or all text. Paste replaces the selection.
+  Calculator   copies the number on screen
   Shell     copies nothing (Ctrl+C stops what runs); a paste is typed at the cursor
   Files     while you rename something, the name; a paste goes into the name
   With nothing selected (or in a program that does not know cut), Ctrl+X copies as
@@ -60,12 +64,24 @@ Keys
   the window in front.
 
 Editor
-  kilo, an ordinary Unix program with its source unchanged. From the dock it edits
-  untitled.txt in its own folder; from Files (Return on a text file) or the
-  Shell (run kilo FILE) it edits that file, and can reach no other.
-  Ctrl+S    save
-  Ctrl+F    find
-  Ctrl+Q    quit (three times if there are changes it has not saved)
+  The pencil opens apps/edit/untitled.txt. Double-click a text file in Files or
+  type run edit FILE in the shell to work on that file. Changes save automatically.
+  Drag to select, double-click a word, or use Shift with the arrow keys.
+  Ctrl+Z    undo          Ctrl+Y   redo          Ctrl+S    save now
+  Ctrl+F    find          Ctrl+G   go to line    Ctrl+A    select all
+
+Calculator
+  Operations run left to right. Enter or = gives the result. AC or C clears.
+  +/- changes the sign and % divides by 100. Del removes the last typed digit.
+  Use up to nine whole digits and six decimal places. For more precision, run bc.
+
+In Apps
+  Calendar  select a day, press N, type an event and press Return to save it.
+            Tab selects events. Delete removes the selected event. T goes to today.
+  Paint     choose a tool and color, then drag to draw. Ctrl+Z undoes a stroke.
+            Paint saves to apps/paint/untitled.bmp unless given a picture.
+  Photos    N shows the next picture. Use + and - to zoom or 1 for actual size.
+            Double-click a BMP, PPM or PGM in Files to open it in Photos.
 
 Shell
   dash, a Unix shell, with some fifty tools in /bin (ls /bin lists them; help names the
@@ -108,8 +124,8 @@ Files
   Click a file to read it; click a folder again (or press Return) to open it; Left goes
   back up. Keys, in either case:
   Return    open the selected file in its program (a double-click on it too): pictures
-            (.bmp .ppm .pgm) in view, text (.txt .md .log .csv .c .h .py .json, or no
-            extension) in kilo; a program's own file, such as hello, starts it. The
+            (.bmp .ppm .pgm) in Photos, text (.txt .md .log .csv .c .h .py .json, or no
+            extension) in Editor; a program's own file, such as hello, starts it. The
             program gets that file, as `run PROG FILE` gives it; if it is open already,
             a second copy opens with the file.
   N         a new folder, "untitled folder" (the + Folder button too), named at once

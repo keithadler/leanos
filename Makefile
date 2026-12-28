@@ -171,7 +171,7 @@ build/user/font.h: user/font5x7.txt tools/mkfont.py
 	python3 tools/mkfont.py $< $@
 
 build/user/%.elf: user/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/fs.h user/proc.h user/elf.h user/date.h user/zone.h \
-  user/prefs.h user/user.ld build/user/font.h
+  user/prefs.h user/names.h user/user.ld build/user/font.h
 	@mkdir -p build/user
 	$(CC) $(UCFLAGS) $(USER_INCLUDES) -Ibuild/user -c $< -o build/user/$*.o
 	$(LD) -T user/user.ld --gc-sections build/user/$*.o $(filter %.o,$^) -o $@
@@ -197,8 +197,13 @@ build/user/proc.elf: user/elfload.h user/net.h
 
 # Programs that live on the SD card, not in the kernel image: stripped ELF files.
 # What is on the card people use (sd-desktop.img and the Pi's), then what is on the card the
-# tests boot: those, and programs only the tests have a use for.
-CARD_PROGS := bc clock kilo lua lynx sh
+# tests boot with additional diagnostics and a smaller set of desktop apps.
+CARD_PROGS := edit calc calendar paint view clock lynx sh bc kilo lua
+VIEW_SAMPLES := build/samples/sunset.ppm build/samples/colors.bmp
+build/samples/%: tools/mksamples.py
+	python3 $< $@
+DESKTOP_FILES := build/progs/calc.elf build/icons/calc.icon $(VIEW_SAMPLES)
+DESKTOP_SPEC = $(CARD_SPEC) $(foreach f,$(VIEW_SAMPLES),apps/view/$(notdir $(f))=$(f))
 # The clock on the card people use is tty-clock; the tests' (user/progs/clock.c) logs what it shows.
 CARD_ELF_clock := build/progs/tty-clock.elf
 # The shell is dash. In bin/, for every program to start: the shell again, and sbase's tools.
@@ -387,8 +392,8 @@ SELFTEST_ELF := build/progs/selftest.elf
 
 # Each program's code against its 64 KiB code run (tools/codesize.py): printed whenever a
 # program changes, and an error if one is over (the linker checks it too, user/user.ld).
-build/codesize.txt: tools/codesize.py $(USER_BINS) $(DISK_ELFS) $(SELFTEST_ELF)
-	@python3 tools/codesize.py $@ $(USER_BINS:.bin=.elf) $(DISK_ELFS) $(SELFTEST_ELF)
+build/codesize.txt: tools/codesize.py $(USER_BINS) $(DISK_ELFS) build/progs/calc.elf $(SELFTEST_ELF)
+	@python3 tools/codesize.py $@ $(USER_BINS:.bin=.elf) $(DISK_ELFS) build/progs/calc.elf $(SELFTEST_ELF)
 
 # A card with welcome.txt and the programs, the way the tests boot (tools/mksd.py).
 DISK_DOCS := guide.txt
@@ -397,6 +402,7 @@ DISK_DOCS := guide.txt
 # assets/icons/src (tools/mkicons.sh makes the PNGs); the tests' programs have Fluent Emoji.
 ICON_SRC_tour := shield_3d
 ICON_SRC_bc := calculator
+ICON_SRC_calc := calculator
 ICON_SRC_snake := snake_3d
 ICON_SRC_life := seedling_3d
 ICON_SRC_tiles := game_die_3d
@@ -420,9 +426,9 @@ build/icons/%.icon: tools/mkicon.py tools/mkassets.py Makefile $(wildcard assets
 	python3 tools/mkicon.py $@ assets/icons/$(ICON_SRC_$*).png 56
 # The card people use: CARD_PROGS, and startup.txt. The tests boot the plain card, so they see the system as it starts with nothing
 # asked of it.
-build/sd-desktop.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) docs/card/startup.txt \
+build/sd-desktop.img: $(DESKTOP_FILES) tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,docs/card/%,$(DISK_DOCS)) docs/card/startup.txt \
   $(LYNX_CARD) $(BIN_ELFS) user/posix/dash/shrc
-	python3 tools/mksd.py $@ $(CARD_SPEC) $(BIN_SPEC) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
+	python3 tools/mksd.py $@ $(DESKTOP_SPEC) $(BIN_SPEC) $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) \
 	  startup.txt=docs/card/startup.txt $(LYNX_SPEC)
 # For test/shell.sh: the programs on that card.
 shell-card-spec:
@@ -440,9 +446,9 @@ build/sd-template.img: tools/mksd.py $(DISK_ELFS) $(DISK_ICONS) $(patsubst %,doc
 
 # An SD card image a Raspberry Pi 4 boots (tools/mkpiimage.py); the firmware files come from
 # tools/fetch-firmware.sh, which you run once.
-pi-image: build/pi/kernel8.img $(BIN_ELFS) $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
+pi-image: $(DESKTOP_FILES) build/pi/kernel8.img $(BIN_ELFS) $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4.img --kernel build/pi/kernel8.img \
-	  $(CARD_SPEC) $(BIN_SPEC) \
+	  $(DESKTOP_SPEC) $(BIN_SPEC) \
 	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(LYNX_SPEC)
 
 # The kernel for a real Pi: the same, except that switching off halts instead of ending the
@@ -472,9 +478,9 @@ build/pi-bringup/kernel8.img: $(BRINGUP_ARCH_O) $(INIT_O) arch/kernel.ld
 	$(LD) -T arch/kernel.ld --gc-sections $(BRINGUP_ARCH_O) $(INIT_O) -o build/pi-bringup/leanos.elf
 	$(OBJCOPY) -O binary build/pi-bringup/leanos.elf $@
 
-pi-bringup: build/pi-bringup/kernel8.img $(BIN_ELFS) $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
+pi-bringup: $(DESKTOP_FILES) build/pi-bringup/kernel8.img $(BIN_ELFS) $(DISK_ELFS) $(DISK_ICONS) $(LYNX_CARD) tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py build/leanos-pi4-bringup.img --kernel build/pi-bringup/kernel8.img --bringup \
-	  $(CARD_SPEC) $(BIN_SPEC) \
+	  $(DESKTOP_SPEC) $(BIN_SPEC) \
 	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup.txt $(LYNX_SPEC)
 
 # The self-test card: the bring-up card (its kernel and config.txt: the firmware's log, LED
@@ -485,11 +491,11 @@ pi-bringup: build/pi-bringup/kernel8.img $(BIN_ELFS) $(DISK_ELFS) $(DISK_ICONS) 
 SELFTEST_IMG ?= build/leanos-pi4-selftest.img
 SELFTEST_KERNEL ?= build/pi-bringup/kernel8.img
 SELFTEST_FIRMWARE ?= build/firmware
-pi-selftest: $(SELFTEST_KERNEL) $(BIN_ELFS) $(SELFTEST_ELF) build/icons/selftest.icon $(DISK_ELFS) $(DISK_ICONS) \
+pi-selftest: $(DESKTOP_FILES) $(SELFTEST_KERNEL) $(BIN_ELFS) $(SELFTEST_ELF) build/icons/selftest.icon $(DISK_ELFS) $(DISK_ICONS) \
   $(LYNX_CARD) docs/card/startup-selftest.txt tools/mkpiimage.py tools/mksd.py
 	python3 tools/mkpiimage.py $(SELFTEST_IMG) --kernel $(SELFTEST_KERNEL) --firmware $(SELFTEST_FIRMWARE) --selftest \
 	  selftest=$(SELFTEST_ELF) selftest.icon=build/icons/selftest.icon \
-	  $(CARD_SPEC) $(BIN_SPEC) \
+	  $(DESKTOP_SPEC) $(BIN_SPEC) \
 	  $(foreach d,$(DISK_DOCS),$(d)=docs/card/$(d)) startup.txt=docs/card/startup-selftest.txt $(LYNX_SPEC)
 
 build/user/%.bin: build/user/%.elf

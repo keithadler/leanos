@@ -103,9 +103,12 @@ Edit the file, save with Ctrl+S and quit with Ctrl+Q. Back in the Shell, type
 - Pick a time zone in **Settings**: the menu bar, Clock and the Shell's `date` show the time there.
   The zone and the background you pick there are kept on the card (`settings.txt`).
 - Click the **globe** in the dock for Lynx, press `g`, and type an address, such as `en.wikipedia.org`.
-- Click the **pencil** in the dock, or `run kilo hi.txt` in the Shell: kilo edits that one file, and can reach its
-  own folder and the shared read-only tools in /bin: Ctrl+S saves, Ctrl+F finds, Ctrl+Q quits. kilo is an ordinary Unix program,
-  its source unchanged.
+- Open **Calculator** from the dock. Type `12.5*4=`, press Ctrl+C, click the **pencil** and
+  press Ctrl+V. **Editor** saves the result in `apps/edit/untitled.txt`. Drag to select text,
+  use Ctrl+F to find a word and Ctrl+Z to undo.
+- Open **Apps** and type **Calendar** to schedule an event. Select a day, press N, type a title
+  and press Return. **Paint** saves your drawing as `apps/paint/untitled.bmp`. Open it in
+  **Photos** by double-clicking the file in Files.
 - A program started by `run` gets its own folder, the files you name and read access to /bin: `run lua`,
   then `io.open("/welcome.txt")` is refused.
 - `run lynx` (without `-net`) and watch the network refuse it.
@@ -133,7 +136,7 @@ Edit the file, save with Ctrl+S and quit with Ctrl+Q. Back in the Shell, type
 - **A desktop** at your monitor's own size, up to 1920×1200 (a larger monitor gets the same shape, scaled up): windows you can drag, minimize, zoom and go through with
   Ctrl+O, a menu bar with the date and time in the time zone chosen in Settings, and a dock. Built-in apps: Files, Settings,
   Security and Apps (every program on the card, ten to a page; type to find one; Running,
-  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock (tty-clock), Calculator (bc), Web, Shell (dash) and Editor (kilo) from the SD card. It
+  or Ctrl+Q, lists what runs, and quits a program that hangs); the dock also keeps Clock (tty-clock), Calculator, Web, Shell (dash) and Editor from the SD card. It
   starts with a clear desktop; what opens at startup is a list on the SD card (`startup.txt`).
 - **Copy, cut and paste, by hand only**: Ctrl+C, Ctrl+X and Ctrl+V (or the Edit menu in
   the menu bar) from the programs that know how, and into the Shell and the C programs. The display server keeps the clipboard.
@@ -143,14 +146,15 @@ Edit the file, save with Ctrl+S and quit with Ctrl+Q. Back in the Shell, type
   anything, and a program that does not know cut only copies. No program can read the
   clipboard, or put text on it, by asking.
 - **Opening files, by hand only**: Return or a double-click on a file in Files opens it in
-  its program (pictures in `view`, text in `kilo`; a program's own file starts it). Files
+  its program (pictures in Photos, text in Editor; a program's own file starts it). Files
   cannot start programs: the display server takes its request only right after your key or
   click in Files' window, with that window in front, and passes it to Apps, which starts the
   program and hands it that file. No other program can have a program started, or a file
   handed to one, by asking.
-- **Programs from the SD card**: `lynx` (the web browser), `kilo` (a text editor), `lua` (the Lua language),
-  `bc` (a calculator), `clock` (tty-clock) and `sh`. All are Unix programs, built from their
-  own unchanged source. (The tests boot a card with more on it: games, a paint program, attackers.)
+- **User-mode apps** load from the SD card. Editor (`edit`), Calculator (`calc`), Calendar
+  (`calendar`), Paint (`paint`) and Photos (`view`) draw their own windows in C. They use
+  the same file grants and display protocol as other programs. The card also includes
+  Lynx, Kilo, Lua, bc, tty-clock and dash. Try `run kilo hi.txt` for the terminal editor.
   Up to six run at once, each confined to its own memory, a window, its
   own folder, the files you hand it, read access to /bin, and the network only if you allow it.
 - **A Unix shell**: `sh` is dash, with 50 tools from sbase in `bin/` (`ls`, `grep`, `sed`, `sort`, `find`,

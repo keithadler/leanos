@@ -57,7 +57,7 @@ jobs:
       - name: Test Lynx against local HTTP and HTTPS servers
         run: JOBS=1 test/all.py web https
       - name: Tests in the emulated Pi, and of the drivers against model hardware
-        run: JOBS=2 test/all.py fpregs posix kilo lua bc tty-clock proc shell less bigcard screens sockets fuzz usb xhci genet net ssh files power spoof stackcheck piimage
+        run: JOBS=2 test/all.py fpregs posix desktop kilo lua bc tty-clock proc shell less bigcard screens sockets fuzz usb xhci genet net ssh files power spoof stackcheck piimage
       - name: Make the card image
         run: |
           tools/fetch-firmware.sh

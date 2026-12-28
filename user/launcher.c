@@ -662,6 +662,13 @@ static void start(struct launcher *st, struct line *l, int i, const char *file) 
     flush(l);
 }
 
+/* Older cards have only the terminal tools. A dock request can still start
+   those when the graphical app is absent. Explicit file grants stay exact. */
+static const char *dock_program(struct launcher *st, const char *name) {
+    for (int i = 0; i < st->n; i++) if (same(name, st->p[i].name)) return name;
+    return same(name, "calc") ? "bc" : same(name, "edit") ? "kilo" : name;
+}
+
 /* Start the card program called `name`, if the card has it, given `file` ("": none). */
 static void start_named(struct launcher *st, struct line *l, const char *name, const char *file) {
     for (int i = 0; i < st->n; i++) {
@@ -1151,7 +1158,7 @@ __attribute__((section(".text.start"))) void _start(void) {
     refilter(st);
     if (asked[0]) {
         if (asked[0] != '@') {
-            start_named(st, &l, asked, file);
+            start_named(st, &l, pend.x[1] == 1 ? asked : dock_program(st, asked), file);
             exit_task();
         }
         long n = fs_read(&st->fs, "startup.txt");
@@ -1202,7 +1209,7 @@ __attribute__((section(".text.start"))) void _start(void) {
                 save_prefs(st, &l);
             else if (name[0] == '@' && name[1] == 'o' && name[2] == 'p' && name[3] == 'e' && name[4] == 'n' && !name[5])
                 open_asked(st, &l);                /* from Files, through the display */
-            else start_named(st, &l, name, "");
+            else start_named(st, &l, dock_program(st, name), "");
             continue;
         }
         if (st->view == RUNNING) {
