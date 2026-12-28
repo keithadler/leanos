@@ -119,7 +119,9 @@ button { font: inherit; padding: 6px 16px; border-radius: 6px; border: 1px solid
 button:disabled { opacity: .5; cursor: default; }
 #status { color: var(--dim); }
 .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-.screen { background: #000; border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+.viewport { overflow: auto; max-width: %SCREEN_W%px; }
+.viewport.native .screen { width: %SCREEN_W%px; height: %SCREEN_H%px; }
+.screen { background: #000; outline: 1px solid var(--line); border-radius: 8px; overflow: hidden;
           aspect-ratio: %SCREEN_W% / %SCREEN_H%; position: relative; max-width: %SCREEN_W%px; }
 #vnc { position: absolute; inset: 0; }
 #input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0;
@@ -136,9 +138,9 @@ pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8p
 <h1>leanos</h1>
 <p class="sub">QEMU's Raspberry Pi 4 running build/kernel8.img on this Mac, with no window of its own.
 The screen is live: click it, then type or drag windows. Refresh the page to build and boot the newest leanos.</p>
-<div class="bar"><button id="boot">Boot</button><button id="stop" disabled>Stop</button><span id="status">Ready</span></div>
+<div class="bar"><button id="boot">Boot</button><button id="stop" disabled>Stop</button><button id="zoom">Actual size</button><span id="status">Ready</span></div>
 <div class="panes">
-  <div class="screen"><div id="vnc"></div><textarea id="input" aria-label="The Pi's screen: click it to type" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><div class="off" id="off">Not running</div></div>
+  <div class="viewport"><div class="screen"><div id="vnc"></div><textarea id="input" aria-label="The Pi's screen: click it to type" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><div class="off" id="off">Not running</div></div></div>
   <pre id="out"></pre>
 </div>
 </main>
@@ -195,6 +197,13 @@ function boot() {
 /* Keys and mouse on the screen become bytes on the Pi's serial line: plain bytes for keys,
    ESC 'm' kind xxx yyy for the mouse (see user/input.c). Sent in order, one request at a time. */
 const inputEl = document.getElementById('input');
+const viewport = document.querySelector('.viewport'), zoom = document.getElementById('zoom');
+zoom.onclick = () => {
+  const native = viewport.classList.toggle('native');
+  zoom.textContent = native ? 'Fit to window' : 'Actual size';
+  viewport.scrollLeft = 0;  // the first window opens at the top left
+  inputEl.focus({preventScroll: true});
+};
 let sendQueue = Promise.resolve();
 function sendBytes(str) {
   const id = bootId;
@@ -207,7 +216,7 @@ function mouse(kind, e) {
   sendBytes('\x1bM' + kind + pad4(Math.min(%SCREEN_W% - 1, x)) + pad4(Math.min(%SCREEN_H% - 1, y)));
 }
 let lastMove = 0, pendingMove = null;
-inputEl.addEventListener('mousedown', (e) => { inputEl.focus(); mouse('d', e); e.preventDefault(); });
+inputEl.addEventListener('mousedown', (e) => { inputEl.focus({preventScroll: true}); mouse('d', e); e.preventDefault(); });
 inputEl.addEventListener('mouseup', (e) => mouse('u', e));
 inputEl.addEventListener('mousemove', (e) => {
   const now = performance.now();
@@ -216,7 +225,7 @@ inputEl.addEventListener('mousemove', (e) => {
 });
 /* Text arrives through the field's input events, so typing, pasting and input methods all
    work; Enter, Backspace and Tab come from the key events. A line break inside text (pasted
-   lines) is a Return too. Ctrl+C and Ctrl+V are leanos's copy and paste, and Ctrl+O its next
+   lines) is a Return too. Ctrl+letter sends its control byte. Ctrl+C and Ctrl+V are copy and paste, and Ctrl+O the next
    window (bytes 3, 22 and 15, as a serial terminal sends them); the host's own paste (Cmd+V
    on a Mac) types its text. */
 inputEl.addEventListener('keydown', (e) => {
@@ -224,8 +233,8 @@ inputEl.addEventListener('keydown', (e) => {
   const moves = {ArrowUp: '[A', ArrowDown: '[B', ArrowRight: '[C', ArrowLeft: '[D', Home: '[H', End: '[F',
                  Delete: '[3~', PageUp: '[5~', PageDown: '[6~'};
   const k = e.key.toLowerCase();
-  if (e.ctrlKey && !e.metaKey && !e.altKey && (k === 'c' || k === 'v' || k === 'o')) {
-    sendBytes(k === 'c' ? '\x03' : k === 'v' ? '\x16' : '\x0f'); e.preventDefault();
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[a-z]$/.test(k)) {
+    sendBytes(String.fromCharCode(k.charCodeAt(0) - 96)); e.preventDefault();
   }
   else if (moves[e.key]) { sendBytes('\x1b' + moves[e.key]); e.preventDefault(); }
   else if (e.key === 'Enter') { sendBytes('\r'); e.preventDefault(); }

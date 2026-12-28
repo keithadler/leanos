@@ -1,19 +1,28 @@
-# What the shell reads when it starts (ENV). It has no way to clear the window of its own.
+# Interactive dash only. Keep $PWD literal until dash renders each prompt.
+esc=$(printf '\033')
+PS1="$esc[96m"'$PWD'"$esc[0m $esc[95m>$esc[0m "
+PS2="$esc[95m  >$esc[0m "
+unset esc
 clear() { printf '\033[2J\033[H'; }
 alias ll='ls -l'
 export PAGER=less
+
 help() {
-    cat <<'END'
-Files     ls cat cp mv rm mkdir rmdir find du df ed; cd and pwd
-Text      grep sed sort uniq wc head tail cut tr; join them with |, and
-          send what they print to a file with >
-Programs  run NAME [FILE...] starts one in its own window, with those files
-          ps lists what runs, stop SLOT ends it; kilo, lua and bc run here
-Read      less FILE, or a command | less: space for a page more, /word
-          finds, q leaves
-Network   ip, ping HOST, get URL [FILE], ntp; lynx is in the dock
-          ssh USER@HOST signs in to another computer
-Time      date, cal
-guide.txt says more: less /guide.txt
-END
+    printf '\n  \033[97mShell commands\033[0m                         \033[36mless /guide.txt\033[0m for the full guide\n\n'
+    printf '  \033[96m%-10s\033[0m%s\n' \
+        Files    'pwd  cd  ls  ll  cat  cp  mv  rm  mkdir  rmdir  find  du  df' \
+        Text     'grep  sed  sort  uniq  wc  head  tail  cut  tr  ed' \
+        Read     'less FILE    Space advances, / searches, q quits' \
+        Apps     'run NAME [FILE...] opens a window. Try run kilo' \
+        Tools    'kilo  lua  bc  date  cal' \
+        Jobs     'ps  stop SLOT  jobs  fg    Ctrl+C interrupts a command' \
+        Network  'ip  ping HOST  get URL [FILE]  ntp  ssh USER@HOST' \
+        Keys     'Tab completes a name. Up and Down recall commands.' \
+        Scroll   'Page Up and Page Down browse output. Ctrl+L clears the view.'
+    printf '\n  \033[95mTry\033[0m   ls /bin | sort | less       date > today.txt\n\n'
 }
+
+# A compact L in terminal cells. It scrolls away with the rest of the output.
+printf '\n  \033[106m  \033[0m       \033[97mLeanOS\033[0m  \033[36m/  Shell\033[0m\n'
+printf '  \033[46m  \033[0m       \033[96mhelp\033[0m  commands     \033[96mps\033[0m  processes     \033[96mls\033[0m  files\n'
+printf '  \033[44m  \033[104m  \033[105m  \033[0m   \033[95mTab\033[0m   complete     \033[95mUp\033[0m  history       \033[95mPgUp\033[0m  scroll\n\n'

@@ -96,6 +96,9 @@ Shell
                                             in the other computer's ~/.ssh/authorized_keys
   Only ip, ping, get, ntp and ssh may use the network from the shell.
   Up, Down  the lines typed before; Left, Right, Home, End move in this one
+  Tab       complete a command in /bin or a simple file or folder name
+  PgUp/Dn   browse the last 256 lines at the prompt. Typing returns to the prompt.
+  Ctrl+L    move the prompt and the line being edited to the top
   Ctrl+C    stop what runs; Ctrl+D or exit ends the shell
   command & runs it in the background; jobs lists those, fg brings one back
   Six programs from the card run at once, the shell and each command it runs among

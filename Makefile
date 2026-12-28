@@ -230,7 +230,7 @@ POSIX := build/posix/leanos.o $(MUSL) user/posix/posix.ld user/posix/image.ld to
 MKPOSIX := LLVM=$(LLVM) LD=$(LD) tools/mkposix.sh
 $(MUSL): tools/mkmusl.sh $(shell find third_party/musl user/posix/arch -type f)
 	tools/mkmusl.sh $(CC) $(LLVM)/llvm-ar
-build/posix/leanos.o: user/posix/leanos.c user/proc.h user/zone.h user/date.h user/app.h user/fs.h user/lib.h user/gfx.h user/assets.h build/user/font.h $(MUSL)
+build/posix/leanos.o: user/posix/leanos.c user/posix/screen.h user/proc.h user/zone.h user/date.h user/app.h user/fs.h user/lib.h user/gfx.h user/assets.h build/user/font.h $(MUSL)
 	@mkdir -p build/posix
 	$(CC) $(POSIX_CFLAGS) -Wall -Werror -Wno-unused-function -Ibuild/user -Ibuild/musl/arch/aarch64 -c $< -o $@
 build/progs/cproc.elf: user/progs/cproc.c $(POSIX)

@@ -61,8 +61,7 @@
 #include <time.h>
 #include "kstat.h"
 
-#define COLS 80
-#define ROWS 24
+#include "screen.h"
 #define CW 7
 #define CH 16
 #define PADX 6
@@ -97,7 +96,8 @@ _Static_assert(PAGE(2048 + WIN_AT + WIN_PAGES) == 0x8091d000, "where posix.ld pu
 #define HIST_LINE 256
 #define INPUT 4600                              /* a whole paste, and some keys */
 
-struct cell { unsigned char c, fg, bg, bold; };
+extern struct scrollback __leanos_history __attribute__((weak));
+#define HISTORY (&__leanos_history)
 enum { T_FREE, T_TTY, T_FILE, T_DIR, T_SOCK, T_PIPE, T_NULL, T_LOG };
 struct file { int type, refs, flags; u64 off; char path[FS_PATH_MAX + 1]; int obj; };   /* a socket's path: host:port */
 
@@ -277,10 +277,13 @@ static unsigned color(unsigned c) {
 static void draw_row(int y) {
     struct surface *s = &S.win;
     int top = PADY + y * CH;
+    int back = HISTORY ? HISTORY->offset : 0;
+    struct cell *row = y < back ? HISTORY->row[(HISTORY->next + BACK_ROWS + y - back) % BACK_ROWS]
+                                : S.cell[y - back];
     for (int x = 0; x < COLS; x++) {
-        struct cell *c = &S.cell[y][x];
+        struct cell *c = &row[x];
         unsigned fg = color(c->fg + (c->bold && c->fg < 8 ? 8 : 0)), bg = color(c->bg);
-        if (x == S.x && y == S.y && !S.hide) { unsigned t = fg; fg = bg; bg = t; }
+        if (!back && x == S.x && y == S.y && !S.hide) { unsigned t = fg; fg = bg; bg = t; }
         fill(s, PADX + x * CW, top, CW, CH, bg);
         if (c->c > 32) {
             char one[2] = {(char)c->c, 0};
@@ -307,6 +310,13 @@ static void blank(int y, int x0, int x1) {
 static void shift(int y0, int y1, int n) {
     int h = y1 - y0, k = n < 0 ? -n : n;
     if (k > h) k = h;
+    if (HISTORY && !S.alt.on && !y0 && y1 == ROWS && n > 0) {
+        for (int i = 0; i < k; i++) {
+            memcpy(HISTORY->row[HISTORY->next], S.cell[i], sizeof S.cell[i]);
+            HISTORY->next = (HISTORY->next + 1) % BACK_ROWS;
+            if (HISTORY->count < BACK_ROWS) HISTORY->count++;
+        }
+    }
     for (int i = 0; i < h; i++) {
         int y = n < 0 ? y1 - 1 - i : y0 + i;
         if (i < h - k) { memcpy(S.cell[y], S.cell[n < 0 ? y - k : y + k], sizeof S.cell[y]); S.touched |= 1u << y; }
@@ -593,6 +603,7 @@ static long tty_write(const unsigned char *b, u64 n) {
         return (long)n;
     }
     open_window();
+    if (HISTORY && HISTORY->offset) { HISTORY->offset = 0; S.touched = ~0u; }
     S.printed = 1;
     for (u64 i = 0; i < n; i++) put(b[i]);
     draw();
@@ -739,14 +750,89 @@ static void line_keep(void) {
     strcpy(L.past[L.npast++ % NHIST], (char *)L.b);
 }
 
+/* Complete a simple unquoted word. Insert only shell-safe names, never evaluate
+   input or run a command. Ambiguous names extend only as far as they agree. */
+static int name_of(const char *from, char to[FS_PATH_MAX + 1]);
+static void complete_word(void) {
+    int start = L.pos;
+    if (start < L.len && L.b[start] != ' ') return;
+    while (start && L.b[start - 1] != ' ') start--;
+    int len = L.pos - start;
+    if (!len || len > FS_PATH_MAX) return;
+    char word[FS_PATH_MAX + 1], dir[FS_PATH_MAX + 1];
+    memcpy(word, L.b + start, (size_t)len);
+    word[len] = 0;
+    const char *safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-+";
+    char *base = strrchr(word, '/');
+    if (base) {
+        *base++ = 0;
+        if (!name_of(*word ? word : "/", dir)) return;
+    } else {
+        base = word;
+        strcpy(dir, start ? S.cwd : "bin");
+    }
+    int prefix = (int)strlen(base), matches = 0, common = 0;
+    char suffix[FS_NAME_MAX + 2];
+    for (u64 off = 0, total = 0;;) {
+        long got = fs_list_dir(&S.fs, dir, off, &total);
+        if (got <= 0) return;
+        const struct fs_entry *e = fs_entries(&S.fs);
+        for (long i = 0; i < got; i++) {
+            const char *name = e[i].name;
+            if ((*name == '.' && *base != '.') || strncmp(name, base, (size_t)prefix)) continue;
+            if (name[strspn(name, safe)]) continue;
+            const char *rest = name + prefix;
+            if (!matches++) {
+                strcpy(suffix, rest);
+                common = (int)strlen(rest);
+                if (e[i].kind == FS_DIR) suffix[common++] = '/';
+            } else {
+                int k = 0;
+                while (k < common && rest[k] == suffix[k]) k++;
+                common = k;
+            }
+        }
+        off += (u64)got;
+        if (off >= total) break;
+    }
+    if (matches == 1 && L.pos == L.len && (!common || suffix[common - 1] != '/')) suffix[common++] = ' ';
+    if (!common || L.len + common > LINE_MAX_ - 2) return;
+    int at = L.pos;
+    memmove(L.b + at + common, L.b + at, (size_t)(L.len - at));
+    memcpy(L.b + at, suffix, (size_t)common);
+    L.len += common;
+    L.pos += common;
+    line_show(at);
+}
+
 /* One key of it. 1 the line is done, 2 the input is at its end. `mine`: it is for this program, not
    for a child, and the arrows bring its lines back. */
 static int line_key(int c, int mine) {
+    int shell = mine && HISTORY && !S.alt.on && (S.tio.c_lflag & ECHO);
     if (c == 27) {
         if (!S.ilen || (c = next_in()) != '[') return 0;
         int n = 0;
         while (S.ilen && (c = next_in()) < '@') if (c >= '0' && c <= '9') n = c - '0';
+        if (shell && c == '~' && (n == 5 || n == 6)) {
+            /* Two rows overlap so you can keep your place. */
+            HISTORY->offset = clamp(HISTORY->offset + (n == 5 ? ROWS - 2 : 2 - ROWS), HISTORY->count);
+            S.touched = ~0u;
+            draw();
+            return 0;
+        }
         c = c == 'A' ? 16 : c == 'B' ? 14 : c == 'C' ? 6 : c == 'D' ? 2 : c == 'H' ? 1 : c == 'F' ? 5 : c == '~' && n == 3 ? 256 : 0;
+    }
+    if (shell && HISTORY->offset) {
+        HISTORY->offset = 0;
+        S.touched = ~0u;
+        draw();
+    }
+    if (shell && c == 9) { complete_word(); return 0; }
+    if (shell && c == 12) {
+        if (L.y0 > 0) shift(0, ROWS, L.y0);
+        L.y0 = 0;
+        line_show(0);
+        return 0;
     }
     if (c == 4 && !L.len) return 2;
     if (c == 4) c = 256;

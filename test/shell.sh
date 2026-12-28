@@ -92,6 +92,9 @@ def interrupt_sleep(marker):
 
 steps = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: opened"), pause(0.5),
          b"cd; . ./t.sh > out 2> err; echo done ${bad-well} >> out; exec 3> mark; sh -c 'exit 9'\r", wait_for("sh: exit 9"), pause(0.5),
+         b"una\t>> keys\r", pause(0.6),
+         b"echo /bin/unam\t>> keys\r", pause(0.5),
+         b"echo kept\x0c\x1b[5~\x1b[6~ >> keys\r", pause(0.5),
          b"echo foreground > /dev/log; sleep 60\r", *interrupt_sleep("sh: foreground"),
          # The terminal handles EV_COPY as Ctrl-C without sending clipboard data.
          # Let the display's 2 s copy request expire on the guest clock before the next one.
@@ -118,7 +121,10 @@ echo "$out" | grep -q "PANIC" && fail "kernel panicked"
 python3 test/cardfile.py "$card" apps/sh/out > "$T/shell-out.txt" || fail "no output from the script"
 [ "$(cat "$T/shell-out.txt")" = "done well" ] || { cat "$T/shell-out.txt"; fail "the script"; }
 keys=$(python3 test/cardfile.py "$card" apps/sh/keys)
-[ "$keys" = "130
+[ "$keys" = "leanos
+/bin/uname
+kept
+130
 130 loop
 one two
 one two
