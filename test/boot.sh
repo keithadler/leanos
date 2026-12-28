@@ -16,6 +16,9 @@ echo "$axioms" | grep -v "depends on axioms: \[\(propext\|Classical.choice\|Quot
   | grep -v "does not depend on any axioms$" | grep -q . && fail "unexpected axiom: $axioms"
 echo "ok: $(echo "$axioms" | wc -l | tr -d ' ') theorems rest only on Lean's standard axioms"
 
+# QEMU's clock includes time the host spends on other work. Measure the median
+# of three independent drags. Every boot must pass all transcript and pixel checks.
+check_boot() {
 rm -f "$T/screen.ppm" "$T/screen.png" "$T/logo.ppm" "$T/logo.png" "$T/console.ppm" "$T/console.png"
 # Boot, wait for the desktop to settle, start the shell from the dock, type "Hi!" into
 # it, drag its window by its title bar, then capture the screen (test/run.py, DEMO_STEPS).
@@ -158,13 +161,12 @@ expected_boot=$(printf '%s\n' "leanos © 2026 Keith Adler" \
 [ "$(echo "$out" | grep -c "^leanos: \[")" = 13 ] || fail "a boot step printed twice"
 echo "ok: the 13 boot steps are announced in order, each before it runs, the last before any task"
 
-# Drawing speed: each timing is reported, and a drag frame stays well under the 35 ms it
-# took before drawing was reworked (the bound is loose: QEMU shares this machine).
+# Require actual frames, even when the final window position is correct.
 for what in "a full redraw took" "a click on a window redrew in" "the drag drew"; do
   echo "$timing" | grep -q "^display: $what" || fail "no timing for: $what"
 done
-frame_ms=$(echo "$timing" | sed -n 's/^display: the drag drew [0-9]* frames, \([0-9]*\)\..* ms each$/\1/p')
-[ -n "$frame_ms" ] && [ "$frame_ms" -lt 20 ] || fail "a drag frame took $frame_ms ms"
+frame_ms=$(echo "$timing" | sed -n 's/^display: the drag drew [1-9][0-9]* frames, \([0-9]*\.[0-9]\) ms each$/\1/p')
+[[ "$frame_ms" =~ ^[0-9]+[.][0-9]$ ]] || fail "missing or invalid drag timing: $timing"
 echo "ok: drawing speed: $(echo "$timing" | sed 's/^display: //' | paste -sd ';' - | sed 's/;/; /g')"
 
 # The screens themselves.
@@ -221,3 +223,14 @@ assert light > 20, ("typed text", light)
 assert max(at(248, 548)) > 120, ("the Files icon in the dock", at(248, 548))
 print("ok: the boot console, the boot screen, the desktop, the dock, the typed word and the moved window are on screen; mallory's write never landed")
 PY
+}
+
+samples=()
+for run in 1 2 3; do
+  echo "boot $run of 3"
+  check_boot
+  samples+=("$frame_ms")
+done
+median=$(printf '%s\n' "${samples[@]}" | LC_ALL=C sort -n | sed -n '2p')
+[ "${median%.*}" -lt 20 ] || fail "median drag frame took $median ms (samples: ${samples[*]})"
+echo "ok: median drag frame $median ms (samples: ${samples[*]})"

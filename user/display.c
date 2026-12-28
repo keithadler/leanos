@@ -893,7 +893,8 @@ static long opaque_part(const struct win *w, int x0, int y0, int x1, int y1, int
     return best;
 }
 
-/* Draw what is in the clip from window z[from] up: background and bar only if from is 0. */
+/* Start at the desktop (-1) or at an opaque window. Even z[0] hides the desktop
+   where it is opaque, which matters when dragging the only open window. */
 static void draw_layers(struct state *st, int from) {
     struct surface *s = &st->screen;
     if (st->scene != SCENE_DESKTOP) {
@@ -901,9 +902,10 @@ static void draw_layers(struct state *st, int from) {
         else off_screen(st);
         return;
     }
-    if (from == 0) {
+    if (from < 0) {
         background(st);
         if (s->cy0 < BAR_H + 1) top_bar(st);
+        from = 0;
     }
     for (int i = from; i < st->nz; i++) {
         struct win *wn = &st->win[st->z[i]];
@@ -959,7 +961,7 @@ static void band_out(struct state *st, int x0, int y0, int x1, int y1, int strid
     }
 }
 
-/* Draw (x0, y0)-(x1, y1) from window z[from] up (draw_layers), a band at a time. */
+/* Draw the layers selected by composite_depth, a band at a time. */
 static void composite_from(struct state *st, int x0, int y0, int x1, int y1, int from) {
     struct surface *s = &st->screen;
     if (st->scene == SCENE_DESKTOP && y1 > DOCK_Y - 40) {   /* the dock is drawn (draw_layers) */
@@ -1000,7 +1002,7 @@ static void composite_depth(struct state *st, int x0, int y0, int x1, int y1, in
         }
     }
     if (top < 0) {
-        composite_from(st, x0, y0, x1, y1, 0);
+        composite_from(st, x0, y0, x1, y1, -1);
         return;
     }
     composite_from(st, o[0], o[1], o[2], o[3], top);
