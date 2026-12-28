@@ -22,6 +22,25 @@ could let that editor overwrite another program. **LeanOS puts proof effort into
 rules that every program depends on**, including when a program deliberately tries
 to break them.
 
+```mermaid
+flowchart TB
+    U["User space · C<br/>Apps, servers and drivers"]
+    M["Machine layer · C and AArch64 assembly<br/>Handle traps, install page tables and switch tasks"]
+    subgraph P["Kernel proof boundary"]
+        K["Kernel decisions · Lean 4<br/>Check capabilities, compute mappings and pick the next task"]
+    end
+    U -->|System call| M
+    M -->|State and arguments| K
+    K -->|New state and actions| M
+    M -->|Resume a task| U
+    style P fill:#e6f5ef,stroke:#13735a,stroke-width:2px,color:#103e32
+    style K fill:#ffffff,stroke:#13735a,color:#103e32
+```
+
+The [kernel proofs](TRUST.md) cover properties of the Lean decisions inside the
+box. They stop where the machine layer carries out those decisions. User-space
+code also sits outside the box, including the servers that enforce file permissions.
+
 Consider what happens when you type `run kilo hi.txt` in the Shell. The Shell can
 access the whole card. The editor should be able to save `hi.txt` without inheriting
 that same access.
