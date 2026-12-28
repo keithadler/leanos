@@ -202,6 +202,11 @@ def wait_for(prefix, times=1):
     return ("wait", prefix, times)
 
 
+def wait_after(marker, pattern):
+    """Wait for a serial line matching a regex after a unique marker line."""
+    return ("after", marker, re.compile(pattern))
+
+
 def pause(seconds):
     """A step that types nothing for that long (for what must happen late)."""
     return ("sleep", seconds)
@@ -380,6 +385,13 @@ def boot(timeout=30, on_line=print, on_screen=None, steps=(), until=None, snaps=
                             ppm = os.path.join(SCRATCH, chunk[1] + ".ppm")
                             qmp.cmd("screendump", filename=ppm)
                             ppm_to_png(ppm, os.path.join(SCRATCH, chunk[1] + ".png"))
+                            continue
+                        if isinstance(chunk, tuple) and chunk[0] == "after":
+                            _, marker, pattern = chunk
+                            with cond:
+                                cond.wait_for(lambda: marker in seen and any(
+                                    pattern.match(line) for line in seen[seen.index(marker) + 1:]),
+                                    timeout=max(0, deadline[0] - time.monotonic()))
                             continue
                         if isinstance(chunk, tuple):
                             with cond:

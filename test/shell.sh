@@ -82,11 +82,19 @@ PY
 out=$(python3 - "$card" <<'PY'
 import sys
 sys.path.insert(0, "test")
-from run import boot, mouse, wait_for, pause, snap, DOCK
+from run import boot, mouse, wait_for, wait_after, pause, snap, DOCK
 steps = [mouse("d", *DOCK["Shell"]), mouse("u", *DOCK["Shell"]), wait_for("sh: opened"), pause(0.5),
          b"cd; . ./t.sh > out 2> err; echo done ${bad-well} >> out; exec 3> mark; sh -c 'exit 9'\r", wait_for("sh: exit 9"), pause(0.5),
-         b"sleep 60\r", pause(1), b"\x03", pause(0.7), b"echo $? >> keys\r", pause(0.7),
-         b"while :; do echo x; done\r", pause(1), b"\x03", pause(0.7), b"echo $? loop >> keys\r", pause(0.7),
+         # Ctrl-C clears queued input. Wait for sleep to exec before interrupting it,
+         # and for it to exit before typing the command that records its status.
+         b"echo foreground > /dev/log; sleep 60\r",
+         wait_after("sh: foreground", r"proc: process \d+ became another program,"),
+         b"\x03", wait_after("sh: foreground", r"proc: process \d+ ended,"),
+         # The terminal handles EV_COPY as Ctrl-C without sending clipboard data.
+         # Let the display's 2 s copy request expire on the guest clock before the next one.
+         b"echo $? >> keys; sleep 3; echo recorded > /dev/log\r", wait_for("sh: recorded"),
+         b"while :; do echo x; done\r", pause(1), b"\x03", pause(0.7),
+         b"echo $? loop >> keys; sleep 3; echo looped > /dev/log\r", wait_for("sh: looped"),
          b"echo one two >> keyx\x1b[D\x7fys\x1b[C\x7f\r", pause(0.7), b"\x1b[A\r", pause(0.7),       # keyx -> keys; again
          b"echo gone\x15echo a b\x17c >> keys\r", pause(0.7),
          # Ctrl-C only once the job is in the background, or it is the shell's to stop, as in any Unix
