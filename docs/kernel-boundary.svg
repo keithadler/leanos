@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="376" viewBox="0 0 560 376" role="img" aria-labelledby="title desc">
+  <title id="title">How LeanOS handles a system call</title>
+  <desc id="desc">C and assembly pass the caller's state and arguments to the Lean kernel. Only the Lean decisions are inside the kernel proof boundary. The machine layer applies the result and resumes a task.</desc>
+  <style>
+    text { font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #dbe7f4 }
+    .heading { font-size: 19px; font-weight: 600; fill: white }
+    .label { font-size: 15px; fill: #bfcee1 }
+    .boundary { font-size: 15px; font-weight: 600; fill: #83f5cf }
+  </style>
+  <rect x="1" y="1" width="558" height="374" rx="16" fill="#101c2c" stroke="#475d76"/>
+  <g fill="#1e3047" stroke="#617c99">
+    <rect x="22" y="20" width="516" height="70" rx="9"/>
+    <rect x="22" y="138" width="516" height="70" rx="9"/>
+  </g>
+  <rect x="22" y="256" width="516" height="100" rx="9" fill="#103a37" stroke="#59dcaf" stroke-width="2"/>
+  <g stroke="#b5c9e1" stroke-width="2" fill="none">
+    <path d="M118 90v44m-6-7 6 7 6-7M442 138V94m-6 7 6-7 6 7"/>
+    <path d="M118 208v44m-6-7 6 7 6-7M442 256v-44m-6 7 6-7 6 7"/>
+  </g>
+  <g text-anchor="middle">
+    <text class="heading" x="280" y="49">User space · C</text>
+    <text x="280" y="73">Apps, servers and drivers</text>
+    <text class="heading" x="280" y="167">Machine layer · C and AArch64 assembly</text>
+    <text x="280" y="191">Handle traps, install page tables and switch tasks</text>
+    <text class="boundary" x="280" y="282">Kernel proof boundary</text>
+    <text class="heading" x="280" y="309">Kernel decisions · Lean 4</text>
+    <text x="280" y="334">Check permissions, compute mappings and pick a task</text>
+  </g>
+  <text class="label" x="132" y="119">System call</text>
+  <text class="label" x="428" y="119" text-anchor="end">Resume a task</text>
+  <text class="label" x="132" y="237">State and arguments</text>
+  <text class="label" x="428" y="237" text-anchor="end">New state and actions</text>
+</svg>

@@ -11,7 +11,7 @@ gets CPU time. The proofs cover the same Lean functions that compile into the bo
 [Architecture](docs/ARCHITECTURE.md) · [Trust assumptions](TRUST.md) · [Roadmap](ROADMAP.md)
 
 > **Prototype** — LeanOS boots and runs in QEMU on an emulated Raspberry Pi 4.
-> The SD card image builds and passes offline checks. A physical Pi 4 boot is still untested.
+> The SD card image builds and passes offline checks. Booting on a physical Pi 4 remains untested.
 
 ![LeanOS desktop with the Shell, Clock and Files open](docs/screen.png)
 
@@ -22,24 +22,13 @@ could let that editor overwrite another program. **LeanOS puts proof effort into
 rules that every program depends on**, including when a program deliberately tries
 to break them.
 
-```mermaid
-flowchart TB
-    U["User space · C<br/>Apps, servers and drivers"]
-    M["Machine layer · C and AArch64 assembly<br/>Handle traps, install page tables and switch tasks"]
-    subgraph P["Kernel proof boundary"]
-        K["Kernel decisions · Lean 4<br/>Check capabilities, compute mappings and pick the next task"]
-    end
-    U -->|System call| M
-    M -->|State and arguments| K
-    K -->|New state and actions| M
-    M -->|Resume a task| U
-    style P fill:#e6f5ef,stroke:#13735a,stroke-width:2px,color:#103e32
-    style K fill:#ffffff,stroke:#13735a,color:#103e32
-```
+<p align="center">
+  <img src="docs/kernel-boundary.svg" alt="A system call passes through C and assembly to Lean 4. The kernel proofs cover Lean decisions. The machine layer applies them and resumes a task.">
+</p>
 
-The [kernel proofs](TRUST.md) cover properties of the Lean decisions inside the
-box. They stop where the machine layer carries out those decisions. User-space
-code also sits outside the box, including the servers that enforce file permissions.
+The [kernel proofs](TRUST.md) cover decisions such as which pages a task may map.
+They stop at the handoff to the machine layer. User-space servers also sit outside
+the proof boundary, including the server that enforces file permissions.
 
 Consider what happens when you type `run kilo hi.txt` in the Shell. The Shell can
 access the whole card. The editor should be able to save `hi.txt` without inheriting
