@@ -16,6 +16,8 @@ echo "$axioms" | grep -v "depends on axioms: \[\(propext\|Classical.choice\|Quot
   | grep -v "does not depend on any axioms$" | grep -q . && fail "unexpected axiom: $axioms"
 echo "ok: $(echo "$axioms" | wc -l | tr -d ' ') theorems rest only on Lean's standard axioms"
 
+lake env lean test/FileAccess.lean || fail "file access policy examples"
+
 # QEMU's clock includes time the host spends on other work. Measure the median
 # of three independent drags. Every boot must pass all transcript and pixel checks.
 check_boot() {

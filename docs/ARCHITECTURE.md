@@ -32,7 +32,7 @@ decides. Nothing relies on a task being well behaved.
 | The Lean kernel: every decision about who may touch what, and who runs next | [LeanOS/Kernel.lean](../LeanOS/Kernel.lean), [LeanOS/Manifest.lean](../LeanOS/Manifest.lean) | Lean 4, compiled to C | Yes: [LeanOS/Proofs.lean](../LeanOS/Proofs.lean) and the other proof files |
 | The machine layer: boot, traps, page tables, interrupts, the four cores, the SD card, the firmware's mailbox, PCIe | [arch/](../arch) | C and AArch64 assembly | No: trusted |
 | The runtime shim: what compiled Lean code needs (allocator, reference counts, arrays) | [rt/runtime.c](../rt/runtime.c), [rt/libc.c](../rt/libc.c) | C | No: trusted |
-| User space: servers, drivers, built-in apps, programs from the SD card | [user/](../user), [user/progs/](../user/progs) | C, at EL0 | No, but confined by the kernel |
+| User space: servers, drivers, built-in apps, programs from the SD card | [user/](../user), [user/progs/](../user/progs) | C and Lean 4 at EL0 | [File authorization](../LeanOS/FileAccessProofs.lean) is proved. The C implementation is trusted within each service’s authority. |
 
 ```mermaid
 flowchart TB
@@ -49,9 +49,9 @@ flowchart TB
     subgraph LEAN["Lean kernel: LeanOS/Kernel.lean (compiled in, proved)"]
         K["KState, capabilities, system calls, scheduler, page-table words"]
     end
-    subgraph SRV["Servers and drivers (EL0, trusted C, confined)"]
+    subgraph SRV["Servers and drivers (EL0, confined)"]
         DISP["display server, task 1"]
-        FS["file server, task 8"]
+        FS["file server, task 8 • C with Lean file policy"]
         USB["USB driver and network, task 17"]
         INP["input driver, task 4"]
     end
@@ -716,13 +716,27 @@ Operations ([user/fs.h](../user/fs.h)): 1 `LIST`, 2 `READ`, 3 `WRITE`, 4 `DELETE
 `GRANTS`, 12 `SPACE`; and for the process server alone 13 `INHERIT` (a child gets its parent's paths), 14
 `FOR` (which open slot it asks for from here on) and 15 `HAND` (share what that slot may reach itself). One request moves at most 16,128 bytes (`FS_CHUNK`).
 
-**Who reaches what** (`allowed` in fs.c, by badge): Files and Apps reach
-the whole card. A program in an open slot reaches only what was shared with its slot. Apps shares the
+**Who reaches what** is decided by [FileAccess.lean](../LeanOS/FileAccess.lean).
+Files and Apps reach the whole card. An open slot can read `bin/` and the programs
+under it. Other reads and all writes require a matching grant. Apps shares the
 whole card (the empty path) with one program, the shell, and what the shell starts in its place in the
 terminal inherits that. Files and Apps may `SHARE` a path with read and/or write, up to 8 per slot
 (`FS_GRANTS_PER_SLOT`: its folder `apps/NAME` and 7 more), and `UNSHARE` takes all of a
 slot's back. The process server has no reach of its own but `bin/`: it acts with the
 reach of the slot that asked it. Everything else is `FS_DENIED`, with nothing more said.
+
+**Where the proof stops.** The Makefile builds `LeanOS.FileAccess:c` before the
+manifest and links the resulting object only into `build/user/fs.elf`. The module
+does not import the kernel or its generated manifest. The C adapter supplies
+non-heap Lean byte arrays for 48 grant records and normalized paths. Each record
+has one byte for the slot, one for rights and 201 for a NUL-terminated path.
+The policy uses fixed-width arithmetic and bounded searches without allocation.
+
+`serve` calls `fs_authorize` for file operations and `fs_control` for grant and
+metadata requests. It passes the same path copies to `serve_op`. C owns grant
+storage, inheritance copies, directory traversal and all I/O. See the
+[policy theorems](../TRUST.md#file-access-in-user-space) and
+[protocol examples](../test/FileAccess.lean).
 
 **On the card**: a superblock, the journal (a header and up to 124 blocks), a bitmap of
 4 KiB clusters, inodes (12 direct clusters, one indirect, one double indirect), and
@@ -824,7 +838,7 @@ live in trusted C servers. The kernel proves what they rest on (a badge cannot b
 | Opening files | `on_open_with`, `on_pending` in display.c; `start` in [user/launcher.c](../user/launcher.c) | only Files, only with its window in front, within 2 s of the user's key or click in it, once per key or click; only Apps learns what to open, and gives the program its folder and that one file | TRUST.md, user/app.h | [test/open-with.sh](../test/open-with.sh) |
 | Force quit | Apps' Running view (launcher.c), `P_STOP` in [user/proc.c](../user/proc.c), answered only for a slot that has the whole card | `stop` needs a launch capability, which only the display, Apps and the process server hold (`only_launchers_stop`); Apps asks for confirmation | launcher.c's header | [test/force-quit.sh](../test/force-quit.sh), [test/kill.sh](../test/kill.sh) |
 | Window names | `on_icon` in display.c, `image_marked` and `image_add_icon` in user/elf.h | a name comes only from four executable pages of the program's own code run, starting with the loader's marker | TRUST.md | [test/spoof.sh](../test/spoof.sh) |
-| What a card program may open | `allowed` in [user/fs.c](../user/fs.c) | its folder and what was shared with its slot | TRUST.md, Known gaps | [test/fsfuzz.sh](../test/fsfuzz.sh), [test/grants.sh](../test/grants.sh) |
+| What a card program may open | [Lean policy](../LeanOS/FileAccess.lean) in [user/fs.c](../user/fs.c) | slot grants and read access under `bin/` | [Proof scope](../TRUST.md#file-access-in-user-space) | [test/fsfuzz.sh](../test/fsfuzz.sh), [test/grants.sh](../test/grants.sh) |
 | The desktop's settings | `on_set` in display.c | only Settings changes the time zone and background (Apps once at boot, from `settings.txt`) | TRUST.md | [test/timezone.sh](../test/timezone.sh) |
 | The network for card programs | the USB driver's allow table ([user/net.h](../user/net.h)) | answered only for the program hash allowed in that slot | user/net.h | [test/web.sh](../test/web.sh) |
 

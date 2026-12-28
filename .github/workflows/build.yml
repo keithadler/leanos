@@ -51,6 +51,8 @@ jobs:
       # Both measure guest timing. Avoid running another emulator alongside them.
       - name: Check proof axioms, boot and hardware self-test
         run: JOBS=1 test/all.py boot selftest
+      - name: Exercise file grants and the file server across reboots
+        run: JOBS=1 test/all.py grants fsfuzz
       # HTTPS already boots three guests in parallel.
       - name: Test Lynx against local HTTP and HTTPS servers
         run: JOBS=1 test/all.py web https

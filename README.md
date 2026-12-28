@@ -23,12 +23,12 @@ rules that every program depends on**, including when a program deliberately tri
 to break them.
 
 <p align="center">
-  <img src="docs/kernel-boundary.svg" alt="A system call passes through C and assembly to Lean 4. The kernel proofs cover Lean decisions. The machine layer applies them and resumes a task.">
+  <img src="docs/kernel-boundary.svg" alt="C and assembly carry out Lean kernel decisions. A separate Lean policy checks file access inside the C file server.">
 </p>
 
 The [kernel proofs](TRUST.md) cover decisions such as which pages a task may map.
-They stop at the handoff to the machine layer. User-space servers also sit outside
-the proof boundary, including the server that enforces file permissions.
+One user-space service uses the same approach. The file server calls a small
+[Lean policy](LeanOS/FileAccess.lean) before its C code touches a file.
 
 Consider what happens when you type `run kilo hi.txt` in the Shell. The Shell can
 access the whole card. The editor should be able to save `hi.txt` without inheriting
@@ -38,10 +38,15 @@ that same access.
    editor's request. The Lean theorem
    [`file_server_knows_the_sender`](LeanOS/Proofs.lean) proves that the editor
    cannot present itself as the Shell, regardless of the system calls it makes.
-2. **May it write this file?** The [file server](user/fs.c) uses that badge to
-   look up the program's grants. Its C function `allowed` checks the path and
-   requested rights. [Tests](test/grants.sh) exercise this policy. A bug here
-   could still expose files even if the kernel always identifies the caller correctly.
+2. **May it write this file?** Lean checks the editor's badge, the requested
+   rights and the normalized path against the grant table. The
+   [proofs](LeanOS/FileAccessProofs.lean) show that a grant for `hi.txt` cannot
+   authorize a write to `hi.txt.bak`. Renaming a file requires write access to
+   both the old and new paths.
+3. **What changes on disk?** The [C file server](user/fs.c) maintains the grants,
+   normalizes paths, resolves names and journals writes. These steps still need
+   [integration tests](test/fsfuzz.sh). A correct authorization decision depends
+   on C supplying the right grants and applying it to the same path.
 
 That division lets ordinary Unix programs like kilo, dash and Lynx run unchanged.
 A new editor benefits from the same identity and memory guarantees without needing
@@ -219,7 +224,13 @@ including arbitrary sequences of system calls with arbitrary arguments.
   model of the Armv8-A MMU, user mode reaches exactly its own mappings and nothing of the
   kernel's (`walk_eq_view`).
 
-**Browse every proof in [LeanViz](https://keithadler.github.io/leanviz/?p=leanos)**: each
+The [file access proofs](LeanOS/FileAccessProofs.lean) characterize authorization
+for any supplied grant table. The theorem `sender_write_grant` connects the kernel’s
+sender guarantee to the file server’s write check.
+An ordinary program can read `bin/` and its contents without a grant. Writes
+always require a matching grant, even under `bin/`.
+
+**Browse proofs in [LeanViz](https://keithadler.github.io/leanviz/?p=leanos)**: each
 theorem's statement, what it uses, what uses it, and the axioms it rests on, re-checked by
 [Tenet](https://github.com/keithadler/tenet), an independent Lean 4 kernel. Start with
 [`confined`](https://keithadler.github.io/leanviz/?p=leanos#/d/LeanOS.confined),
@@ -244,6 +255,7 @@ short:
 | [`LeanOS/Kernel.lean`](LeanOS/Kernel.lean) | Every kernel decision: capabilities, mappings, system calls, scheduling, the boot manifest. Compiled into the image. |
 | [`LeanOS/Manifest.lean`](LeanOS/Manifest.lean) | The SHA-256 each program in the manifest must match, written by `make` (`tools/mkmanifest.py`). Compiled into the image. |
 | [`LeanOS/Proofs.lean`](LeanOS/Proofs.lean) | The theorems about `Kernel.lean`. |
+| [`LeanOS/FileAccess.lean`](LeanOS/FileAccess.lean) | Authorization code linked into the C file server, with [proofs](LeanOS/FileAccessProofs.lean) for path matching, permissions and delegation. |
 | [`LeanOS/Bounds.lean`](LeanOS/Bounds.lean) | The proof that the kernel's state stays within a fixed number of heap objects. |
 | [`LeanOS/Fair.lean`](LeanOS/Fair.lean) | The proofs that a receive takes waiting senders in turn, so none waits for good, and that a ready task runs within 18 timer interrupts. |
 | [`LeanOS/Xhci.lean`](LeanOS/Xhci.lean) | A model of the xHCI controller, from its specification, and the proof that it only ever touches the USB driver's memory. |
@@ -251,7 +263,7 @@ short:
 | [`LeanOS/JournalModel.lean`](LeanOS/JournalModel.lean), [`LeanOS/Journal.lean`](LeanOS/Journal.lean) | The file system journal's model, and the proof that a power cut never leaves a change half done. |
 | [`arch/`](arch) | The machine layer: boot, exception vectors, MMU, interrupts, four cores, the SD card, and the boot console (each boot step on serial, on screen and on the LED). It carries out what the Lean kernel returns. |
 | [`rt/`](rt) | The bare-metal slice of Lean's runtime: allocator, reference counts, closures. |
-| [`user/`](user) | Everything in user space: the display server, the file server, the USB driver and network stack, the apps, and the programs on the card (`user/progs/`). |
+| [`user/`](user) | User-space C code including the display server, the file server, the USB driver and network stack, the apps, and the programs on the card (`user/progs/`). |
 | [`test/`](test) | `make test` and `make mutants`: boot transcripts, screenshots, the apps, USB, network, power cuts, tampering, fuzzers for system calls, the file server and the display, the kernel stack at its deepest and its bound from the code, the trusted base with every limit reached at once, servers kept busy by low slots, typing while programs hog the CPU. |
 | [`tools/`](tools) | Building assets and SD cards, the kernel stack's bound (`stackcheck.py`), each program's code size (`codesize.py`), the browser console (`serve.py`), and the serial console for a real Pi (`serial.py`). |
 

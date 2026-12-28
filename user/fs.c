@@ -29,6 +29,7 @@
    Without a card, the same file system lives in memory (smaller), until the Pi restarts. */
 #define FS_SERVER
 #include "fs.h"
+#include <lean/lean.h>
 
 #define EP 4
 #define SPARE 3
@@ -99,6 +100,36 @@ struct jhead {
 #define MAX_GRANTS (6 * FS_GRANTS_PER_SLOT)    /* FS_GRANTS_PER_SLOT for each open slot */
 struct grant { unsigned char slot, rights; char path[FS_PATH_MAX + 1]; };
 
+/* The server owns this storage. Lean sees non-heap ByteArrays, read only during
+   each call. No Lean object survives a decision or requires a user-space heap. */
+struct bytes { lean_object header; size_t size, capacity; };
+struct path_view { struct bytes view; char path[FS_PATH_MAX + 1]; };
+_Static_assert(sizeof(struct bytes) == __builtin_offsetof(lean_sarray_object, m_data), "ByteArray layout");
+_Static_assert(MAX_GRANTS == 48 && FS_PATH_MAX == 200 && sizeof(struct grant) == 203, "FileAccess row layout");
+_Static_assert(FS_LIST == 1 && FS_READ == 2 && FS_WRITE == 3 && FS_DELETE == 4 &&
+               FS_WRITE_AT == 5 && FS_MKDIR == 6 && FS_STAT == 7 && FS_RENAME == 8 &&
+               FS_SHARE == 9 && FS_UNSHARE == 10 && FS_GRANTS == 11 && FS_SPACE == 12 &&
+               FS_INHERIT == 13 && FS_FOR == 14 && FS_HAND == 15 && FS_R == 1 && FS_W == 2 &&
+               FS_OK == 0 && FS_BAD == 3 && FS_DENIED == 10, "FileAccess protocol");
+
+static void init_view(struct bytes *v, size_t n) {
+    lean_set_non_heap_header_for_big(&v->header, LeanScalarArray, 1);
+    v->size = v->capacity = n;
+}
+
+/* Non-heap references have RC zero. A heap release would violate the ABI. */
+void lean_dec_ref_cold(lean_object *o) { (void)o; __builtin_trap(); }
+
+enum { BADGE_FILES = 9 };  /* identity used to create welcome.txt at format time */
+extern uint8_t fs_open_slot(u64 badge);
+extern uint8_t fs_visible(u64 badge, uint8_t owner);
+extern u64 fs_acting(u64 arg);
+extern uint8_t fs_whole_card(lean_object *table, u64 acting);
+extern u64 fs_need(u64 op);
+extern uint8_t fs_authorize(lean_object *table, lean_object *path, lean_object *dest,
+                            u64 badge, u64 acting, u64 op);
+extern u64 fs_control(lean_object *table, lean_object *path, u64 badge, u64 acting, u64 op, u64 arg);
+
 /* Clusters in memory: a small cache of STAGES pages. A changed cluster stays until the
    request commits; an unchanged one can be dropped when another needs its page. */
 struct stage { unsigned cl; int dirty, live; };
@@ -120,10 +151,15 @@ struct server {
     int ntx, overflow;
     int shadow_ok;                               /* the shadow is the card's metadata, exactly */
     unsigned char seen_ino[MAX_INODES / 8];      /* the check: inodes found in the tree */
+    struct bytes table;
     struct grant grants[MAX_GRANTS];
     unsigned char refusals[16];                  /* per open slot, for the log */
     unsigned acting;                             /* the open slot the process server asks for (FS_FOR) */
 };
+
+_Static_assert(__builtin_offsetof(struct server, grants) ==
+               __builtin_offsetof(struct server, table) + sizeof(struct bytes), "contiguous grant table");
+_Static_assert(__builtin_offsetof(struct path_view, path) == sizeof(struct bytes), "contiguous path");
 
 /* A program's image is read-only: everything it changes lives in its data pages. */
 #define S ((struct server *)DATA)
@@ -642,14 +678,6 @@ static int terminated(const char *p) {
     return 0;
 }
 
-enum { BADGE_FILES = 9, BADGE_APPS = 16 };
-static int trusted(u64 badge) {
-    return badge == BADGE_FILES || badge == BADGE_APPS;
-}
-static int sharer(u64 badge) { return badge == BADGE_FILES || badge == BADGE_APPS; }
-static int open_slot(u64 badge) { return badge >= 10 && badge <= 15; }
-enum { BADGE_PROC = 0 };                 /* the process server (user/proc.c) */
-
 /* `path` without leading, trailing or doubled '/'. */
 static void normalize(const char *path, char *out) {
     int n = 0;
@@ -659,27 +687,6 @@ static void normalize(const char *path, char *out) {
     }
     while (n > 0 && out[n - 1] == '/') n--;
     out[n] = 0;
-}
-
-/* Whether `badge` may do what needs `rights` to `path`. */
-static int allowed(u64 badge, const char *path, unsigned rights) {
-    if (trusted(badge)) return 1;
-    if (!open_slot(badge) && badge != BADGE_PROC) return 0;
-    char p[FS_PATH_MAX + 1];
-    normalize(path, p);
-    /* the programs in bin/ are for every program to read, and so to run; the process server,
-       which loads them, reaches nothing else */
-    if (rights == FS_R && p[0] == 'b' && p[1] == 'i' && p[2] == 'n' && (!p[3] || p[3] == '/')) return 1;
-    if (badge == BADGE_PROC) badge = S->acting;
-    if (!badge) return 0;
-    for (int g = 0; g < MAX_GRANTS; g++) {
-        struct grant *gr = &S->grants[g];
-        if (gr->slot != badge || (gr->rights & rights) != rights) continue;
-        int i = 0;
-        while (gr->path[i] && gr->path[i] == p[i]) i++;
-        if (!gr->path[i] && (i == 0 || p[i] == 0 || p[i] == '/')) return 1;      /* "": the whole card */
-    }
-    return 0;
 }
 
 /* Whether the path `to` passes through folder `ino` (so a move there would put a folder
@@ -781,40 +788,50 @@ static u64 space_op(char *data, u64 *value, u64 *more) {
     return FS_OK;
 }
 
-static u64 serve_op(u64 op, u64 arg, char *buf, u64 *value, u64 *more);
-static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, u64 *value, struct line *l);
+static u64 serve_op(u64 op, u64 arg, char *buf, const char *path, const char *to, u64 *value, u64 *more);
+static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, const char *p, u64 *value, struct line *l);
 
-/* A request that fails part way leaves the card as it was (nothing was committed), and
-   its changes to the copies in memory are dropped (rollback). */
+/* Check the same normalized paths we use for the operation. The data payload
+   and the grant table remain in C; only the policy reads the borrowed views. */
 static u64 serve(u64 badge, u64 op, u64 arg, char *buf, u64 *value, u64 *more, struct line *l) {
-    if (op == FS_SPACE) return space_op(buf + FS_DATA_OFF, value, more);
-    if (op >= FS_SHARE) return share_op(badge, op, arg, buf, value, l);
-    if (!terminated(buf)) return FS_BAD;                          /* a path too long */
-    if (op == FS_RENAME && !terminated(buf + FS_DATA_OFF)) return FS_BAD;
-    unsigned need = op == FS_LIST || op == FS_READ || op == FS_STAT ? FS_R : FS_W;
-    if (!allowed(badge, buf, need) || (op == FS_RENAME && !allowed(badge, buf + FS_DATA_OFF, FS_W))) {
-        if (open_slot(badge) && S->refusals[badge] < 4) {
+    struct path_view src, dst;
+    init_view(&src.view, sizeof src.path);
+    if (op == FS_SPACE) src.path[0] = 0;  /* totals need no path */
+    else {
+        if (!terminated(buf)) return FS_BAD;
+        normalize(buf, src.path);
+    }
+    if (op >= FS_SHARE) {
+        u64 status = fs_control(&S->table.header, &src.view.header, badge, S->acting, op, arg);
+        if (status != FS_OK) return status;
+        if (op == FS_SPACE) return space_op(buf + FS_DATA_OFF, value, more);
+        return share_op(badge, op, arg, buf, src.path, value, l);
+    }
+    if (op == FS_RENAME) {
+        if (!terminated(buf + FS_DATA_OFF)) return FS_BAD;
+        init_view(&dst.view, sizeof dst.path);
+        normalize(buf + FS_DATA_OFF, dst.path);
+    }
+    if (!fs_authorize(&S->table.header, &src.view.header,
+                      op == FS_RENAME ? &dst.view.header : &src.view.header, badge, S->acting, op)) {
+        if (fs_open_slot(badge) && S->refusals[badge] < 4) {
             S->refusals[badge]++;
             put_s(l, "fs: refused the program in slot ");
             put_dec(l, badge);
-            put_s(l, need == FS_R ? " a read of " : " a change to ");
-            put_s(l, buf[0] ? buf : "the top folder");
+            put_s(l, fs_need(op) == FS_R ? " a read of " : " a change to ");
+            put_s(l, src.path[0] ? src.path : "the top folder");
             put_s(l, ": not given to it\n");
             flush(l);
         }
         return FS_DENIED;
     }
-    u64 code = serve_op(op, arg, buf, value, more);
-    if (code != FS_OK && op != FS_LIST && op != FS_READ && op != FS_STAT) rollback();
+    u64 code = serve_op(op, arg, buf, src.path, dst.path, value, more);
+    if (code != FS_OK && fs_need(op) == FS_W) rollback();
     return code;
 }
 
-static u64 serve_op(u64 op, u64 arg, char *buf, u64 *value, u64 *more) {
-    char path[FS_PATH_MAX + 1], name[FS_NAME_MAX + 1];
-    int k = 0;
-    for (; k < FS_PATH_MAX && buf[k]; k++) path[k] = buf[k];
-    if (buf[k]) return FS_BAD;
-    path[k] = 0;
+static u64 serve_op(u64 op, u64 arg, char *buf, const char *path, const char *to, u64 *value, u64 *more) {
+    char name[FS_NAME_MAX + 1];
     u64 off = *(u64 *)(buf + FS_OFFSET_AT);
     char *data = buf + FS_DATA_OFF;
     op_begin();
@@ -885,11 +902,7 @@ static u64 serve_op(u64 op, u64 arg, char *buf, u64 *value, u64 *more) {
         if ((code = (u64)dir_remove(dir, at)) != FS_OK) return code;
     } else if (op == FS_RENAME) {
         if (!ino) return FS_NOT_FOUND;
-        char to[FS_PATH_MAX + 1], toname[FS_NAME_MAX + 1];
-        int n = 0;
-        for (; n < FS_PATH_MAX && data[n]; n++) to[n] = data[n];
-        if (data[n]) return FS_BAD;
-        to[n] = 0;
+        char toname[FS_NAME_MAX + 1];
         unsigned todir = walk(to, toname);
         if (!todir || !toname[0]) return FS_NOT_FOUND;
         if (kind == FS_DIR && inside(to, ino)) return FS_BAD;   /* not into itself */
@@ -912,16 +925,13 @@ static u64 serve_op(u64 op, u64 arg, char *buf, u64 *value, u64 *more) {
 }
 
 /* SHARE, UNSHARE, GRANTS. */
-static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, u64 *value, struct line *l) {
-    char p[FS_PATH_MAX + 1];
-    if (!terminated(buf)) return FS_BAD;
-    normalize(buf, p);
+static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, const char *p, u64 *value, struct line *l) {
     if (op == FS_GRANTS) {
         char *out = buf + FS_DATA_OFF;
         u64 n = 0, at = 0;
         for (int g = 0; g < MAX_GRANTS; g++) {
             struct grant *gr = &S->grants[g];
-            if (gr->slot != badge || !open_slot(badge)) continue;
+            if (!fs_visible(badge, gr->slot)) continue;
             int len = 0;
             while (gr->path[len]) len++;
             if (at + (u64)len + 2 > FS_CHUNK) break;
@@ -934,8 +944,6 @@ static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, u64 *value, struct li
     }
     if (op == FS_INHERIT) {
         u64 from = arg & 255, to = arg >> 8 & 255;
-        if (badge != BADGE_PROC) return FS_DENIED;
-        if (!open_slot(from) || !open_slot(to) || from == to) return FS_BAD;
         for (int g = 0; g < MAX_GRANTS; g++) if (S->grants[g].slot == to) S->grants[g].slot = 0;
         S->refusals[to] = 0;
         for (int g = 0, h = 0; g < MAX_GRANTS; g++) {      /* there is room: every slot has its share */
@@ -948,18 +956,12 @@ static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, u64 *value, struct li
         return FS_OK;
     }
     if (op == FS_FOR) {
-        if (badge != BADGE_PROC) return FS_DENIED;
-        S->acting = open_slot(arg) ? (unsigned)arg : 0;
-        *value = (u64)allowed(BADGE_PROC, "", FS_R | FS_W);
+        S->acting = (unsigned)fs_acting(arg);
+        *value = (u64)fs_whole_card(&S->table.header, S->acting);
         return FS_OK;
     }
     u64 slot = arg & 255;
-    if (op == FS_HAND) {
-        if (badge != BADGE_PROC || slot == S->acting || !allowed(badge, p, (unsigned)(arg >> 8) & 3)) return FS_DENIED;
-        if (!open_slot(slot)) return FS_BAD;
-        op = FS_SHARE;
-    } else if (!sharer(badge) && !(badge == BADGE_PROC && op == FS_UNSHARE && slot != S->acting && allowed(badge, "", FS_R | FS_W))) return FS_DENIED;
-    if (!open_slot(slot)) return FS_BAD;
+    if (op == FS_HAND) op = FS_SHARE;
     if (op == FS_UNSHARE) {
         u64 n = 0;
         for (int g = 0; g < MAX_GRANTS; g++)
@@ -998,9 +1000,8 @@ static u64 share_op(u64 badge, u64 op, u64 arg, char *buf, u64 *value, struct li
             if (p[i] == '/' || !p[i]) {
                 for (int k = 0; k < i; k++) part[k] = p[k];
                 part[i] = 0;
-                for (int k = 0; k <= i; k++) buf[k] = part[k];
-                u64 code = serve_op(FS_STAT, 0, buf, &v, &m);
-                if (code == FS_NOT_FOUND) code = serve_op(FS_MKDIR, 0, buf, &v, &m);
+                u64 code = serve_op(FS_STAT, 0, buf, part, 0, &v, &m);
+                if (code == FS_NOT_FOUND) code = serve_op(FS_MKDIR, 0, buf, part, 0, &v, &m);
                 else if (m != FS_DIR) code = FS_NOT_DIR;
                 if (code != FS_OK) {      /* a folder not made (the card full): as serve() does */
                     rollback();
@@ -1280,6 +1281,8 @@ __attribute__((section(".text.start"))) void _start(void) {
     sv->errors = 0;
     sv->ram = 0;
     sv->shadow_ok = 0;
+    init_view(&sv->table, sizeof sv->grants);
+    sv->acting = 0;
     for (int g = 0; g < MAX_GRANTS; g++) sv->grants[g].slot = 0;
     for (int i = 0; i < 16; i++) sv->refusals[i] = 0;
     sv->rover = 1;

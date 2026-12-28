@@ -124,3 +124,27 @@ open LeanOS
 #print axioms eth_no_address_writes
 #print axioms ethBuf_apart
 #print axioms random_only_results
+-- The executable file-server policy and its bounded searches.
+#print axioms FileAccess.covers_iff
+#print axioms FileAccess.scan_iff
+#print axioms FileAccess.grant_iff
+#print axioms FileAccess.whole_iff
+#print axioms FileAccess.bin_iff
+#print axioms FileAccess.slot_access_iff
+#print axioms FileAccess.proxy_iff
+#print axioms FileAccess.unknown_denied
+#print axioms FileAccess.read_iff
+#print axioms FileAccess.write_requires_grant
+#print axioms FileAccess.rename_iff
+#print axioms FileAccess.visible_iff
+#print axioms FileAccess.share_iff
+#print axioms FileAccess.inherit_iff
+#print axioms FileAccess.for_iff
+#print axioms FileAccess.unshare_iff
+#print axioms FileAccess.hand_iff
+#print axioms FileAccess.request_iff
+#print axioms FileAccess.manager_access
+#print axioms FileAccess.hand_no_amplification
+#print axioms FileAccess.acting_iff
+#print axioms FileAccess.slot_cannot_change_grants
+#print axioms FileAccess.sender_write_grant

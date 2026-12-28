@@ -150,6 +150,29 @@ checks that the proofs reject every one.
 `make test` checks that each theorem rests only on Lean's standard axioms (`propext`,
 `Classical.choice`, `Quot.sound`) and never on `sorry`.
 
+### File access in user space
+
+[FileAccess.lean](LeanOS/FileAccess.lean) compiles into task 8, the file server.
+Its [proofs](LeanOS/FileAccessProofs.lean) quantify over the inputs to each
+decision. They do not assume that earlier requests were well behaved.
+
+| Theorem | Guarantee |
+|---|---|
+| `sender_write_grant` | Combining the kernel badge theorem with authorization, a write approved for an open slot requires a grant belonging to the actual sender. This assumes the C adapter passes the delivered badge. |
+| `covers_iff`, `grant_iff` | The bounded search succeeds exactly when a record for the caller contains every requested right and covers the path. An empty grant path covers the whole card. Other grants must match through the end of the name or a slash. |
+| `request_iff`, `rename_iff` | Slots 10–15 may list, read or stat under `bin/` or with a read grant. Changes require a write grant. Renames check each path independently. |
+| `proxy_iff`, `whole_iff` | The process server can read shared tools and use the acting slot's grants. Whole-card authority requires both rights on a single root grant. |
+| `share_iff`, `unshare_iff`, `slot_cannot_change_grants` | Only Files and Apps may use SHARE. The process server can revoke another slot's grants only when acting for a slot with whole-card authority. Ordinary slots cannot change grants. |
+| `inherit_iff`, `for_iff`, `hand_no_amplification` | Only the process server may select a slot or request inheritance between distinct open slots. HAND checks the requested rights against the authority of the acting slot, including the shared read exception. |
+| `visible_iff` | A grant listing reveals only records belonging to the requesting open slot. |
+
+The inputs are the kernel badge, operation and arguments, current acting slot,
+normalized paths and a snapshot of the grant table. C is trusted to supply these
+values correctly, keep them stable during the call and honor the answer. The
+proofs cover the authorization functions. They do not cover C's path normalization,
+slot lifecycle, changes to grant records, creation of parent directories, inode
+lookup, journal implementation or disk effects.
+
 ## Trusted, not proved
 
 Each item below is assumed correct. A bug in any of them could break a guarantee even
@@ -639,9 +662,10 @@ for bare metal: allocator, reference counting, closures, arrays. Its limits:
   `config.txt` (`kernel_address`) has the firmware load it; `_start` checks, and anywhere
   else lights the activity light and stops, since nothing else can run there.
 - The shell, and what it runs in its own window, reach every file on the card: a mistake or a hostile
-  program typed there can read, change or delete any of them (`run` starts a program that cannot). That is
-  the file server's and the process server's C (`allowed`, `FS_FOR` in user/fs.c; `ask_for` in user/proc.c),
-  tested by test/shell.sh, test/proc.sh, test/grants.sh and test/fsfuzz.sh, not proved. The proofs still hold
+  program typed there can read, change or delete any of them (`run` starts a program that cannot). Apps chooses
+  the initial whole-card grant. The Lean policy checks it. The process server's
+  choice of acting slot and the C code that installs or copies grants are trusted
+  and tested by test/shell.sh, test/proc.sh, test/grants.sh and test/fsfuzz.sh. The proofs still hold
   for it as for any program: it reaches no other program's memory and no device.
 - Programs from the SD card: for an open slot the machine layer copies the image from the
   starting task's memory (the Reply's `outVa` and `loadLen`, which
@@ -862,10 +886,10 @@ the kernel.
   tested (`test/fpregs.sh`), not proved.
 - Programs written for Unix trust musl and `user/posix/leanos.c`, which run inside them, with
   their rights: a mistake there reaches what that program holds and no more.
-- The file server decides what each program from the card may reach: its own folder
-  (`apps/NAME`) and the paths Files, Apps or the process server (what the shell named) shared with its slot, read and/or
-  write. The kernel proves who is asking (`file_server_knows_the_sender`); the rule itself
-  is the file server's C (`allowed` in `user/fs.c`), trusted, not proved.
+- The [file access policy](#file-access-in-user-space) checks the grants it sees.
+  A mistake in C could still install an unintended grant, select a different slot or
+  perform an operation on the wrong inode. The kernel proves the caller's badge
+  (`file_server_knows_the_sender`).
 - **Programs that start programs.** That a child reaches no more than its parent, that a family has
   at most four slots, and that one family cannot touch another's pipes or processes are the process
   server's C (`user/proc.c`) and the file server's (`FS_INHERIT`): trusted, and tested by

@@ -171,8 +171,21 @@ build/user/font.h: user/font5x7.txt tools/mkfont.py
 build/user/%.elf: user/%.c user/lib.h user/gfx.h user/assets.h user/app.h user/fs.h user/proc.h user/elf.h user/date.h user/zone.h \
   user/prefs.h user/user.ld build/user/font.h
 	@mkdir -p build/user
-	$(CC) $(UCFLAGS) -Ibuild/user -c $< -o build/user/$*.o
-	$(LD) -T user/user.ld --gc-sections build/user/$*.o -o $@
+	$(CC) $(UCFLAGS) $(USER_INCLUDES) -Ibuild/user -c $< -o build/user/$*.o
+	$(LD) -T user/user.ld --gc-sections build/user/$*.o $(filter %.o,$^) -o $@
+
+# This module precedes the boot manifest: it is part of the measured file server.
+# Compile with the user ABI, without linking the kernel runtime or writable globals.
+.lake/build/ir/LeanOS/FileAccess.c: LeanOS/FileAccess.lean
+	lake build LeanOS.FileAccess:c
+
+FS_LEAN_FLAGS := -DNDEBUG -Irt/include -I$(LEAN_HOME)/include
+build/user/FileAccess.o: .lake/build/ir/LeanOS/FileAccess.c rt/include/lean/config.h rt/include/math.h
+	@mkdir -p build/user
+	$(CC) $(UCFLAGS) $(FS_LEAN_FLAGS) -ffunction-sections -fdata-sections -w -c $< -o $@
+
+build/user/fs.elf: USER_INCLUDES := $(FS_LEAN_FLAGS)
+build/user/fs.elf: build/user/FileAccess.o
 
 # The USB driver includes its xHCI half (user/xhci.c), the Ethernet port's driver and the
 # network stack.

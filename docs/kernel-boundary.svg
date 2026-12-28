@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="560" height="376" viewBox="0 0 560 376" role="img" aria-labelledby="title desc">
   <title id="title">How LeanOS handles a system call</title>
-  <desc id="desc">C and assembly pass the caller's state and arguments to the Lean kernel. Only the Lean decisions are inside the kernel proof boundary. The machine layer applies the result and resumes a task.</desc>
+  <desc id="desc">C and assembly pass the caller's state and arguments to the Lean kernel. File authorization has its own Lean proofs in user space. The machine layer applies the result and resumes a task.</desc>
   <style>
     text { font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #dbe7f4 }
     .heading { font-size: 19px; font-weight: 600; fill: white }
@@ -18,8 +18,8 @@
     <path d="M74 208v44m-6-7 6 7 6-7M486 256v-44m-6 7 6-7 6 7"/>
   </g>
   <g text-anchor="middle">
-    <text class="heading" x="280" y="49">User space · C</text>
-    <text x="280" y="73">Apps, servers and drivers</text>
+    <text class="heading" x="280" y="49">User space · C and Lean 4</text>
+    <text x="280" y="73">C apps and servers · Proved file access policy in Lean</text>
     <text class="heading" x="280" y="167">Machine layer · C and AArch64 assembly</text>
     <text x="280" y="191">Handle traps, install page tables and switch tasks</text>
     <text class="boundary" x="280" y="282">Kernel proof boundary</text>
